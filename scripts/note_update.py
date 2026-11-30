@@ -583,10 +583,14 @@ def cmd_plan(root, args):
     inbound = [{"from": path, "line": line, "text": dict(corpus.notes[path].lines)[line].strip(),
                 "map": corpus.scope.is_map(path), "heading": unquote(link).partition("#")[2] or None,
                 "broken": status == "anchor"} for path, (line, link, _), status in inbound_sites(corpus, note)]
-    edited = sorted(anchor_breaks(corpus, note) - anchor_breaks(K.Corpus(K.Snapshot(root, "head")), note))
     target = corpus.notes[note]
     return {"note": note, "profile": profile_of(corpus.scope, target), "budget": budget(target, corpus.scope),
-            "inbound": inbound, "broken_by_edit": [{"from": path, "link": link} for path, link in edited]}
+            "inbound": inbound, "broken_by_edit": broken_by_edit(corpus, K.Corpus(K.Snapshot(root, "head")), note)}
+
+
+def broken_by_edit(now, head, note):
+    """The inbound links to `note` that the primary copy's uncommitted edit breaks and HEAD does not."""
+    return [{"from": path, "link": link} for path, link in sorted(anchor_breaks(now, note) - anchor_breaks(head, note))]
 
 
 def linked_worktree(root, value):
@@ -662,6 +666,16 @@ def edit_base(root, tree, note, sha):
     return carried_copy(root, note, sha) if sha else git(tree, "show", f"HEAD:{note}").stdout
 
 
+def section_changes(old, old_data, new, new_data):
+    """Each section of `old` as same, changed or removed in `new`, then the sections `new` adds."""
+    old_texts, new_texts = section_texts(old, old_data), section_texts(new, new_data)
+    found = []
+    for key, text in old_texts.items():
+        status = "removed" if key not in new_texts else "same" if new_texts[key] == text else "changed"
+        found.append({"heading": key[0], "status": status})
+    return found + [{"heading": key[0], "status": "added"} for key in new_texts if key not in old_texts]
+
+
 def cmd_edit_check(root, args):
     note, scope = note_of(root, args.note)
     tree = linked_worktree(root, args.worktree)
@@ -674,12 +688,7 @@ def cmd_edit_check(root, args):
     keys = {"added": [k for k in after if k not in before], "removed": [k for k in before if k not in after],
             "reordered": [k for k in before if k in after] != [k for k in after if k in before]}
     provenance = [k for k in ("Src", "Link") if old.meta.get(k) != new.meta.get(k)]
-    old_texts, new_texts = section_texts(old, old_data), section_texts(new, new_data)
-    found = []
-    for key, text in old_texts.items():
-        status = "removed" if key not in new_texts else "same" if new_texts[key] == text else "changed"
-        found.append({"heading": key[0], "status": status})
-    found += [{"heading": key[0], "status": "added"} for key in new_texts if key not in old_texts]
+    found = section_changes(old, old_data, new, new_data)
     profile = {"before": profile_of(scope, old), "after": profile_of(scope, new)}
     # Mode is the profile: a conversion's new or changed Mode is reported once, as the profile change.
     # A key a picked case-C fix adds (--adds) is the user's repair, not a backfill.

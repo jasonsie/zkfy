@@ -429,6 +429,42 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertEqual(self.ok("plan", NOTE)["broken_by_edit"],
                          [{"from": "111.cs/CS-Links-In.md", "link": "Tools-Agent-Trust-Pyramid#Abstract"}])
 
+    # --- edited: the notes a refresh can start from ---
+
+    def test_edited_lists_nothing_when_no_note_is_edited(self):
+        self.put(self.vault, ".obsidian/workspace.json", '{"open": 1}\n')
+        self.assertEqual(self.ok("edited"), {"edited": []})
+
+    def test_edited_names_the_sections_the_hand_edit_changed(self):
+        self.put(self.vault, THEMES_NOTE, THEMES.replace("Model.", "A better model."))
+        self.assertEqual(self.ok("edited")["edited"], [
+            {"note": THEMES_NOTE, "profile": "thesis", "status": " M",
+             "sections": [{"heading": "Mental Model", "status": "changed"}], "broken_by_edit": []}])
+
+    def test_edited_takes_only_eligible_notes_modified_in_place(self):
+        for name in (MAP, "raw/Source.md", "notes/Loose-Note.md", "template/Template-Note.md",
+                     "docs/workflows/vault-authoring.md", ".claude/index.md", "111.cs/CS-New.md",
+                     "555.tools/Tools-Staged-New.md"):
+            self.put(self.vault, name, page(body="Edited."))
+        self.git(self.vault, "add", "--", "555.tools/Tools-Staged-New.md")
+        (self.vault / "111.cs/CS-Old-Note.md").unlink()
+        self.git(self.vault, "mv", "111.cs/Badname.md", "111.cs/CS-Renamed.md")
+        self.put(self.vault, "111.cs/CS-Harness.md", page("atom", "Staged edit.", aliases="[Harness]"))
+        self.git(self.vault, "add", "--", "111.cs/CS-Harness.md")
+        self.put(self.vault, NOTE, page("thesis", "Staged.", aliases="[Agent Trust Pyramid, 代理信任金字塔]"))
+        self.git(self.vault, "add", "--", NOTE)
+        self.put(self.vault, NOTE, page("thesis", "Staged, then typed on.", aliases="[Agent Trust Pyramid, 代理信任金字塔]"))
+        self.assertEqual([(e["note"], e["status"], e["profile"]) for e in self.ok("edited")["edited"]],
+                         [("111.cs/CS-Harness.md", "M ", "atom"), (NOTE, "MM", "thesis")])
+
+    def test_edited_names_a_renamed_heading_and_the_links_it_breaks(self):
+        self.put(self.vault, NOTE, FILES[NOTE].replace("### Abstract", "### Overview"))
+        (entry,) = self.ok("edited")["edited"]
+        self.assertEqual(entry["sections"], [{"heading": "Abstract", "status": "removed"},
+                                             {"heading": "Overview", "status": "added"}])
+        self.assertEqual(entry["broken_by_edit"],
+                         [{"from": "111.cs/CS-Links-In.md", "link": "Tools-Agent-Trust-Pyramid#Abstract"}])
+
     # --- edit-check ---
 
     def edited(self, note, old, new):

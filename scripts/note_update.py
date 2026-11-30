@@ -16,7 +16,10 @@ carried through a linked worktree and landed on main.
   plan NOTE                          what the plan gate shows: the profile, size-budget warnings, the
                                      inbound links (line, text, the heading each targets) and the links
                                      the primary copy's uncommitted edit already breaks
-  carry NOTE WORKTREE                copy the primary copy into a linked worktree at the same path and
+  edited                             the eligible notes (maps left out) the primary checkout holds modified
+                                     in place, for note-refresh: each with its profile, status, the
+                                     sections that differ from HEAD and the links the edit breaks
+  carry NOTE WORKTREE               copy the primary copy into a linked worktree at the same path and
                                      check the two are byte-identical
   edit-check NOTE WORKTREE [--sha256 S] [--adds KEY ...]
                                      the worktree's copy against the edit's base (the carried copy, sha256
@@ -593,6 +596,33 @@ def broken_by_edit(now, head, note):
     return [{"from": path, "link": link} for path, link in sorted(anchor_breaks(now, note) - anchor_breaks(head, note))]
 
 
+def modified_notes(root, scope):
+    """The eligible notes, maps left out, that the primary checkout holds modified in place: no new,
+    deleted, renamed or conflicted file, which a refresh has no HEAD copy to compare with."""
+    entries = git(root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=no").stdout
+    found = []
+    for entry in filter(None, entries.split(b"\0")):
+        status, path = entry[:2].decode(), entry[3:].decode("utf-8")
+        if set(status) <= {" ", "M"} and scope.eligible(path) and not scope.is_map(path) and not refusal(scope, path):
+            found.append(path)
+    return sorted(found)
+
+
+def cmd_edited(root, args):
+    now = K.Corpus(K.Snapshot(root))
+    notes = modified_notes(root, now.scope)
+    head = K.Corpus(K.Snapshot(root, "head")) if notes else None
+    found = []
+    for note in notes:
+        new, new_data = now.notes[note], K.read_file(root, note)
+        old_data = git(root, "show", f"HEAD:{note}").stdout
+        changed = [s for s in section_changes(K.Note.parse(note, old_data, now.scope), old_data, new, new_data)
+                   if s["status"] != "same"]
+        found.append({"note": note, "profile": profile_of(now.scope, new), "status": status_of(root, note),
+                      "sections": changed, "broken_by_edit": broken_by_edit(now, head, note)})
+    return {"edited": found}
+
+
 def linked_worktree(root, value):
     """`value` as a linked worktree of the primary checkout `root`."""
     try:
@@ -689,7 +719,7 @@ def cmd_edit_check(root, args):
             "reordered": [k for k in before if k in after] != [k for k in after if k in before]}
     provenance = [k for k in ("Src", "Link") if old.meta.get(k) != new.meta.get(k)]
     found = section_changes(old, old_data, new, new_data)
-    profile = {"before": profile_of(scope, old), "after": profile_of(scope, new)}
+    profile ={"before": profile_of(scope, old), "after": profile_of(scope, new)}
     # Mode is the profile: a conversion's new or changed Mode is reported once, as the profile change.
     # A key a picked case-C fix adds (--adds) is the user's repair, not a backfill.
     allowed = {"added": {"Mode", *(args.adds or [])}, "removed": {"Mode"}}
@@ -979,6 +1009,7 @@ def cmd_land_check(root, args):
 # --- the command line ------------------------------------------------------------------------------
 
 COMMANDS = {"resolve": cmd_resolve, "state": cmd_state, "names": cmd_names, "plan": cmd_plan,
+            "edited": cmd_edited,
             "carry": cmd_carry, "edit-check": cmd_edit_check, "links": cmd_links, "repoint": cmd_repoint,
             "map-line": cmd_map_line, "commits": cmd_commits, "stage-renames": cmd_stage_renames,
             "stage-carried": cmd_stage_carried, "land-check": cmd_land_check}
@@ -989,6 +1020,7 @@ def main(argv=None):
     parser.add_argument("--vault", required=True, help="the vault's primary checkout; never inferred from cwd")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("resolve").add_argument("note", help="a path, a filename without its folder, or an alias")
+    sub.add_parser("edited", help="the eligible notes, maps left out, modified in the primary checkout")
     for name in ("names", "plan", "land-check"):
         sub.add_parser(name).add_argument("note", help="the note's exact vault-relative path, as resolve gives it")
     s = sub.add_parser("state")

@@ -902,13 +902,21 @@ def unanchored(link, text):
 
 
 def links_to(corpus, path, note):
-    """(exact texts, texts without anchors) of the links in `path` that reach `note`, as Counters."""
-    texts = []
+    """Counter of (exact text, text without its anchor) for the links in `path` that reach `note`."""
+    found = Counter()
     for _, link, text in corpus.notes[path].sites if path in corpus.notes else ():
         status, hits = corpus.resolve(link, path)
         if hits == [note] and status in ("ok", "anchor"):
-            texts.append((text, unanchored(link, text)))
-    return Counter(t for t, _ in texts), Counter(k for _, k in texts)
+            found[(text, unanchored(link, text))] += 1
+    return found
+
+
+def by_anchorless(links):
+    """links_to's Counter, counted by the text without its anchor."""
+    found = Counter()
+    for (_, key), n in links.items():
+        found[key] += n
+    return found
 
 
 def cmd_commits(root, args):
@@ -917,17 +925,17 @@ def cmd_commits(root, args):
     others = worktree_changes(tree, note, scope)
     maps = sorted(p for p in others if scope.is_map(p))
     now, head = K.Corpus(K.Snapshot(tree)), K.Corpus(K.Snapshot(tree, "head"))
-    # A backlink file holds a link to `note` that HEAD lacks, compared per link, not by count, so one
-    # link gained and another lost still counts. It also stays in `links` when it lost a link's exact
-    # text: a repoint (or a removal) shares the file and lands in an earlier commit.
-    backlinks, shared = [], set()
+    # A backlink file holds a link to `note` that HEAD lacks, compared link by link with anchors dropped,
+    # not by count, so one link gained and another lost still counts. It stays in `links` too when it also
+    # holds a repoint (a link whose anchor alone changed), which lands in an earlier commit.
+    backlinks, repointed = [], set()
     for path in sorted(p for p in others if p not in maps):
-        (old_texts, old_keys), (new_texts, new_keys) = links_to(head, path, note), links_to(now, path, note)
-        if new_keys - old_keys:
+        old, new = links_to(head, path, note), links_to(now, path, note)
+        if by_anchorless(new) - by_anchorless(old):
             backlinks.append(path)
-            if old_texts - new_texts:
-                shared.add(path)
-    links = sorted(p for p in others if p not in maps and (p not in backlinks or p in shared))
+            if set(by_anchorless(old - new)) & set(by_anchorless(new - old)):
+                repointed.add(path)
+    links = sorted(p for p in others if p not in maps and (p not in backlinks or p in repointed))
     lines = {"note": changed_lines(edit_base(root, tree, note, args.sha256), K.read_file(tree, note)),
              "links": sum(others[p] for p in links if p not in backlinks), "map": sum(others[p] for p in maps),
              "backlinks": sum(others[p] for p in backlinks)}  # a shared file's lines count here

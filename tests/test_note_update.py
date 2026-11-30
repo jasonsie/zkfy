@@ -623,7 +623,7 @@ class NoteUpdateTest(unittest.TestCase):
         self.put(self.tree, path, text)
         self.add_backlink(path, "- [[Tools-Agent-Trust-Pyramid|the pyramid]] where trust is earned")
         result = self.ok("commits", NOTE, str(self.tree))
-        self.assertEqual(result["files"], {"links": [path], "map": [], "backlinks": [path]})
+        self.assertEqual(result["files"], {"links": [], "map": [], "backlinks": [path]})  # no repoint there
 
     def numstat(self, *args):
         return sum(int(a) + int(d) for a, d, _ in (row.split("\t") for row in

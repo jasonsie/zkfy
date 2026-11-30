@@ -17,7 +17,8 @@ One run lands one **target note**'s update on the vault's base branch, in one of
 
 In every case, inbound links to a heading the update renamed or removed are
 repointed in the same PR, and one map line changes only when the user approves it. No other note gains
-a link.
+a link, except a backlink the user ticked in a run from the `note-refresh` skill (see "Runs from
+note-refresh").
 
 `<zkfy-root>` is this plugin's root: two levels above the folder this file was loaded from. Resolve every
 `<zkfy-root>/…` path to an absolute path before you run it.
@@ -255,3 +256,35 @@ In case B with a proposed map line, the options are those of the plan gate. Stop
 
 The note and its profile, the case, the links repointed and the map line, the PR's link, and the land
 check's result (`fast_forwarded`, `restored`, `superseded`).
+
+## Runs from note-refresh
+
+The `note-refresh` skill hands a run over after its refresh gate
+(`<zkfy-root>/docs/ADR/0006-refresh-after-a-hand-edit.md`). It is case A on a dirty note, and the steps
+above hold with these differences:
+
+- **Entry:** at step 5. The refresh gate's ticks are the plan, so step 4's gate is not shown, and its
+  stop on a non-empty `broken_by_edit` does not apply: those links are repointed in step 7 and land in
+  the first commit.
+- **Step 7:** repoint with the fates the refresh gate approved, until `NU links` lists no `new` entry.
+  Then append each ticked backlink line to its note's `### Links` in `<W>` with the file-edit tool, and
+  apply a ticked map line with `NU map-line`.
+- **Step 8:** the other files touched must be exactly `repoint`'s files, the ticked backlinks' files
+  and the ticked map. `NU commits` still prints `split`; leave it aside, even when it is true, since
+  step 9's renames split is not this run's. The commits are up to three, in this order:
+  1. the user's edit, with the links it broke repointed;
+  2. the refresh of `<N>`, with the map line;
+  3. the backlinks, when `NU commits`' `files.backlinks` is not empty:
+     `docs(links): link <n> notes to <note stem>`.
+- **Step 9, item 2,** in that order:
+  1. `NU stage-carried "<N>" "<W>" --sha256 <carry's sha256>`, adding `--rename "<OLD>" "<NEW>"` for
+     each heading step 7 repointed, then `git -C "<W>" commit -F <user's message>`.
+  2. When `git -C "<W>" diff -- "<N>" <map>` shows a change: `git -C "<W>" add -- "<N>" <map>`, then
+     `git -C "<W>" commit -F <refresh message>`. A run that ticked backlinks alone has none, and skips it.
+  3. `git -C "<W>" add -- <backlink files>`, then `git -C "<W>" commit -F <backlinks message>`.
+
+  A first commit the small-commits hook refuses as over 300 lines stops the run; there is no further
+  split.
+- **Resume:** a run that stopped before its edit starts again with `note-refresh`, which asks its
+  refresh gate again. From the first commit on, step 9's "Resumed here" holds: the commits done show by
+  their subjects, and the run goes on with the first of the three not done.

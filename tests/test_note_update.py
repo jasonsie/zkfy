@@ -597,7 +597,32 @@ class NoteUpdateTest(unittest.TestCase):
         result = self.ok("commits", THEMES_NOTE, str(self.tree))
         self.assertEqual((result["lines"]["note"], result["lines"]["links"], result["lines"]["map"], result["split"]),
                          (4, 64, 2, False))
-        self.assertEqual(result["files"], {"links": [MANY], "map": [TOOLS_MAP]})
+        self.assertEqual(result["files"], {"links": [MANY], "map": [TOOLS_MAP], "backlinks": []})
+
+    def add_backlink(self, path, line):
+        self.put(self.tree, path, (self.tree / path).read_text(encoding="utf-8").replace("### Links\n", f"### Links\n{line}\n"))
+
+    def test_commits_puts_a_new_link_to_the_note_in_its_own_backlinks_group(self):
+        self.add_backlink("111.cs/CS-Harness.md", "- [[Tools-Agent-Trust-Pyramid]] trust in what the harness runs")
+        result = self.ok("commits", NOTE, str(self.tree))
+        self.assertEqual(result["files"], {"links": [], "map": [], "backlinks": ["111.cs/CS-Harness.md"]})
+        self.assertEqual((result["lines"]["backlinks"], result["lines"]["links"], result["split"]), (1, 0, False))
+
+    def test_commits_names_a_file_with_a_repoint_and_a_backlink_in_both_groups(self):
+        self.rename_theme()
+        self.ok("repoint", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "Brief Theme")
+        self.add_backlink(MANY, "- [[Tools-Thesis-Themes]] the whole argument")
+        result = self.ok("commits", THEMES_NOTE, str(self.tree))
+        self.assertEqual(result["files"], {"links": [MANY], "map": [TOOLS_MAP], "backlinks": [MANY]})
+        self.assertEqual((result["lines"]["links"], result["lines"]["backlinks"]), (0, 65))
+
+    def test_commits_counts_a_link_gained_where_another_was_lost_as_a_backlink(self):
+        path = "111.cs/CS-Links-In.md"
+        text = (self.tree / path).read_text(encoding="utf-8").replace(" and [[Tools-Agent-Trust-Pyramid]].", ".")
+        self.put(self.tree, path, text)
+        self.add_backlink(path, "- [[Tools-Agent-Trust-Pyramid|the pyramid]] where trust is earned")
+        result = self.ok("commits", NOTE, str(self.tree))
+        self.assertEqual(result["files"], {"links": [path], "map": [], "backlinks": [path]})
 
     def numstat(self, *args):
         return sum(int(a) + int(d) for a, d, _ in (row.split("\t") for row in

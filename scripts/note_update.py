@@ -35,7 +35,8 @@ carried through a linked worktree and landed on main.
   map-line NOTE WORKTREE --map M --line L --text T
                                      replace line L of map M, which links NOTE, with T: one line, no new link
   commits NOTE WORKTREE [--sha256 S] the edit's changed lines (note, links, map) and whether they pass
-                                     the 300-line commit limit together
+                                     the 300-line commit limit together; backlinks (other notes that
+                                     gained a link to NOTE, note-refresh only) are a commit of their own
   stage-renames NOTE WORKTREE --rename OLD NEW ...
                                      over the limit, the first commit: HEAD's copy of the note and of each
                                      linking file (maps too) with only the broken links repointed and the
@@ -876,18 +877,46 @@ def worktree_changes(tree, note, scope):
     return found
 
 
+def unanchored(link, text):
+    """The link's text with its heading anchor dropped, which a repoint leaves as it was."""
+    anchor = unquote(link).partition("#")[2]
+    return (rename_anchor(text, {K.anchor_slug(anchor): ""}) if anchor else None) or text
+
+
+def links_to(corpus, path, note):
+    """(exact texts, texts without anchors) of the links in `path` that reach `note`, as Counters."""
+    texts = []
+    for _, link, text in corpus.notes[path].sites if path in corpus.notes else ():
+        status, hits = corpus.resolve(link, path)
+        if hits == [note] and status in ("ok", "anchor"):
+            texts.append((text, unanchored(link, text)))
+    return Counter(t for t, _ in texts), Counter(k for _, k in texts)
+
+
 def cmd_commits(root, args):
     note, scope = note_of(root, args.note)
     tree = linked_worktree(root, args.worktree)
     others = worktree_changes(tree, note, scope)
     maps = sorted(p for p in others if scope.is_map(p))
-    links = sorted(p for p in others if p not in maps)
+    now, head = K.Corpus(K.Snapshot(tree)), K.Corpus(K.Snapshot(tree, "head"))
+    # A backlink file holds a link to `note` that HEAD lacks, compared per link, not by count, so one
+    # link gained and another lost still counts. It also stays in `links` when it lost a link's exact
+    # text: a repoint (or a removal) shares the file and lands in an earlier commit.
+    backlinks, shared = [], set()
+    for path in sorted(p for p in others if p not in maps):
+        (old_texts, old_keys), (new_texts, new_keys) = links_to(head, path, note), links_to(now, path, note)
+        if new_keys - old_keys:
+            backlinks.append(path)
+            if old_texts - new_texts:
+                shared.add(path)
+    links = sorted(p for p in others if p not in maps and (p not in backlinks or p in shared))
     lines = {"note": changed_lines(edit_base(root, tree, note, args.sha256), K.read_file(tree, note)),
-             "links": sum(others[p] for p in links), "map": sum(others[p] for p in maps)}
+             "links": sum(others[p] for p in links if p not in backlinks), "map": sum(others[p] for p in maps),
+             "backlinks": sum(others[p] for p in backlinks)}  # a shared file's lines count here
     lines["total"] = sum(lines.values())
-    return {"note": note, "lines": lines, "limit": COMMIT_LINE_LIMIT,
-            "split": lines["total"] > COMMIT_LINE_LIMIT,
-            "files": {"links": links, "map": maps}}
+    return {"note": note, "lines": lines, "limit": COMMIT_LINE_LIMIT,  # backlinks are always a commit of their own
+            "split": lines["total"] - lines["backlinks"] > COMMIT_LINE_LIMIT,
+            "files": {"links": links, "map": maps, "backlinks": backlinks}}
 
 
 def cmd_stage_renames(root, args):

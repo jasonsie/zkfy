@@ -75,6 +75,7 @@ All eight declare `model: inherit`; skills delegate by having a general subagent
 | `vault-reorg/` | Reorganization passes: survey, dialogs, mapping, weave with a unit ledger, apply |
 | `clip-to-zk/` | Files a source verbatim as a `Mode: clip` note (`scripts/clip_note.py` does the exact steps); not part of the 3-stage pipeline |
 | `note-update/` | Lands one note's update on main through a worktree, the plan and diff gates, ship and approve (`scripts/note_update.py` does the mechanical steps); not part of the 3-stage pipeline |
+| `note-refresh/` | Refreshes a hand-edited note's metadata, diagram, links and backlinks through the pipeline's agents with refresh briefs, then lands through `note-update` from its worktree step (ADR-0006) |
 | `terminal-colors/` | Standardized ANSI color codes for agent output |
 | `x-learn-study-sop/` | 4-phase study SOP: checkpoint, RAG extraction, parallel impl, commit |
 
@@ -88,6 +89,7 @@ All eight declare `model: inherit`; skills delegate by having a general subagent
 | `vault-reorg` | [scope] [--job] | survey --> dialogs --> mapping --> weave or moves --> apply --> stage --> confirm commit |
 | `notion-to-zk` | Notion page URL | Notion MCP fetch --> Phase 1 --> Phase 2 --> Phase 2.5 --> Phase 3 |
 | `note-update` | Note path, filename or alias [instruction] | resolve --> state (case, resume) --> [fixes] --> plan gate --> worktree --> carry or edit --> links + map line --> diff gate --> commit --> ship --> approve --> land check |
+| `note-refresh` | [note path, filename or alias] | edited --> state --> proposals (metadata, diagram, links, backlinks, map line, repoints) --> refresh gate --> note-update steps 5-10 (three commits) |
 | `clip-to-zk` | URL, `raw/` clip, file, text, or video | dedupe --> capture --> Discover --> adopt --> `clip_note.py` --> verify --> delete raw copy --> cross-pollinate (proposals) --> lint + build. See `docs/ADR/0004-clip-mode-verbatim-notes.md` |
 
 ## Hooks

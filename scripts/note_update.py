@@ -927,15 +927,9 @@ def cmd_stage_renames(root, args):
     staged, renamed = [], []
     for path in [note, *sorted(worktree_changes(tree, note, scope))]:
         head = git(tree, "show", f"HEAD:{path}").stdout
-        parsed = K.Note.parse(path, head, scope)
-        raw = head.decode("utf-8").splitlines(keepends=True)
         # The first commit's copy: HEAD's, with each link the edit broke repointed as repoint did; an
         # approved map line and the rest of the edit wait for the second commit.
-        for number, link, text in parsed.sites:
-            status, hits = corpus.resolve(link, path)
-            new_text = rename_anchor(text, renames) if hits == [note] and status == "anchor" else None
-            if new_text is not None:
-                raw[number - 1] = raw[number - 1].replace(text, new_text, 1)
+        parsed, raw = repointed_lines(corpus, path, head, note, renames)
         if path == note:  # a renamed heading takes its new name; a removed one stays until the second commit
             kept = {K.anchor_slug(h) for _, h in parsed.headings}
             for number, heading in parsed.headings:
@@ -946,16 +940,40 @@ def cmd_stage_renames(root, args):
                     renamed.append({"old": heading, "new": new})
         data = "".join(raw).encode("utf-8")
         if path == note or data != head:
-            oid = git(tree, "hash-object", "-w", f"--path={path}", "--stdin", data=data).stdout.decode().strip()
-            entry = index_entry(tree, path)
-            git(tree, "update-index", "--cacheinfo", entry[0] if entry else "100644", oid, path)
+            stage_bytes(tree, path, data)
             staged.append(path)
-    report, _ = K.run_hook(tree, "report-only")  # the ratchet's own check, without staging catalogs
+    ratchet_passes(tree, staged, "the renames and link fixes")
+    return {"note": note, "staged": staged, "renamed": renamed}
+
+
+def repointed_lines(corpus, path, data, note, renames):
+    """`data`, a copy of `path`, parsed, and its lines with each link that reaches a heading `note` no
+    longer has repointed by `renames` (anchor_renames), as repoint does; nothing else changes."""
+    parsed = K.Note.parse(path, data, corpus.scope)
+    raw = data.decode("utf-8").splitlines(keepends=True)
+    for number, link, text in parsed.sites:
+        status, hits = corpus.resolve(link, path)
+        new_text = rename_anchor(text, renames) if hits == [note] and status == "anchor" else None
+        if new_text is not None:
+            raw[number - 1] = raw[number - 1].replace(text, new_text, 1)
+    return parsed, raw
+
+
+def stage_bytes(tree, path, data):
+    """Stage `data` as `path` in the worktree's index, leaving its working copy as it is."""
+    oid = git(tree, "hash-object", "-w", f"--path={path}", "--stdin", data=data).stdout.decode().strip()
+    entry = index_entry(tree, path)
+    git(tree, "update-index", "--cacheinfo", entry[0] if entry else "100644", oid, path)
+    return oid
+
+
+def ratchet_passes(tree, staged, what):
+    """The ratchet's own check of the index, without staging catalogs; a new issue unstages `staged`."""
+    report, _ = K.run_hook(tree, "report-only")
     if report["new_issues"]:
         git(tree, "restore", "--staged", "--", *staged)
-        raise Refused(f"the renames and link fixes alone still break {len(report['new_issues'])} link(s); "
+        raise Refused(f"{what} alone still break {len(report['new_issues'])} link(s); "
                       f"repoint them first. Nothing stays staged", {"new_issues": report["new_issues"]})
-    return {"note": note, "staged": staged, "renamed": renamed}
 
 
 def base_branch(root):

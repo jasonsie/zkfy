@@ -106,3 +106,15 @@ _Avoid_: move, sync, apply
 **Land check**:
 The last step after the merge: the primary checkout is fast-forwarded only when its copy of the target note is clean, byte-identical to what merged, or byte-identical to a version the merge brought, which a later commit in it superseded (that copy is then brought to the merged version); a copy edited again is refused with the difference and left alone.
 _Avoid_: pull, cleanup, sync
+
+**Refresh**:
+To re-run the pipeline steps that come after the prose (metadata, the Mental Model diagram, `### Links`, backlinks, a map line) on a target note the user edited by hand, keeping the user's prose as typed.
+_Avoid_: re-run, regenerate, resync, rebuild
+
+**Refresh gate**:
+The one approval of a refresh's proposals, each ticked on its own; it stands in for the plan gate, and nothing is written before it.
+_Avoid_: proposal dialog, review
+
+**Backlink**:
+A link to the target note added to another note, approved at the refresh gate and landed in its own commit.
+_Avoid_: cross-link, cross-pollination (for the link itself), inbound link (which may already exist)

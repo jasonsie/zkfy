@@ -8,6 +8,14 @@ CLAUDE.md is the **developer memory for maintaining the zkfy plugin codebase**. 
 
 See `docs/ADR/0001-concept-first-pipeline.md` and `docs/ADR/0002-hybrid-atom-thesis-mode.md` for rationale.
 
+## Verify
+
+`ai-dotfiles ship-pr` runs these from the worktree's top before it pushes. The suite needs Python 3.9 or later. Keep this block above the first non-shell fenced block: ship-pr's parser reads a ```yaml fence as unopened, so a Verify block below it is never found.
+
+```bash
+python3 -B -m unittest discover -s tests
+```
+
 ## Pipeline shape (3-stage)
 
 Note synthesis runs through three agents in order: **Discover → Distill → Integrate**.

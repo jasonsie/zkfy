@@ -429,6 +429,42 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertEqual(self.ok("plan", NOTE)["broken_by_edit"],
                          [{"from": "111.cs/CS-Links-In.md", "link": "Tools-Agent-Trust-Pyramid#Abstract"}])
 
+    # --- edited: the notes a refresh can start from ---
+
+    def test_edited_lists_nothing_when_no_note_is_edited(self):
+        self.put(self.vault, ".obsidian/workspace.json", '{"open": 1}\n')
+        self.assertEqual(self.ok("edited"), {"edited": []})
+
+    def test_edited_names_the_sections_the_hand_edit_changed(self):
+        self.put(self.vault, THEMES_NOTE, THEMES.replace("Model.", "A better model."))
+        self.assertEqual(self.ok("edited")["edited"], [
+            {"note": THEMES_NOTE, "profile": "thesis", "status": " M",
+             "sections": [{"heading": "Mental Model", "status": "changed"}], "broken_by_edit": []}])
+
+    def test_edited_takes_only_eligible_notes_modified_in_place(self):
+        for name in (MAP, "raw/Source.md", "notes/Loose-Note.md", "template/Template-Note.md",
+                     "docs/workflows/vault-authoring.md", ".claude/index.md", "111.cs/CS-New.md",
+                     "555.tools/Tools-Staged-New.md"):
+            self.put(self.vault, name, page(body="Edited."))
+        self.git(self.vault, "add", "--", "555.tools/Tools-Staged-New.md")
+        (self.vault / "111.cs/CS-Old-Note.md").unlink()
+        self.git(self.vault, "mv", "111.cs/Badname.md", "111.cs/CS-Renamed.md")
+        self.put(self.vault, "111.cs/CS-Harness.md", page("atom", "Staged edit.", aliases="[Harness]"))
+        self.git(self.vault, "add", "--", "111.cs/CS-Harness.md")
+        self.put(self.vault, NOTE, page("thesis", "Staged.", aliases="[Agent Trust Pyramid, 代理信任金字塔]"))
+        self.git(self.vault, "add", "--", NOTE)
+        self.put(self.vault, NOTE, page("thesis", "Staged, then typed on.", aliases="[Agent Trust Pyramid, 代理信任金字塔]"))
+        self.assertEqual([(e["note"], e["status"], e["profile"]) for e in self.ok("edited")["edited"]],
+                         [("111.cs/CS-Harness.md", "M ", "atom"), (NOTE, "MM", "thesis")])
+
+    def test_edited_names_a_renamed_heading_and_the_links_it_breaks(self):
+        self.put(self.vault, NOTE, FILES[NOTE].replace("### Abstract", "### Overview"))
+        (entry,) = self.ok("edited")["edited"]
+        self.assertEqual(entry["sections"], [{"heading": "Abstract", "status": "removed"},
+                                             {"heading": "Overview", "status": "added"}])
+        self.assertEqual(entry["broken_by_edit"],
+                         [{"from": "111.cs/CS-Links-In.md", "link": "Tools-Agent-Trust-Pyramid#Abstract"}])
+
     # --- edit-check ---
 
     def edited(self, note, old, new):
@@ -493,8 +529,9 @@ class NoteUpdateTest(unittest.TestCase):
     def rename_theme(self, new="Brief Theme"):
         self.put(self.tree, THEMES_NOTE, THEMES.replace("### Short Theme", f"### {new}"))
 
-    def staged_new_issues(self):
-        self.git(self.tree, "add", "-A", "--", "111.cs", "555.tools", "000.Index")
+    def staged_new_issues(self, stage_all=True):
+        if stage_all:
+            self.git(self.tree, "add", "-A", "--", "111.cs", "555.tools", "000.Index")
         p = subprocess.run([sys.executable, "-B", str(SCRIPT.with_name("knowledge.py")), "--vault", str(self.tree),
                             "hook", "--mode", "report-only"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -561,7 +598,32 @@ class NoteUpdateTest(unittest.TestCase):
         result = self.ok("commits", THEMES_NOTE, str(self.tree))
         self.assertEqual((result["lines"]["note"], result["lines"]["links"], result["lines"]["map"], result["split"]),
                          (4, 64, 2, False))
-        self.assertEqual(result["files"], {"links": [MANY], "map": [TOOLS_MAP]})
+        self.assertEqual(result["files"], {"links": [MANY], "map": [TOOLS_MAP], "backlinks": []})
+
+    def add_backlink(self, path, line):
+        self.put(self.tree, path, (self.tree / path).read_text(encoding="utf-8").replace("### Links\n", f"### Links\n{line}\n"))
+
+    def test_commits_puts_a_new_link_to_the_note_in_its_own_backlinks_group(self):
+        self.add_backlink("111.cs/CS-Harness.md", "- [[Tools-Agent-Trust-Pyramid]] trust in what the harness runs")
+        result = self.ok("commits", NOTE, str(self.tree))
+        self.assertEqual(result["files"], {"links": [], "map": [], "backlinks": ["111.cs/CS-Harness.md"]})
+        self.assertEqual((result["lines"]["backlinks"], result["lines"]["links"], result["split"]), (1, 0, False))
+
+    def test_commits_names_a_file_with_a_repoint_and_a_backlink_in_both_groups(self):
+        self.rename_theme()
+        self.ok("repoint", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "Brief Theme")
+        self.add_backlink(MANY, "- [[Tools-Thesis-Themes]] the whole argument")
+        result = self.ok("commits", THEMES_NOTE, str(self.tree))
+        self.assertEqual(result["files"], {"links": [MANY], "map": [TOOLS_MAP], "backlinks": [MANY]})
+        self.assertEqual((result["lines"]["links"], result["lines"]["backlinks"]), (0, 65))
+
+    def test_commits_counts_a_link_gained_where_another_was_lost_as_a_backlink(self):
+        path = "111.cs/CS-Links-In.md"
+        text = (self.tree / path).read_text(encoding="utf-8").replace(" and [[Tools-Agent-Trust-Pyramid]].", ".")
+        self.put(self.tree, path, text)
+        self.add_backlink(path, "- [[Tools-Agent-Trust-Pyramid|the pyramid]] where trust is earned")
+        result = self.ok("commits", NOTE, str(self.tree))
+        self.assertEqual(result["files"], {"links": [], "map": [], "backlinks": [path]})  # no repoint there
 
     def numstat(self, *args):
         return sum(int(a) + int(d) for a, d, _ in (row.split("\t") for row in
@@ -738,6 +800,59 @@ class NoteUpdateTest(unittest.TestCase):
         sha = self.ok("carry", NOTE, str(self.tree))["sha256"]
         self.put(self.vault, NOTE, page("thesis", "My edit, typed on."))
         self.refused("stage-carried", NOTE, str(self.tree), "--sha256", sha, why="changed since the carry")
+        self.refused("stage-carried", NOTE, str(self.tree), "--sha256", sha, "--rename", "Abstract", "Overview",
+                     why="changed since the carry")
+        self.assertEqual(self.git(self.tree, "diff", "--cached", "--name-only"), "")
+
+    # --- note-refresh: the hand edit renamed a heading other notes link to ---
+
+    def refresh_after_a_heading_rename(self, mine):
+        """The user's edit `mine` of the thesis note, carried; then the refresh edits the worktree copy,
+        repoints the links the edit broke, and adds a backlink to a note that also had a repoint."""
+        self.put(self.vault, THEMES_NOTE, mine)
+        sha = self.ok("carry", THEMES_NOTE, str(self.tree))["sha256"]
+        self.put(self.tree, THEMES_NOTE, mine.replace("Model.", "A refreshed model."))
+        self.add_backlink(MANY, "- [[Tools-Thesis-Themes]] the whole argument")
+        return sha
+
+    def test_stage_carried_lands_the_hand_edit_with_only_the_links_it_broke_repointed(self):
+        mine = THEMES.replace("### Short Theme", "### Brief Theme")
+        sha = self.refresh_after_a_heading_rename(mine)
+        self.ok("repoint", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "Brief Theme")
+        staged = self.ok("stage-carried", THEMES_NOTE, str(self.tree), "--sha256", sha,
+                         "--rename", "Short Theme", "Brief Theme")
+        self.assertEqual(staged["links"], [TOOLS_MAP, MANY])
+        self.assertEqual(self.git(self.tree, "show", f":{THEMES_NOTE}"),  # the hand edit, its own link repointed
+                         mine.replace("[[#Short Theme]]", "[[#Brief Theme]]").rstrip("\n"))
+        self.assertEqual(self.git(self.tree, "show", f":{MANY}"),  # the repoint only: the backlink waits
+                         MANY_LINKS.replace("#Short Theme", "#Brief Theme").replace("#Short%20Theme", "#Brief%20Theme")
+                         .rstrip("\n"))
+        self.assertEqual(self.git(self.tree, "show", f":{TOOLS_MAP}"),
+                         "---\nType: structure\n---\n- [[Tools-Thesis-Themes#Brief Theme]] themes")
+        self.assertEqual(self.staged_new_issues(stage_all=False), [])  # the ratchet passes the first commit
+
+    def test_a_refresh_lands_in_three_commits_that_leave_nothing_behind(self):
+        mine = THEMES.replace("### Short Theme", "### Brief Theme")
+        sha = self.refresh_after_a_heading_rename(mine)
+        self.ok("repoint", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "Brief Theme")
+        self.assertEqual(self.ok("commits", THEMES_NOTE, str(self.tree), "--sha256", sha)["files"]["backlinks"], [MANY])
+        self.ok("stage-carried", THEMES_NOTE, str(self.tree), "--sha256", sha, "--rename", "Short Theme", "Brief Theme")
+        self.git(self.tree, "commit", "-qm", "docs(tools): the hand edit, its broken links repointed")
+        self.git(self.tree, "add", "--", THEMES_NOTE)
+        self.git(self.tree, "commit", "-qm", "docs(tools): the refresh")
+        self.assertEqual(self.git(self.tree, "diff", "--numstat", "--", MANY).split()[:2], ["1", "0"])  # the backlink only
+        self.git(self.tree, "add", "--", MANY)
+        self.git(self.tree, "commit", "-qm", "docs(links): link 1 note to Tools-Thesis-Themes")
+        self.assertEqual(self.git(self.tree, "status", "--porcelain"), "")
+        self.assertEqual(self.git(self.tree, "show", f"HEAD~2:{THEMES_NOTE}"),
+                         mine.replace("[[#Short Theme]]", "[[#Brief Theme]]").rstrip("\n"))
+
+    def test_stage_carried_refuses_while_the_hand_edit_leaves_a_link_broken(self):
+        mine = THEMES.replace("### Short Theme\n" + "word " * 150 + "\n", "")
+        sha = self.refresh_after_a_heading_rename(mine)
+        # the note's own [[#Short Theme]] cannot point at the note itself, so it stays broken
+        self.refused("stage-carried", THEMES_NOTE, str(self.tree), "--sha256", sha, "--rename", "Short Theme", "",
+                     why="still break")
         self.assertEqual(self.git(self.tree, "diff", "--cached", "--name-only"), "")
 
 

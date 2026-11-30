@@ -16,6 +16,9 @@ carried through a linked worktree and landed on main.
   plan NOTE                          what the plan gate shows: the profile, size-budget warnings, the
                                      inbound links (line, text, the heading each targets) and the links
                                      the primary copy's uncommitted edit already breaks
+  edited                             the eligible notes (maps left out) the primary checkout holds modified
+                                     in place, for note-refresh: each with its profile, status, the
+                                     sections that differ from HEAD and the links the edit breaks
   carry NOTE WORKTREE                copy the primary copy into a linked worktree at the same path and
                                      check the two are byte-identical
   edit-check NOTE WORKTREE [--sha256 S] [--adds KEY ...]
@@ -32,14 +35,18 @@ carried through a linked worktree and landed on main.
   map-line NOTE WORKTREE --map M --line L --text T
                                      replace line L of map M, which links NOTE, with T: one line, no new link
   commits NOTE WORKTREE [--sha256 S] the edit's changed lines (note, links, map) and whether they pass
-                                     the 300-line commit limit together
+                                     the 300-line commit limit together; backlinks (other notes that
+                                     gained a link to NOTE, note-refresh only) are a commit of their own
   stage-renames NOTE WORKTREE --rename OLD NEW ...
                                      over the limit, the first commit: HEAD's copy of the note and of each
                                      linking file (maps too) with only the broken links repointed and the
                                      renamed headings renamed; the ratchet's check must pass on it
-  stage-carried NOTE WORKTREE --sha256 S
+  stage-carried NOTE WORKTREE --sha256 S [--rename OLD NEW ...]
                                      stage the primary copy, as carried (sha256 S), as the worktree's
-                                     index entry, so the hand edit commits before the agent's edit
+                                     index entry, so the hand edit commits before the agent's edit;
+                                     with --rename (note-refresh), the links the hand edit broke are
+                                     repointed in that copy and in each linking file's HEAD copy, and
+                                     the ratchet's check must pass on it
   land-check NOTE                    after the merge: fast-forward the primary checkout to origin's base,
                                      only when the primary copy is clean, byte-identical to the merged
                                      blob, or byte-identical to the note at a commit the merge brought
@@ -583,10 +590,41 @@ def cmd_plan(root, args):
     inbound = [{"from": path, "line": line, "text": dict(corpus.notes[path].lines)[line].strip(),
                 "map": corpus.scope.is_map(path), "heading": unquote(link).partition("#")[2] or None,
                 "broken": status == "anchor"} for path, (line, link, _), status in inbound_sites(corpus, note)]
-    edited = sorted(anchor_breaks(corpus, note) - anchor_breaks(K.Corpus(K.Snapshot(root, "head")), note))
     target = corpus.notes[note]
     return {"note": note, "profile": profile_of(corpus.scope, target), "budget": budget(target, corpus.scope),
-            "inbound": inbound, "broken_by_edit": [{"from": path, "link": link} for path, link in edited]}
+            "inbound": inbound, "broken_by_edit": broken_by_edit(corpus, K.Corpus(K.Snapshot(root, "head")), note)}
+
+
+def broken_by_edit(now, head, note):
+    """The inbound links to `note` that the primary copy's uncommitted edit breaks and HEAD does not."""
+    return [{"from": path, "link": link} for path, link in sorted(anchor_breaks(now, note) - anchor_breaks(head, note))]
+
+
+def modified_notes(root, scope):
+    """The eligible notes, maps left out, that the primary checkout holds modified in place: no new,
+    deleted, renamed or conflicted file, which a refresh has no HEAD copy to compare with."""
+    entries = git(root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=no").stdout
+    found = []
+    for entry in filter(None, entries.split(b"\0")):
+        status, path = entry[:2].decode(), entry[3:].decode("utf-8")
+        if set(status) <= {" ", "M"} and scope.eligible(path) and not scope.is_map(path) and not refusal(scope, path):
+            found.append(path)
+    return sorted(found)
+
+
+def cmd_edited(root, args):
+    now = K.Corpus(K.Snapshot(root))
+    notes = modified_notes(root, now.scope)
+    head = K.Corpus(K.Snapshot(root, "head")) if notes else None
+    found = []
+    for note in notes:
+        new, new_data = now.notes[note], K.read_file(root, note)
+        old_data = git(root, "show", f"HEAD:{note}").stdout
+        changed = [s for s in section_changes(K.Note.parse(note, old_data, now.scope), old_data, new, new_data)
+                   if s["status"] != "same"]
+        found.append({"note": note, "profile": profile_of(now.scope, new), "status": status_of(root, note),
+                      "sections": changed, "broken_by_edit": broken_by_edit(now, head, note)})
+    return {"edited": found}
 
 
 def linked_worktree(root, value):
@@ -662,6 +700,16 @@ def edit_base(root, tree, note, sha):
     return carried_copy(root, note, sha) if sha else git(tree, "show", f"HEAD:{note}").stdout
 
 
+def section_changes(old, old_data, new, new_data):
+    """Each section of `old` as same, changed or removed in `new`, then the sections `new` adds."""
+    old_texts, new_texts = section_texts(old, old_data), section_texts(new, new_data)
+    found = []
+    for key, text in old_texts.items():
+        status = "removed" if key not in new_texts else "same" if new_texts[key] == text else "changed"
+        found.append({"heading": key[0], "status": status})
+    return found + [{"heading": key[0], "status": "added"} for key in new_texts if key not in old_texts]
+
+
 def cmd_edit_check(root, args):
     note, scope = note_of(root, args.note)
     tree = linked_worktree(root, args.worktree)
@@ -674,12 +722,7 @@ def cmd_edit_check(root, args):
     keys = {"added": [k for k in after if k not in before], "removed": [k for k in before if k not in after],
             "reordered": [k for k in before if k in after] != [k for k in after if k in before]}
     provenance = [k for k in ("Src", "Link") if old.meta.get(k) != new.meta.get(k)]
-    old_texts, new_texts = section_texts(old, old_data), section_texts(new, new_data)
-    found = []
-    for key, text in old_texts.items():
-        status = "removed" if key not in new_texts else "same" if new_texts[key] == text else "changed"
-        found.append({"heading": key[0], "status": status})
-    found += [{"heading": key[0], "status": "added"} for key in new_texts if key not in old_texts]
+    found = section_changes(old, old_data, new, new_data)
     profile = {"before": profile_of(scope, old), "after": profile_of(scope, new)}
     # Mode is the profile: a conversion's new or changed Mode is reported once, as the profile change.
     # A key a picked case-C fix adds (--adds) is the user's repair, not a backfill.
@@ -700,13 +743,28 @@ def cmd_edit_check(root, args):
 
 
 def cmd_stage_carried(root, args):
-    note, _ = note_of(root, args.note)
+    note, scope = note_of(root, args.note)
     tree = linked_worktree(root, args.worktree)
-    carried_copy(root, note, args.sha256)
-    oid = out(root, "hash-object", "-w", f"--path={note}", "--", str(K.safe_path(root, note)))
-    entry = index_entry(tree, note)
-    git(tree, "update-index", "--cacheinfo", entry[0] if entry else "100644", oid, note)
-    return {"note": note, "worktree": str(tree), "staged": oid, "sha256": args.sha256}
+    data = carried_copy(root, note, args.sha256)
+    if not args.rename:
+        oid = out(root, "hash-object", "-w", f"--path={note}", "--", str(K.safe_path(root, note)))
+        entry = index_entry(tree, note)
+        git(tree, "update-index", "--cacheinfo", entry[0] if entry else "100644", oid, note)
+        return {"note": note, "worktree": str(tree), "staged": oid, "sha256": args.sha256}
+    # note-refresh's first commit: the hand edit, with the links it broke repointed in it and in each linking
+    # note's HEAD copy, so the ratchet passes it; the refresh and any backlink wait for later commits.
+    corpus = K.Corpus(K.Snapshot(tree))
+    renames = anchor_renames(args.rename)
+    oid = stage_bytes(tree, note, "".join(repointed_lines(corpus, note, data, note, renames)[1]).encode("utf-8"))
+    links = []
+    for path in sorted(worktree_changes(tree, note, scope)):
+        head = git(tree, "show", f"HEAD:{path}").stdout
+        fixed = "".join(repointed_lines(corpus, path, head, note, renames)[1]).encode("utf-8")
+        if fixed != head:
+            stage_bytes(tree, path, fixed)
+            links.append(path)
+    refuse_unless_ratchet_passes(tree, [note, *links], "your edit and its link fixes")
+    return {"note": note, "worktree": str(tree), "staged": oid, "sha256": args.sha256, "links": links}
 
 
 def cmd_links(root, args):
@@ -837,18 +895,54 @@ def worktree_changes(tree, note, scope):
     return found
 
 
+def unanchored(link, text):
+    """The link's text with its heading anchor dropped, which a repoint leaves as it was."""
+    anchor = unquote(link).partition("#")[2]
+    return (rename_anchor(text, {K.anchor_slug(anchor): ""}) if anchor else None) or text
+
+
+def links_to(corpus, path, note):
+    """Counter of (exact text, text without its anchor) for the links in `path` that reach `note`."""
+    found = Counter()
+    for _, link, text in corpus.notes[path].sites if path in corpus.notes else ():
+        status, hits = corpus.resolve(link, path)
+        if hits == [note] and status in ("ok", "anchor"):
+            found[(text, unanchored(link, text))] += 1
+    return found
+
+
+def by_anchorless(links):
+    """links_to's Counter, counted by the text without its anchor."""
+    found = Counter()
+    for (_, key), n in links.items():
+        found[key] += n
+    return found
+
+
 def cmd_commits(root, args):
     note, scope = note_of(root, args.note)
     tree = linked_worktree(root, args.worktree)
     others = worktree_changes(tree, note, scope)
     maps = sorted(p for p in others if scope.is_map(p))
-    links = sorted(p for p in others if p not in maps)
+    now, head = K.Corpus(K.Snapshot(tree)), K.Corpus(K.Snapshot(tree, "head"))
+    # A backlink file holds a link to `note` that HEAD lacks, compared link by link with anchors dropped,
+    # not by count, so one link gained and another lost still counts. It stays in `links` too when it also
+    # holds a repoint (a link whose anchor alone changed), which lands in an earlier commit.
+    backlinks, repointed = [], set()
+    for path in sorted(p for p in others if p not in maps):
+        old, new = links_to(head, path, note), links_to(now, path, note)
+        if by_anchorless(new) - by_anchorless(old):
+            backlinks.append(path)
+            if set(by_anchorless(old - new)) & set(by_anchorless(new - old)):
+                repointed.add(path)
+    links = sorted(p for p in others if p not in maps and (p not in backlinks or p in repointed))
     lines = {"note": changed_lines(edit_base(root, tree, note, args.sha256), K.read_file(tree, note)),
-             "links": sum(others[p] for p in links), "map": sum(others[p] for p in maps)}
+             "links": sum(others[p] for p in links if p not in backlinks), "map": sum(others[p] for p in maps),
+             "backlinks": sum(others[p] for p in backlinks)}  # a shared file's lines count here
     lines["total"] = sum(lines.values())
-    return {"note": note, "lines": lines, "limit": COMMIT_LINE_LIMIT,
-            "split": lines["total"] > COMMIT_LINE_LIMIT,
-            "files": {"links": links, "map": maps}}
+    return {"note": note, "lines": lines, "limit": COMMIT_LINE_LIMIT,  # backlinks are always a commit of their own
+            "split": lines["total"] - lines["backlinks"] > COMMIT_LINE_LIMIT,
+            "files": {"links": links, "map": maps, "backlinks": backlinks}}
 
 
 def cmd_stage_renames(root, args):
@@ -859,15 +953,9 @@ def cmd_stage_renames(root, args):
     staged, renamed = [], []
     for path in [note, *sorted(worktree_changes(tree, note, scope))]:
         head = git(tree, "show", f"HEAD:{path}").stdout
-        parsed = K.Note.parse(path, head, scope)
-        raw = head.decode("utf-8").splitlines(keepends=True)
         # The first commit's copy: HEAD's, with each link the edit broke repointed as repoint did; an
         # approved map line and the rest of the edit wait for the second commit.
-        for number, link, text in parsed.sites:
-            status, hits = corpus.resolve(link, path)
-            new_text = rename_anchor(text, renames) if hits == [note] and status == "anchor" else None
-            if new_text is not None:
-                raw[number - 1] = raw[number - 1].replace(text, new_text, 1)
+        parsed, raw = repointed_lines(corpus, path, head, note, renames)
         if path == note:  # a renamed heading takes its new name; a removed one stays until the second commit
             kept = {K.anchor_slug(h) for _, h in parsed.headings}
             for number, heading in parsed.headings:
@@ -878,16 +966,40 @@ def cmd_stage_renames(root, args):
                     renamed.append({"old": heading, "new": new})
         data = "".join(raw).encode("utf-8")
         if path == note or data != head:
-            oid = git(tree, "hash-object", "-w", f"--path={path}", "--stdin", data=data).stdout.decode().strip()
-            entry = index_entry(tree, path)
-            git(tree, "update-index", "--cacheinfo", entry[0] if entry else "100644", oid, path)
+            stage_bytes(tree, path, data)
             staged.append(path)
-    report, _ = K.run_hook(tree, "report-only")  # the ratchet's own check, without staging catalogs
+    refuse_unless_ratchet_passes(tree, staged, "the renames and link fixes")
+    return {"note": note, "staged": staged, "renamed": renamed}
+
+
+def repointed_lines(corpus, path, data, note, renames):
+    """`data`, a copy of `path`, parsed, and its lines with each link that reaches a heading `note` no
+    longer has repointed by `renames` (anchor_renames), as repoint does; nothing else changes."""
+    parsed = K.Note.parse(path, data, corpus.scope)
+    raw = data.decode("utf-8").splitlines(keepends=True)
+    for number, link, text in parsed.sites:
+        status, hits = corpus.resolve(link, path)
+        new_text = rename_anchor(text, renames) if hits == [note] and status == "anchor" else None
+        if new_text is not None:
+            raw[number - 1] = raw[number - 1].replace(text, new_text, 1)
+    return parsed, raw
+
+
+def stage_bytes(tree, path, data):
+    """Stage `data` as `path` in the worktree's index, leaving its working copy as it is."""
+    oid = git(tree, "hash-object", "-w", f"--path={path}", "--stdin", data=data).stdout.decode().strip()
+    entry = index_entry(tree, path)
+    git(tree, "update-index", "--cacheinfo", entry[0] if entry else "100644", oid, path)
+    return oid
+
+
+def refuse_unless_ratchet_passes(tree, staged, what):
+    """The ratchet's own check of the index, without staging catalogs; a new issue unstages `staged`."""
+    report, _ = K.run_hook(tree, "report-only")
     if report["new_issues"]:
         git(tree, "restore", "--staged", "--", *staged)
-        raise Refused(f"the renames and link fixes alone still break {len(report['new_issues'])} link(s); "
+        raise Refused(f"{what} alone still break {len(report['new_issues'])} link(s); "
                       f"repoint them first. Nothing stays staged", {"new_issues": report["new_issues"]})
-    return {"note": note, "staged": staged, "renamed": renamed}
 
 
 def base_branch(root):
@@ -970,6 +1082,7 @@ def cmd_land_check(root, args):
 # --- the command line ------------------------------------------------------------------------------
 
 COMMANDS = {"resolve": cmd_resolve, "state": cmd_state, "names": cmd_names, "plan": cmd_plan,
+            "edited": cmd_edited,
             "carry": cmd_carry, "edit-check": cmd_edit_check, "links": cmd_links, "repoint": cmd_repoint,
             "map-line": cmd_map_line, "commits": cmd_commits, "stage-renames": cmd_stage_renames,
             "stage-carried": cmd_stage_carried, "land-check": cmd_land_check}
@@ -980,6 +1093,7 @@ def main(argv=None):
     parser.add_argument("--vault", required=True, help="the vault's primary checkout; never inferred from cwd")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("resolve").add_argument("note", help="a path, a filename without its folder, or an alias")
+    sub.add_parser("edited", help="the eligible notes, maps left out, modified in the primary checkout")
     for name in ("names", "plan", "land-check"):
         sub.add_parser(name).add_argument("note", help="the note's exact vault-relative path, as resolve gives it")
     s = sub.add_parser("state")
@@ -1017,6 +1131,9 @@ def main(argv=None):
     stage.add_argument("note")
     stage.add_argument("worktree")
     stage.add_argument("--sha256", required=True, help="the sha256 carry reported")
+    stage.add_argument("--rename", nargs=2, action="append", metavar=("OLD", "NEW"),
+                       help="note-refresh: a heading the hand edit renamed (NEW) or removed (NEW empty); "
+                            "the links it broke are repointed in the same commit; repeatable")
     args = parser.parse_args(argv)
     try:
         root = primary(args.vault)

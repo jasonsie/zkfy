@@ -28,7 +28,7 @@ note-refresh").
 - `KNOW` = `python3 -B <zkfy-root>/scripts/knowledge.py`, always with an explicit `--vault`.
 
 Every edit and commit happens in the worktree `<W>`, named by its path in every command
-(`git -C "<W>" …`, `cd "<W>" && …`), because ship deletes it at the end. The session stays where it
+(`git -C "<W>" …`, `cd "<W>" && …`), because `ship-pr` deletes it at the end. The session stays where it
 started. The run never edits the primary checkout `<V>`: only the land check writes there, at the
 end, and only as step 9 says.
 
@@ -139,7 +139,7 @@ own, since the worktree guard reads the command line:
 ai-dotfiles worktree new <B> --repo "<V>"
 ```
 
-`<W>` is the path it prints, on a detached HEAD that stays detached: `ship` pushes it as `<B>`.
+`<W>` is the path it prints, on a detached HEAD that stays detached: `ship-pr` pushes it as `<B>`.
 `names` dates the branch when origin already has it. When `dirty`, run
 `NU carry "<N>" "<W>"`. Done when it returns
 `identical: true`; keep its `sha256`.
@@ -242,8 +242,8 @@ In case B with a proposed map line, the options are those of the plan gate. Stop
    A commit the small-commits hook still refuses as over 300 lines (the note's own change alone) stops
    the run; its one-time retry is the user's call.
 3. Write the PR body per the `pr` skill to a file outside the vault. The title is the note
-   commit's subject; in case A on a dirty note, the agent's. Run `cd "<W>" && ai-dotfiles ship --dry-run --title "<subject>" --body-file <body>`,
-   then the same without `--dry-run`. Ship runs the vault's Verify check. `<n>` is the PR number on
+   commit's subject; in case A on a dirty note, the agent's. Run `cd "<W>" && ai-dotfiles ship-pr --dry-run --title "<subject>" --body-file <body>`,
+   then the same without `--dry-run`. `ship-pr` runs the vault's Verify check. `<n>` is the PR number on
    its `pr` line.
 4. `cd "<V>" && ai-dotfiles approve <n>`. Its `main` line normally reads `skipped: uncommitted
    changes in <N>`: the land check does that fast-forward.

@@ -162,7 +162,7 @@ class VaultTest(unittest.TestCase):
             self.assertEqual(a, k.Corpus(k.Snapshot(Path(clone))).outputs())
 
     def test_build_check_names_the_stale_catalog_on_its_last_stderr_line(self):
-        # `ai-dotfiles ship` reports a failed Verify command by its last stderr line.
+        # `ai-dotfiles ship-pr` reports a failed Verify command by its last stderr line.
         self.initialize_catalog()
         self.put("333.ai/AI-Harness.md", note("Edited without a rebuild."))
         tool = Path(__file__).parents[1] / "scripts/knowledge.py"

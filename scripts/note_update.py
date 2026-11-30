@@ -19,7 +19,7 @@ carried through a linked worktree and landed on main.
   edited                             the eligible notes (maps left out) the primary checkout holds modified
                                      in place, for note-refresh: each with its profile, status, the
                                      sections that differ from HEAD and the links the edit breaks
-  carry NOTE WORKTREE               copy the primary copy into a linked worktree at the same path and
+  carry NOTE WORKTREE                copy the primary copy into a linked worktree at the same path and
                                      check the two are byte-identical
   edit-check NOTE WORKTREE [--sha256 S] [--adds KEY ...]
                                      the worktree's copy against the edit's base (the carried copy, sha256
@@ -723,7 +723,7 @@ def cmd_edit_check(root, args):
             "reordered": [k for k in before if k in after] != [k for k in after if k in before]}
     provenance = [k for k in ("Src", "Link") if old.meta.get(k) != new.meta.get(k)]
     found = section_changes(old, old_data, new, new_data)
-    profile ={"before": profile_of(scope, old), "after": profile_of(scope, new)}
+    profile = {"before": profile_of(scope, old), "after": profile_of(scope, new)}
     # Mode is the profile: a conversion's new or changed Mode is reported once, as the profile change.
     # A key a picked case-C fix adds (--adds) is the user's repair, not a backfill.
     allowed = {"added": {"Mode", *(args.adds or [])}, "removed": {"Mode"}}
@@ -763,7 +763,7 @@ def cmd_stage_carried(root, args):
         if fixed != head:
             stage_bytes(tree, path, fixed)
             links.append(path)
-    ratchet_passes(tree, [note, *links], "your edit and its link fixes")
+    refuse_unless_ratchet_passes(tree, [note, *links], "your edit and its link fixes")
     return {"note": note, "worktree": str(tree), "staged": oid, "sha256": args.sha256, "links": links}
 
 
@@ -960,7 +960,7 @@ def cmd_stage_renames(root, args):
         if path == note or data != head:
             stage_bytes(tree, path, data)
             staged.append(path)
-    ratchet_passes(tree, staged, "the renames and link fixes")
+    refuse_unless_ratchet_passes(tree, staged, "the renames and link fixes")
     return {"note": note, "staged": staged, "renamed": renamed}
 
 
@@ -985,7 +985,7 @@ def stage_bytes(tree, path, data):
     return oid
 
 
-def ratchet_passes(tree, staged, what):
+def refuse_unless_ratchet_passes(tree, staged, what):
     """The ratchet's own check of the index, without staging catalogs; a new issue unstages `staged`."""
     report, _ = K.run_hook(tree, "report-only")
     if report["new_issues"]:

@@ -529,8 +529,9 @@ class NoteUpdateTest(unittest.TestCase):
     def rename_theme(self, new="Brief Theme"):
         self.put(self.tree, THEMES_NOTE, THEMES.replace("### Short Theme", f"### {new}"))
 
-    def staged_new_issues(self):
-        self.git(self.tree, "add", "-A", "--", "111.cs", "555.tools", "000.Index")
+    def staged_new_issues(self, stage_all=True):
+        if stage_all:
+            self.git(self.tree, "add", "-A", "--", "111.cs", "555.tools", "000.Index")
         p = subprocess.run([sys.executable, "-B", str(SCRIPT.with_name("knowledge.py")), "--vault", str(self.tree),
                             "hook", "--mode", "report-only"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -799,6 +800,43 @@ class NoteUpdateTest(unittest.TestCase):
         sha = self.ok("carry", NOTE, str(self.tree))["sha256"]
         self.put(self.vault, NOTE, page("thesis", "My edit, typed on."))
         self.refused("stage-carried", NOTE, str(self.tree), "--sha256", sha, why="changed since the carry")
+        self.refused("stage-carried", NOTE, str(self.tree), "--sha256", sha, "--rename", "Abstract", "Overview",
+                     why="changed since the carry")
+        self.assertEqual(self.git(self.tree, "diff", "--cached", "--name-only"), "")
+
+    # --- note-refresh: the hand edit renamed a heading other notes link to ---
+
+    def refresh_after_a_heading_rename(self, mine):
+        """The user's edit `mine` of the thesis note, carried; then the refresh edits the worktree copy,
+        repoints the links the edit broke, and adds a backlink to a note that also had a repoint."""
+        self.put(self.vault, THEMES_NOTE, mine)
+        sha = self.ok("carry", THEMES_NOTE, str(self.tree))["sha256"]
+        self.put(self.tree, THEMES_NOTE, mine.replace("Model.", "A refreshed model."))
+        self.add_backlink(MANY, "- [[Tools-Thesis-Themes]] the whole argument")
+        return sha
+
+    def test_stage_carried_lands_the_hand_edit_with_only_the_links_it_broke_repointed(self):
+        mine = THEMES.replace("### Short Theme", "### Brief Theme")
+        sha = self.refresh_after_a_heading_rename(mine)
+        self.ok("repoint", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "Brief Theme")
+        staged = self.ok("stage-carried", THEMES_NOTE, str(self.tree), "--sha256", sha,
+                         "--rename", "Short Theme", "Brief Theme")
+        self.assertEqual(staged["links"], [TOOLS_MAP, MANY])
+        self.assertEqual(self.git(self.tree, "show", f":{THEMES_NOTE}"),  # the hand edit, its own link repointed
+                         mine.replace("[[#Short Theme]]", "[[#Brief Theme]]").rstrip("\n"))
+        self.assertEqual(self.git(self.tree, "show", f":{MANY}"),  # the repoint only: the backlink waits
+                         MANY_LINKS.replace("#Short Theme", "#Brief Theme").replace("#Short%20Theme", "#Brief%20Theme")
+                         .rstrip("\n"))
+        self.assertEqual(self.git(self.tree, "show", f":{TOOLS_MAP}"),
+                         "---\nType: structure\n---\n- [[Tools-Thesis-Themes#Brief Theme]] themes")
+        self.assertEqual(self.staged_new_issues(stage_all=False), [])  # the ratchet passes the first commit
+
+    def test_stage_carried_refuses_while_the_hand_edit_leaves_a_link_broken(self):
+        mine = THEMES.replace("### Short Theme\n" + "word " * 150 + "\n", "")
+        sha = self.refresh_after_a_heading_rename(mine)
+        # the note's own [[#Short Theme]] cannot point at the note itself, so it stays broken
+        self.refused("stage-carried", THEMES_NOTE, str(self.tree), "--sha256", sha, "--rename", "Short Theme", "",
+                     why="still break")
         self.assertEqual(self.git(self.tree, "diff", "--cached", "--name-only"), "")
 
 

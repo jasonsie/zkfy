@@ -41,9 +41,12 @@ carried through a linked worktree and landed on main.
                                      over the limit, the first commit: HEAD's copy of the note and of each
                                      linking file (maps too) with only the broken links repointed and the
                                      renamed headings renamed; the ratchet's check must pass on it
-  stage-carried NOTE WORKTREE --sha256 S
+  stage-carried NOTE WORKTREE --sha256 S [--rename OLD NEW ...]
                                      stage the primary copy, as carried (sha256 S), as the worktree's
-                                     index entry, so the hand edit commits before the agent's edit
+                                     index entry, so the hand edit commits before the agent's edit;
+                                     with --rename (note-refresh), the links the hand edit broke are
+                                     repointed in that copy and in each linking file's HEAD copy, and
+                                     the ratchet's check must pass on it
   land-check NOTE                    after the merge: fast-forward the primary checkout to origin's base,
                                      only when the primary copy is clean, byte-identical to the merged
                                      blob, or byte-identical to the note at a commit the merge brought
@@ -740,13 +743,28 @@ def cmd_edit_check(root, args):
 
 
 def cmd_stage_carried(root, args):
-    note, _ = note_of(root, args.note)
+    note, scope = note_of(root, args.note)
     tree = linked_worktree(root, args.worktree)
-    carried_copy(root, note, args.sha256)
-    oid = out(root, "hash-object", "-w", f"--path={note}", "--", str(K.safe_path(root, note)))
-    entry = index_entry(tree, note)
-    git(tree, "update-index", "--cacheinfo", entry[0] if entry else "100644", oid, note)
-    return {"note": note, "worktree": str(tree), "staged": oid, "sha256": args.sha256}
+    data = carried_copy(root, note, args.sha256)
+    if not args.rename:
+        oid = out(root, "hash-object", "-w", f"--path={note}", "--", str(K.safe_path(root, note)))
+        entry = index_entry(tree, note)
+        git(tree, "update-index", "--cacheinfo", entry[0] if entry else "100644", oid, note)
+        return {"note": note, "worktree": str(tree), "staged": oid, "sha256": args.sha256}
+    # note-refresh's first commit: the hand edit, with the links it broke repointed in it and in each linking
+    # note's HEAD copy, so the ratchet passes it; the refresh and any backlink wait for later commits.
+    corpus = K.Corpus(K.Snapshot(tree))
+    renames = anchor_renames(args.rename)
+    oid = stage_bytes(tree, note, "".join(repointed_lines(corpus, note, data, note, renames)[1]).encode("utf-8"))
+    links = []
+    for path in sorted(worktree_changes(tree, note, scope)):
+        head = git(tree, "show", f"HEAD:{path}").stdout
+        fixed = "".join(repointed_lines(corpus, path, head, note, renames)[1]).encode("utf-8")
+        if fixed != head:
+            stage_bytes(tree, path, fixed)
+            links.append(path)
+    ratchet_passes(tree, [note, *links], "your edit and its link fixes")
+    return {"note": note, "worktree": str(tree), "staged": oid, "sha256": args.sha256, "links": links}
 
 
 def cmd_links(root, args):
@@ -1105,6 +1123,9 @@ def main(argv=None):
     stage.add_argument("note")
     stage.add_argument("worktree")
     stage.add_argument("--sha256", required=True, help="the sha256 carry reported")
+    stage.add_argument("--rename", nargs=2, action="append", metavar=("OLD", "NEW"),
+                       help="note-refresh: a heading the hand edit renamed (NEW) or removed (NEW empty); "
+                            "the links it broke are repointed in the same commit; repeatable")
     args = parser.parse_args(argv)
     try:
         root = primary(args.vault)

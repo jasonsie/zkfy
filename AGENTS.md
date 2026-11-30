@@ -36,7 +36,7 @@ The 3-stage architecture itself is unchanged from ADR-0001 — only the modeler'
 
 ## Non-obvious dependencies
 
-Nothing outside this repo is required: the agents carry their own extraction and note-structure rules, so the plugin also runs where only the repository exists, such as a Claude Code cloud session (`cloud/`, `docs/cloud-session.md`). The exceptions are `note-update` and `note-refresh`, which lands through it: `note-update`'s git flow runs through ai-dotfiles' `worktree`, `ship` and `approve` commands and `gh`, and `scripts/note_update.py` reads worktree-guard's claim and sidecar records to find a stopped run's worktree and owner. Two files are read as overrides when they exist, never required:
+Nothing outside this repo is required: the agents carry their own extraction and note-structure rules, so the plugin also runs where only the repository exists, such as a Claude Code cloud session (`cloud/`, `docs/cloud-session.md`). The exceptions are `note-update` and `note-refresh`, which lands through it: `note-update`'s git flow runs through ai-dotfiles' `worktree`, `ship-pr` and `approve` commands and `gh`, and `scripts/note_update.py` reads worktree-guard's claim and sidecar records to find a stopped run's worktree and owner. Two files are read as overrides when they exist, never required:
 
 - `~/.claude/prompts/crawler.prompt.md` — markdown extraction rules (markdown-file-agent)
 - `~/.claude/prompts/obsidian-note.prompt.md` — note structure rules (obsidian-formatter-agent, after the vault's own `docs/workflows/vault-authoring.md` when the vault has one)

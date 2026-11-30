@@ -831,6 +831,22 @@ class NoteUpdateTest(unittest.TestCase):
                          "---\nType: structure\n---\n- [[Tools-Thesis-Themes#Brief Theme]] themes")
         self.assertEqual(self.staged_new_issues(stage_all=False), [])  # the ratchet passes the first commit
 
+    def test_a_refresh_lands_in_three_commits_that_leave_nothing_behind(self):
+        mine = THEMES.replace("### Short Theme", "### Brief Theme")
+        sha = self.refresh_after_a_heading_rename(mine)
+        self.ok("repoint", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "Brief Theme")
+        self.assertEqual(self.ok("commits", THEMES_NOTE, str(self.tree), "--sha256", sha)["files"]["backlinks"], [MANY])
+        self.ok("stage-carried", THEMES_NOTE, str(self.tree), "--sha256", sha, "--rename", "Short Theme", "Brief Theme")
+        self.git(self.tree, "commit", "-qm", "docs(tools): the hand edit, its broken links repointed")
+        self.git(self.tree, "add", "--", THEMES_NOTE)
+        self.git(self.tree, "commit", "-qm", "docs(tools): the refresh")
+        self.assertEqual(self.git(self.tree, "diff", "--numstat", "--", MANY).split()[:2], ["1", "0"])  # the backlink only
+        self.git(self.tree, "add", "--", MANY)
+        self.git(self.tree, "commit", "-qm", "docs(links): link 1 note to Tools-Thesis-Themes")
+        self.assertEqual(self.git(self.tree, "status", "--porcelain"), "")
+        self.assertEqual(self.git(self.tree, "show", f"HEAD~2:{THEMES_NOTE}"),
+                         mine.replace("[[#Short Theme]]", "[[#Brief Theme]]").rstrip("\n"))
+
     def test_stage_carried_refuses_while_the_hand_edit_leaves_a_link_broken(self):
         mine = THEMES.replace("### Short Theme\n" + "word " * 150 + "\n", "")
         sha = self.refresh_after_a_heading_rename(mine)

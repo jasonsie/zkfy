@@ -10,7 +10,7 @@ See `docs/ADR/0001-concept-first-pipeline.md` and `docs/ADR/0002-hybrid-atom-the
 
 ## Verify
 
-`ai-dotfiles ship-pr` runs these from the worktree's top before it pushes. The suite needs Python 3.9 or later. Keep this block above the first non-shell fenced block: ship-pr's parser reads a ```yaml fence as unopened, so a Verify block below it is never found.
+`ai-dotfiles ship-pr` runs these from the worktree's top before it pushes. The suite needs Python 3.9 or later.
 
 ```bash
 python3 -B -m unittest discover -s tests

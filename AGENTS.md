@@ -74,7 +74,7 @@ When `conceptual-modeler-agent` detects atomic concepts in source material beyon
 
 ## Verbatim notes
 
-`/zkfy:clip-to-zk` files a source verbatim as a `Mode: clip` note, through `skills/clip-to-zk/SKILL.md` and `scripts/clip_note.py`. It is not part of the 3-stage pipeline: no modeler, diagram or formatter. The `web-clipper` plugin owns the clip files (fetching, images, moving an adopted clip); zkfy owns the frontmatter, filename, folder and `### Links`. See `docs/ADR/0004-clip-mode-verbatim-notes.md` and `docs/plans/clip-to-zk.md`.
+`/zkfy:clip-to-zk` files a source verbatim as a `Mode: clip` note, through `skills/clip-to-zk/SKILL.md` and `scripts/clip_note.py`. It is not part of the 3-stage pipeline: no modeler, diagram or formatter. The `web-clipper` plugin owns the clip files (fetching, images, moving an adopted clip); zkfy owns the frontmatter, filename, folder and `### Links`. See `docs/ADR/0004-clip-mode-verbatim-notes.md` and `docs/plans/clip-to-zk.md`. A capture differs from its source only by capture-stage edits: a tool makes them and `Source-Edits` names them. The one so far is `web-clipper --widgets`, which turns a scripted block into its snapshot (`docs/ADR/0007-capture-stage-edits.md`).
 
 ## Note modes
 
@@ -88,7 +88,7 @@ Authoritative skeleton definitions live in `agents/conceptual-modeler-agent.md` 
 | thesis | `### 執行摘要` / `### Mental Model` / ≥ 1 `### <Theme>` chapter / `### Links` | Per-chapter soft target 200–1500 chars; no flat ceiling |
 | clip | `### Links` | None — the body is the source verbatim |
 
-A clip note is a source captured as is, with `### Links` appended (ADR-0004).
+A clip note is a source captured as is, with `### Links` appended (ADR-0004); capture-stage edits are the one exception (ADR-0007).
 
 Atom-mode optional sections: `### Why It Matters`, `### Boundary`, `### Code`. Thesis-mode optional section: `### 附錄`. Thesis mode does **not** carry `### Boundary` or `### Code` — the thesis bounds the argument structurally, and code-heavy sources should classify as atom.
 

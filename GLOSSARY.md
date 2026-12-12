@@ -81,6 +81,18 @@ _Avoid_: source file, raw copy
 To turn a capture into a clip note at its vault destination: the note moves, its images are renamed after it, and the capture is released only after the note checks out.
 _Avoid_: import, move, promote
 
+**Scripted block**:
+A run of raw HTML in a capture that holds a script, such as an interactive widget in a README.
+_Avoid_: widget (for the block), embed
+
+**Snapshot**:
+The static HTML a scripted block shows after its script has run once, with the script removed.
+_Avoid_: screenshot, picture, render
+
+**Capture-stage edit**:
+A change a tool makes to a capture before the clip note is written: repeatable, and named in the note's `Source-Edits`.
+_Avoid_: cleanup, fix-up, normalization
+
 ### Note update
 
 **Target note**:

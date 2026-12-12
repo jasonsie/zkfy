@@ -18,7 +18,7 @@
 set -u
 
 ZKFY_REF="${ZKFY_REF:-zkfy--v1.10.1}"
-WEB_CLIPPER_REF="${WEB_CLIPPER_REF:-web-clipper--v2.2.1}"
+WEB_CLIPPER_REF="${WEB_CLIPPER_REF:-web-clipper--v2.3.0}"
 CLIPPER_CLI_REF="${CLIPPER_CLI_REF:-6d56d61}" # obsidianmd/obsidian-clipper, at or after 5315b30
 ROOT=/opt/ai-plugins
 REPORT="$ROOT/SETUP-REPORT.txt"

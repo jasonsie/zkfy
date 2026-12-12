@@ -70,7 +70,7 @@ Each is a skill, invoked by its bare name: `/zkfy:source-to-zk` in Claude Code, 
 
 - One of Claude Code, Codex, Pi or Antigravity
 - An Obsidian vault with its scope policy, `docs/knowledge/scope.json`, at the root
-- The `web-clipper` plugin ([jasonsie/web-clipper](https://github.com/jasonsie/web-clipper)), 2.2 or later, for URL sources
+- The `web-clipper` plugin ([jasonsie/web-clipper](https://github.com/jasonsie/web-clipper)), 2.3 or later, for URL sources and widget snapshots
 
 ### Required Vault Structure
 
@@ -214,7 +214,7 @@ Keep a source exactly as captured instead of distilling it.
 /zkfy:clip-to-zk <url | raw/clip.md | file | text | video> [domain] [--vault <root>]
 ```
 
-It writes a `Mode: clip` note: the body is the source verbatim, with zkfy frontmatter, a Train-Case filename in a domain sub-folder, and a `### Links` section appended. Images are renamed to match the note. Backlinks to related notes are proposed, never applied without approval. The `raw/` copy is removed only after the new note passes verification and lint. It needs the `web-clipper` plugin command. One source per run. Design: `docs/ADR/0004-clip-mode-verbatim-notes.md`.
+It writes a `Mode: clip` note: the body is the source verbatim, with zkfy frontmatter, a Train-Case filename in a domain sub-folder, and a `### Links` section appended. Images are renamed to match the note. A scripted widget (raw HTML with a `<script>`) becomes a static snapshot that Obsidian shows, named in `Source-Edits`. Backlinks to related notes are proposed, never applied without approval. The `raw/` copy is removed only after the new note passes verification and lint. It needs the `web-clipper` plugin command. One source per run. Design: `docs/ADR/0004-clip-mode-verbatim-notes.md`, `docs/ADR/0007-capture-stage-edits.md`.
 
 #### `note-update` — Update one note and land it
 
@@ -484,7 +484,7 @@ When modifying agents:
 - **Python 3.10+** with PyYAML, for `vault-knowledge`
 - **Obsidian**: With proper vault structure
 - **Prompt overrides** _(optional)_: `~/.claude/prompts/crawler.prompt.md`, `obsidian-note.prompt.md`
-- **web-clipper plugin** _(dependency, [jasonsie/web-clipper](https://github.com/jasonsie/web-clipper))_: Node 21+, the built `obsidian-clipper` CLI and Python Playwright, for URL sources
+- **web-clipper plugin** _(dependency, [jasonsie/web-clipper](https://github.com/jasonsie/web-clipper))_: Node 21+, the built `obsidian-clipper` CLI and Python Playwright, for URL sources and widget snapshots
 - **Notion MCP** _(optional)_: the plugin's own server, for `notion-to-zk` (not in Pi)
 
 ## License

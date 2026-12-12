@@ -1,6 +1,6 @@
 # clip-to-zk — decision record and implementation plan
 
-Status: design settled 2026-11-04 (interview Q1–Q20). Implemented: zkfy steps 0–6 and 8 (PR #4 plus the follow-up for web-clipper 2.2), step 9 applied in the vault, step 7 run on a scratch vault holding a copy of a real clip. web-clipper 2.2 supplies `--adopt`, `--release` and `--unadopt`.
+Status: design settled 2026-11-04 (interview Q1–Q20). Implemented: zkfy steps 0–6 and 8 (PR #4 plus the follow-up for web-clipper 2.2), step 9 applied in the vault, step 7 run on a scratch vault holding a copy of a real clip. web-clipper 2.2 supplies `--adopt`, `--release` and `--unadopt`. Capture-stage edits came later (a scripted block becomes its snapshot, web-clipper 2.3 `--widgets`): `docs/ADR/0007-capture-stage-edits.md`.
 Subject: a zkfy skill that files a source verbatim as a vault note, with zkfy frontmatter, a Train-Case filename, a domain folder and links.
 Decision of record: `docs/ADR/0004-clip-mode-verbatim-notes.md`. This file holds the details and the steps.
 

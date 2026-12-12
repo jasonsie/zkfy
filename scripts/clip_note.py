@@ -5,7 +5,8 @@ The deterministic half of the clip-to-zk skill. The web-clipper plugin owns the 
 image renames, embed rewrites); this script owns what the note means in the vault:
 
   find-link URL     stop early when a note in scope already records this source (exit 3)
-  format            replace the capture's frontmatter with zkfy's, append ### Links, verify, lint, write
+  format            replace the capture's frontmatter with zkfy's, append ### Links, verify, lint, write;
+                    --source-edit records an edit a tool made to the capture (ADR-0007)
   release PATH...   delete text/file/video captures under raw/ once the clip note checks out
 
 Exit codes: 0 ok · 1 usage, path or environment · 2 verification failed, nothing written ·
@@ -53,6 +54,8 @@ TABLES = {
     "text": {"title": "alias", "tags": "tags"},
 }
 CLIP_INBOX_TAG = "row"  # the web-clipper template's marker tag; never carried into the vault
+# ADR-0007: names every edit a tool made to the capture. Not in ZK_KEYS, because a capture may carry it.
+SOURCE_EDITS = "Source-Edits"
 
 
 class AdaptError(Exception):
@@ -90,11 +93,12 @@ def _authors(value):
     return links or _dedupe(_list(value))
 
 
-def adapt(kind, source_meta, discover, today=None):
+def adapt(kind, source_meta, discover, today=None, source_edits=()):
     """Map a source's own metadata plus Discover's classification to clip-note frontmatter.
 
     Pure: no file access. Discover owns classification (Categories, tags, extra Aliases);
-    the source owns provenance (Link, Author, Published, Description). Returns (frontmatter, report).
+    the source owns provenance (Link, Author, Published, Description). `source_edits` are this run's
+    capture-stage edits; they join the ones the capture already carries. Returns (frontmatter, report).
     """
     if kind not in TABLES:
         raise AdaptError(f"unknown source kind {kind!r}")
@@ -102,11 +106,13 @@ def adapt(kind, source_meta, discover, today=None):
     if not isinstance(categories, list) or not categories:
         raise AdaptError("Discover returned no Categories")
     table, zk = TABLES[kind], {z.casefold() for z in ZK_KEYS}
-    mapped, carried, report = {}, {}, []
+    mapped, carried, edits, report = {}, {}, [], []
     for key, value in (source_meta or {}).items():
         role = table.get(key)
         if role:
             mapped.setdefault(role, value)
+        elif str(key).casefold() == SOURCE_EDITS.casefold():
+            edits += _list(value)
         elif str(key).casefold() in zk:
             raise AdaptError(f"source key {key!r} collides with the zk key of the same name; rename it in the template")
         else:
@@ -135,6 +141,10 @@ def adapt(kind, source_meta, discover, today=None):
         out["Source-Tags"] = extra
     ordered = {key: out[key] for key in ORDER if key in out}
     ordered.update(carried)
+    edits = _dedupe([*edits, *source_edits])
+    if edits:
+        ordered[SOURCE_EDITS] = edits
+        report += [f"source edit: {edit}" for edit in edits]
     return ordered, report
 
 
@@ -289,7 +299,7 @@ def cmd_format(root, args):
         raise K.KnowledgeError(f"cannot read input: {e}") from e
     original_meta, original_body = split_frontmatter(original_text)
     _, body = split_frontmatter(source_text)
-    meta, report = adapt(args.kind, original_meta, discover)
+    meta, report = adapt(args.kind, original_meta, discover, source_edits=args.source_edit)
     embeds = verify(original_body, body, root, args.assets and vault_rel(root, args.assets), args.kind)
     data = compose(meta, body, _list(discover.get("related"))).encode()
     corpus = corpus_with(root, dest, data)
@@ -335,6 +345,9 @@ def main(argv=None):
     f.add_argument("--original", help="the raw capture to verify the body against (default: --source)")
     f.add_argument("--assets", help="vault-relative image folder holding assets.json")
     f.add_argument("--discover", required=True, help="JSON file: categories, aliases, tags, tag_vocabulary, related")
+    f.add_argument("--source-edit", action="append", default=[], metavar="LABEL",
+                   help="an edit a tool made to the capture, e.g. '1 widget → static snapshot'; recorded in "
+                        "Source-Edits (repeatable)")
     f.add_argument("--dry-run", action="store_true")
     f = sub.add_parser("release", parents=[common], help="delete .md captures under raw/")
     f.add_argument("paths", nargs="+")

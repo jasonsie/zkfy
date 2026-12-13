@@ -70,6 +70,27 @@ class AdaptTest(unittest.TestCase):
                           today=datetime.date(2026, 11, 4))
         self.assertEqual((meta["Link"], meta["Aliases"][0], meta["Author"]), ("https://youtu.be/x", "Talk", ["Conf"]))
 
+    def test_source_edits_are_recorded_last(self):
+        # ADR-0007: an edit a tool made to the capture is named in Source-Edits, after every other key.
+        meta, report = c.adapt("text", {"Source-Commit": "5752279", "site": "Neon"}, DISCOVER,
+                               source_edits=["1 widget → static snapshot"])
+        self.assertEqual(list(meta)[-3:], ["Source-Commit", "site", "Source-Edits"])
+        self.assertEqual(meta["Source-Edits"], ["1 widget → static snapshot"])
+        self.assertIn("source edit: 1 widget → static snapshot", report)
+
+    def test_source_edits_merge_with_the_ones_the_capture_carries(self):
+        carried = {"Source-Edits": ["1 lesson link → wikilinks"], "site": "Neon"}
+        meta, _ = c.adapt("text", carried, DISCOVER,
+                          source_edits=["1 widget → static snapshot", "1 lesson link → wikilinks"])
+        self.assertEqual(list(meta)[-2:], ["site", "Source-Edits"])
+        self.assertEqual(meta["Source-Edits"], ["1 lesson link → wikilinks", "1 widget → static snapshot"])
+        meta, _ = c.adapt("text", {"Source-Edits": "1 lesson link → wikilinks"}, DISCOVER)
+        self.assertEqual(meta["Source-Edits"], ["1 lesson link → wikilinks"])
+
+    def test_no_source_edit_leaves_no_key(self):
+        meta, _ = c.adapt("clip", CLIP_META, DISCOVER)
+        self.assertNotIn("Source-Edits", meta)
+
     def test_discover_needs_categories(self):
         with self.assertRaises(c.AdaptError):
             c.adapt("clip", CLIP_META, {**DISCOVER, "categories": []})
@@ -219,6 +240,24 @@ class FormatTest(unittest.TestCase):
         meta, body = c.split_frontmatter((self.root / "111.cs/CS-My-Notes.md").read_text(encoding="utf-8"))
         self.assertNotIn("Link", meta)
         self.assertTrue(body.startswith("Plain text with ![[local.png]] kept as is.\n"))
+
+    def test_a_capture_with_a_widget_snapshot_files_with_its_source_edit(self):
+        # web-clipper --widgets has already put the snapshot into the capture, so the body still equals it.
+        snapshot = ('<div data-clip-widget="demo" inert style="all:initial;display:block;color:#000;pointer-events:none">\n'
+                    '<div id="demo" style="all:revert;padding: 16px;">\n'
+                    '<h3 style="all:revert;margin: 0;">Demo</h3><pre style="all:revert;">a\n&#10;b &#91;[x]]</pre>\n'
+                    '</div>\n</div>')
+        body = f"# Lesson\n\nBefore.\n\n{snapshot}\n\nAfter.\n"
+        self.put("raw/src-lesson.md", body)
+        code, out = self.run_cli("format", "--kind", "text", "--source", "raw/src-lesson.md",
+                                 "--dest", "111.cs/CS-Lesson.md", "--discover", str(self.root / "discover.json"),
+                                 "--source-edit", "1 widget → static snapshot")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out["lint"], [])
+        self.assertEqual(out["keys"][-1], "Source-Edits")
+        meta, written = c.split_frontmatter((self.root / "111.cs/CS-Lesson.md").read_text(encoding="utf-8"))
+        self.assertEqual(meta["Source-Edits"], ["1 widget → static snapshot"])
+        self.assertTrue(written.startswith(body))
 
     def test_release_deletes_only_raw_files(self):
         self.put("raw/src-my-notes.md", "x")

@@ -90,7 +90,7 @@ All eight declare `model: inherit`; skills delegate by having a general subagent
 | `notion-to-zk` | Notion page URL | Notion MCP fetch --> Phase 1 --> Phase 2 --> Phase 2.5 --> Phase 3 |
 | `note-update` | Note path, filename or alias [instruction] | resolve --> state (case, resume) --> [fixes] --> plan gate --> worktree --> carry or edit --> links + map line --> diff gate --> commit --> ship --> approve --> land check |
 | `note-refresh` | [note path, filename or alias] | edited --> state --> proposals (metadata, diagram, links, backlinks, map line, repoints) --> refresh gate --> note-update steps 5-10 (three commits) |
-| `clip-to-zk` | URL, `raw/` clip, file, text, or video | dedupe --> capture --> Discover --> adopt --> `clip_note.py` --> verify --> delete raw copy --> cross-pollinate (proposals) --> lint + build. See `docs/ADR/0004-clip-mode-verbatim-notes.md` |
+| `clip-to-zk` | URL, `raw/` clip, file, text, or video | dedupe --> capture --> scripted blocks to snapshots --> Discover --> adopt --> `clip_note.py` --> verify --> delete raw copy --> cross-pollinate (proposals) --> lint + build. See `docs/ADR/0004-clip-mode-verbatim-notes.md` and `docs/ADR/0007-capture-stage-edits.md` |
 
 ## Hooks
 
@@ -113,7 +113,7 @@ One script per event, three ways in: `hooks/hooks.json` (Claude Code and Codex, 
 | `raw/` | Target vault | Source drop zone (excluded from queries) |
 | `.claude/log.md` | Target vault | Frozen history, no longer written |
 | `.claude/index.md` | Target vault | Generated only by `vault-knowledge build` |
-| `web-clipper` plugin | Dependency (`web-clipper@web-clipper-marketplace`, `^2.2`); provides the `web-clipper` command | URL sources; exit 2 means save the page from a browser and rerun with `--html`. `clip-to-zk` uses `--adopt`, `--release` and `--unadopt` (2.2) |
+| `web-clipper` plugin | Dependency (`web-clipper@web-clipper-marketplace`, `^2.3`); provides the `web-clipper` command | URL sources; exit 2 means save the page from a browser and rerun with `--html`. `clip-to-zk` uses `--adopt`, `--release` and `--unadopt` (2.2), and `--widgets` (2.3) |
 | Notion MCP server | `.mcp.json` (Claude Code, Codex), `mcp_config.json` (Antigravity), `extensions/zkfy.ts` (Pi) | notion-to-zk only |
 
 ## Error Handling

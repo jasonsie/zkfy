@@ -9,15 +9,16 @@ argument-hint: "<url | raw/<clip>.md | file | text | video-url> [domain] [--vaul
 
 One run files one source as one **clip note**: the source's content kept verbatim, with zkfy frontmatter
 (`Mode: clip`), a Train-Case filename, a domain folder and an appended `### Links` section. Decisions and
-reasons: `<zkfy-root>/docs/ADR/0004-clip-mode-verbatim-notes.md`; the full rule set:
+reasons: `<zkfy-root>/docs/ADR/0004-clip-mode-verbatim-notes.md` and, for the edits a capture may get,
+`<zkfy-root>/docs/ADR/0007-capture-stage-edits.md`; the full rule set:
 `<zkfy-root>/docs/plans/clip-to-zk.md`.
 
 `<zkfy-root>` is this plugin's root: two levels above the folder this file was loaded from. Resolve every `<zkfy-root>/…` path to an absolute path before you run it or hand it to a subagent. In a CLI without subagents (Pi), read the agent file yourself, do its work in this session, and continue with the next step.
 
 The body is never edited by hand. Every file operation runs through one of three commands, via Bash:
 
-- `web-clipper` — the web-clipper plugin (2.2 or later); owns clip files: fetching, images, `--adopt`,
-  `--release`, `--unadopt`, `--localize`
+- `web-clipper` — the web-clipper plugin (2.3 or later); owns clip files: fetching, images, `--adopt`,
+  `--release`, `--unadopt`, `--localize`, `--widgets`
 - `CLIP` = `python3 -B <zkfy-root>/scripts/clip_note.py --vault "<V>"`
 - `KNOW` = `python3 -B <zkfy-root>/scripts/knowledge.py --vault "<V>"`
 
@@ -67,6 +68,21 @@ Exit 3 lists the notes that already record the source:
 Done when `<C>` exists. For a clip, also keep the capture's attachment folder: `assets_dir` in the clipper's
 JSON summary, or, for an existing `raw/` clip, the folder whose `assets.json` lists the clip's images.
 
+**Scripted blocks.** Obsidian never runs a script, so a capture's scripted blocks (raw HTML holding a
+`<script>`, such as a widget in a README) become static snapshots here, before any later step reads `<C>`
+(ADR-0007). Run `web-clipper --widgets "<C>" --dry-run --json` and read `widgets.found`:
+
+- `0` → there is no source edit; continue.
+- `1` or more → run the same command without `--dry-run`:
+  - `0` → keep `<E>` = `<n> widget → static snapshot` (`<n> widgets → static snapshot` from two up), with
+    `<n>` = `widgets.rendered`, and every `warnings` line for the report.
+  - `4` (a block's script failed or reached for the network) → stop and report each failed block from
+    `blocks`; `<C>` is unchanged.
+  - `1` → stop and show the message.
+
+A usage error that calls `--widgets` unrecognized means web-clipper is older than 2.3 → stop: this run needs
+web-clipper 2.3.
+
 ### 5. Discover
 
 Delegate to `<zkfy-root>/agents/zettelkasten-agent.md` (same Task pattern) with:
@@ -100,7 +116,7 @@ Before anything is staged, dry-run the whole note from the capture itself:
 
 ```bash
 CLIP format --kind <kind> --source "<C>" --dest "<D>" --original "<C>" \
-  [--assets "<capture's attachment folder>"] --discover "<discover.json>" --dry-run --json
+  [--assets "<capture's attachment folder>"] [--source-edit "<E>"] --discover "<discover.json>" --dry-run --json
 ```
 
 Show the user the destination, the frontmatter keys, the adapter report and the lint result. Continue only on
@@ -121,7 +137,6 @@ needs undoing.
 copies the note and the renamed images (`<stem of D>-NN-<name>`) and leaves `<C>` in place. Keep the JSON's
 `assets_dir` as `<A>` (null when the clip has no local images). Exit `3` (destination, image folder or an
 earlier adoption exists) or `4` (an image does not match its sha256) → stop and report; nothing was written.
-A web-clipper older than 2.2 (no `--adopt`) → stop: this run needs web-clipper 2.2.
 
 Video, file and text sources skip this step.
 
@@ -129,7 +144,7 @@ Video, file and text sources skip this step.
 
 ```bash
 CLIP format --kind <kind> --source "<D for clips, C otherwise>" --dest "<D>" --original "<C>" \
-  [--assets "<A>"] --discover "<discover.json>" --json
+  [--assets "<A>"] [--source-edit "<E>"] --discover "<discover.json>" --json
 ```
 
 After a clean preview, the only expected failure here is exit `2`: the adopted body or renamed images differ
@@ -159,6 +174,7 @@ Failures here are warnings: the note already exists.
 📄 Location: <D>
 🧬 Mode: clip
 🖼  Images: <n> saved · <m> left remote: <urls>
+🧩 Source edits: <E, or none> · <each widget warning>
 🔗 Links: <related>
 🔄 Backlinks: <n> proposed · <k> applied (user-approved)
 📑 Map suggestions: <map path + line>

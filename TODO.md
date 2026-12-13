@@ -98,3 +98,63 @@ Cross-session backlog for features deferred from active refactors.
 - A failure in one source does not stop or undo the others; the report lists each result.
 
 **Reference:** `docs/ADR/0004-clip-mode-verbatim-notes.md`, `docs/plans/clip-to-zk.md` Q17.
+
+---
+
+### [feat] clip-to-zk: widgets on clipped web pages
+
+**Context:** `web-clipper --widgets` finds scripted blocks in a Markdown capture (ADR-0007). A widget on a web page never reaches the capture: the page clip drops scripts and the elements they fill.
+
+**Why deferred:** The widget has to be found in the live page, not in Markdown, and matched to its place in the clipped text. That is a web-clipper design of its own.
+
+**Acceptance criteria:**
+
+- A URL clip of a page with a script-drawn widget carries the widget's snapshot where the page shows it.
+- The clip note names it in `Source-Edits`.
+
+**Reference:** `docs/ADR/0007-capture-stage-edits.md`.
+
+---
+
+### [feat] clip-to-zk: link edits as capture-stage edits
+
+**Context:** A README filed from a repository links its neighbours by relative path and its site by a path (`/agents/`). Neither resolves in the vault. The agent-engineer course notes had them changed by hand: links between lessons became wikilinks, the site link a full URL. `Source-Edits` records both.
+
+**Why deferred:** Both need a mapping no single run has: which files of the source became which notes, and the site's base URL.
+
+**Acceptance criteria:**
+
+- A tool rewrites a relative link to a file that has a clip note into a wikilink to that note, and a site-relative link into a full URL, given the base.
+- Each is a capture-stage edit: repeatable, and named in `Source-Edits` with its count.
+
+**Reference:** `docs/ADR/0007-capture-stage-edits.md`.
+
+---
+
+### [feat] web-clipper `--widgets`: a snapshot per state
+
+**Context:** A snapshot shows what a scripted block shows first. Of the 20 widgets in the agent-engineer course, 19 show more after a click (about 134 states in all).
+
+**Why deferred:** Which clicks matter is the widget's own design. A tool that clicks everything gives long notes and repeats.
+
+**Acceptance criteria:**
+
+- The caller names the states to keep (for example a selector to click per state); each becomes its own snapshot under the first.
+- The label counts them: `1 widget → 4 static snapshots`.
+
+**Reference:** `docs/ADR/0007-capture-stage-edits.md`.
+
+---
+
+### [feat] web-clipper `--widgets --allow-network`
+
+**Context:** `--widgets` renders offline and fails a block that reaches for the network, so a widget that loads a library or data from a URL cannot become a snapshot.
+
+**Why deferred:** A fetch makes the snapshot depend on what the server returns that day, which breaks "same input, same output". None of the 20 course widgets needs it.
+
+**Acceptance criteria:**
+
+- With the flag, a block may fetch from the hosts the caller lists; the summary names every URL fetched.
+- Without it, behaviour is unchanged.
+
+**Reference:** `docs/ADR/0007-capture-stage-edits.md`.

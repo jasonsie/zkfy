@@ -93,17 +93,13 @@ your-vault/
 
 ### Install the plugin
 
-The recommended way is [ai-dotfiles](https://github.com/jasonsie/ai-dotfiles): list `zkfy` and
-`web-clipper` in its `config/plugins.json` at exact versions and run `ai-dotfiles install`. It
-installs each release tag (`zkfy--v<version>`) through every CLI's own plugin manager and links
-the `vault-knowledge` and `web-clipper` commands into `~/.local/bin`.
-
-By hand, per CLI, at a release tag:
+Install it through each CLI's own plugin manager, at a release tag (`zkfy--v<version>`):
 
 ```bash
-# Claude Code: web-clipper's marketplace first (zkfy depends on it), then zkfy
-claude plugin marketplace add jasonsie/web-clipper
-/plugin install zkfy --marketplace jasonsie/zkfy
+# Claude Code: both marketplaces at their tags, then zkfy; web-clipper comes with it as a dependency
+claude plugin marketplace add 'jasonsie/web-clipper#web-clipper--v2.3.0'
+claude plugin marketplace add 'jasonsie/zkfy#zkfy--v1.11.0'
+claude plugin install zkfy@zkfy-marketplace
 
 # Codex
 codex plugin marketplace add jasonsie/zkfy --ref zkfy--v1.11.0
@@ -116,8 +112,14 @@ pi install git:github.com/jasonsie/zkfy@zkfy--v1.11.0
 agy plugin install https://github.com/jasonsie/zkfy/tree/zkfy--v1.11.0
 ```
 
-Without ai-dotfiles, put the plugin's `bin/vault-knowledge` on your PATH yourself; Claude Code
-does that on its own.
+To move Claude Code to a new release, change each marketplace's `ref` under
+`extraKnownMarketplaces` in `~/.claude/settings.json`, run the `marketplace add` lines again with
+the new tags, then `claude plugin update web-clipper@web-clipper-marketplace` and
+`claude plugin update zkfy@zkfy-marketplace`, and restart.
+
+Claude Code puts the plugins' `bin/` folders on PATH. In the other CLIs, link `bin/vault-knowledge`
+from this plugin and `bin/web-clipper` from web-clipper into a folder on your PATH yourself. A link
+in a folder earlier on PATH wins over Claude Code's, so move it to the new release too.
 
 ### Cloud sessions
 
@@ -351,7 +353,7 @@ The plugin follows ai-dotfiles' `portable-plugin` rules; a feature a CLI cannot 
 |---|---|---|---|---|
 | Skills (13) | yes, as `/zkfy:<skill>` | yes | yes, as `/skill:<skill>` | yes, as `/<skill>` |
 | `note-update`'s and `note-refresh`'s gates and git flow (needs ai-dotfiles and `gh`) | yes, gates as dialogs | yes, gates as plain-text replies | yes, gates as plain-text replies | yes, gates as plain-text replies |
-| `vault-knowledge` on PATH | the plugin's `bin/`, and ai-dotfiles' link | ai-dotfiles' link | ai-dotfiles' link | ai-dotfiles' link |
+| `vault-knowledge` on PATH | the plugin's `bin/` | a link you make | a link you make | a link you make |
 | Hooks (vault guard, catalog reminder) | yes | yes, after trusting them once in `/hooks` | yes, through `extensions/zkfy.ts` | yes (`hooks.json`); the reminder arrives with the write's approval, since Antigravity's PostToolUse carries nothing back to the agent |
 | MCP server `notion` | yes (`.mcp.json`) | yes (`.mcp.json`) | yes, `extensions/zkfy.ts` registers it | yes (`mcp_config.json`) |
 | Agents (8) | yes | no plugin agents in Codex; skills read the agent file in the session | no subagents; skills read the agent file in the session | yes |

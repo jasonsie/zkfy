@@ -1,6 +1,6 @@
 ---
 name: note-refresh
-description: "Refresh one vault note you edited by hand and have not committed: your prose kept as typed, then proposals for what the edit left stale (tags, aliases, categories, the Map / Mental Model diagram, ### Links, backlinks from other notes, a map line, repoints of heading links the edit broke), ticked at one refresh gate and landed through note-update's diff gate, commit, ship and approve."
+description: "Refresh one vault note you edited by hand and have not committed: your prose kept as typed, then proposals for what the edit left stale (tags, aliases, categories, the Map / Mental Model diagram, ### Links, backlinks from other notes, a map line, repoints of heading links the edit broke), ticked at one refresh gate, applied in place and landed through note-update's review gate, commit and push."
 disable-model-invocation: true
 argument-hint: "[note: path, filename or alias] [--vault <root>]"
 ---
@@ -9,9 +9,10 @@ argument-hint: "[note: path, filename or alias] [--vault <root>]"
 
 One run **refreshes** one **target note**: a note the user edited by hand in the vault's primary
 checkout and has not committed. The user's prose stays as typed. The run proposes what the edit left
-stale, the user ticks proposals at one **refresh gate**, and the hand edit and the ticked proposals land
-through the `note-update` skill's flow from its worktree step, as one PR of up to three commits. The
-rules this run changes in `note-update` are in `<zkfy-root>/docs/ADR/0006-refresh-after-a-hand-edit.md`.
+stale, the user ticks proposals at one **refresh gate**, and the ticked proposals are applied in place.
+The hand edit and the refresh land through the `note-update` skill from its snapshot step, as one commit,
+plus a second for ticked backlinks, pushed to the base branch. The rules this run changes in `note-update`
+are in `<zkfy-root>/docs/ADR/0006-refresh-after-a-hand-edit.md`; ADR-0008 replaces its landing.
 
 The refresh reads the edited note and the vault's other notes. It never reads the note's source in
 `raw/`, picks no mode and checks no budget.
@@ -23,7 +24,7 @@ subagents (Pi), read the agent file yourself and do its work in this session.
 - `NU` = `python3 -B <zkfy-root>/scripts/note_update.py --vault "<V>"`: one JSON object per call;
   exit 0 done, 1 error, 2 refusal, 3 several matches.
 - `NOTE-UPDATE` = `<zkfy-root>/skills/note-update/SKILL.md`. Read it before step 1: its **Gate** and
-  **Stop** rules hold in every step here, and its steps 5–10 land this run.
+  **Stop** rules hold in every step here, and its steps 5–9 land this run.
 
 ## Steps
 
@@ -33,7 +34,8 @@ As `NOTE-UPDATE` step 1. Done when `<V>/docs/knowledge/scope.json` exists.
 
 ### 2. Target
 
-`NU edited` lists the notes the primary checkout holds modified in place, maps left out.
+`NU edited` lists the notes the primary checkout holds modified in place, maps left out, those with
+`<r:` markers first. A note with markers is the `note-update` skill's: say so when the user picks one.
 
 - No entry: stop. Say that no note has an uncommitted edit, and that a committed change lands with the
   `note-update` skill.
@@ -52,9 +54,9 @@ Keep `<N>`'s entry as `<E>`: its `profile`, `sections` and `broken_by_edit`.
 
 | `next_step` | Go to |
 |---|---|
-| `plan-gate` | step 4 (with `<W>` already there, `NOTE-UPDATE` step 5 skips `worktree new`) |
-| `commit`, `ship`, `approve`, `land-check` | that item of `NOTE-UPDATE` step 9, in its "Runs from note-refresh" order |
-| `owned`, `stop` | stop with `reason` |
+| `snapshot` | step 4 |
+| `edit`, `review` | a run is under way: `NOTE-UPDATE` step 6 or 7, in its "Runs from note-refresh" form; the refresh gate is not asked again |
+| `stop` | stop with `reason` |
 | anything else | stop, naming the `next_step`: a hand-edited note never reaches it |
 
 ### 4. Proposals
@@ -102,15 +104,15 @@ line. A dialog holds four questions, so ask in as few dialogs as the groups need
 
 Without a dialog, print one numbered list per group and wait for the numbers to apply, or "stop".
 
-Stop at the repoints, or nothing ticked in any group but the repoints → end the run; nothing is written
-and no worktree exists. With repoints alone, point to the `note-update` skill, whose case B lands the edit
+Stop at the repoints, or nothing ticked in any group but the repoints → end the run; nothing is
+written. With repoints alone, point to the `note-update` skill, whose case B lands the edit
 and repoints its links. Otherwise the ticked proposals and the repoint fates are the **plan** from here
 on.
 
 ### 6. Land through note-update
 
-Run `NOTE-UPDATE` steps 5 to 10 on `<N>` with this plan, as its section "Runs from note-refresh"
-says. Its step 4, the plan gate, is not shown: the refresh gate stands in for it.
+Run `NOTE-UPDATE` steps 5 to 9 on `<N>` with this plan, as its section "Runs from note-refresh"
+says: snapshot, edit in place, review gate, land. The refresh gate stands in for its step 4.
 
 In its step 6, the edit sets the ticked values in their keys, puts the chosen diagram block under
 the note's diagram heading (`### Map` or `### Mental Model`), and adds or drops the ticked `### Links` lines; every other section stays
@@ -120,7 +122,7 @@ as ticked, with the frontmatter `changed` only when a metadata value was ticked.
 ### 7. Report
 
 `<N>` and its profile; each group with what was applied, or why it was skipped; the domain line from
-step 4; the commits; the PR's link; the land check's result.
+step 4; the commits, where they were pushed and how they reached the base branch.
 
 ## Briefs
 

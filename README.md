@@ -98,18 +98,18 @@ Install it through each CLI's own plugin manager, at a release tag (`zkfy--v<ver
 ```bash
 # Claude Code: both marketplaces at their tags, then zkfy; web-clipper comes with it as a dependency
 claude plugin marketplace add 'jasonsie/web-clipper#web-clipper--v2.3.0'
-claude plugin marketplace add 'jasonsie/zkfy#zkfy--v1.11.0'
+claude plugin marketplace add 'jasonsie/zkfy#zkfy--v1.12.0'
 claude plugin install zkfy@zkfy-marketplace
 
 # Codex
-codex plugin marketplace add jasonsie/zkfy --ref zkfy--v1.11.0
+codex plugin marketplace add jasonsie/zkfy --ref zkfy--v1.12.0
 codex plugin add zkfy@zkfy-marketplace
 
 # Pi
-pi install git:github.com/jasonsie/zkfy@zkfy--v1.11.0
+pi install git:github.com/jasonsie/zkfy@zkfy--v1.12.0
 
 # Antigravity
-agy plugin install https://github.com/jasonsie/zkfy/tree/zkfy--v1.11.0
+agy plugin install https://github.com/jasonsie/zkfy/tree/zkfy--v1.12.0
 ```
 
 To move Claude Code to a new release, change each marketplace's `ref` under

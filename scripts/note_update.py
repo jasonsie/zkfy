@@ -1,73 +1,54 @@
 #!/usr/bin/env python3
-"""The mechanical steps of the note-update skill: one eligible note, edited in the primary checkout,
-carried through a linked worktree and landed on main.
+"""The mechanical steps of the note-update skill: one eligible note, edited in place in the vault's
+primary checkout, reviewed in the user's editor, then committed and pushed to the base branch.
 
   resolve NOTE                       the eligible note NOTE names (an exact path, else a basename, else an
                                      alias) and its profile; several matches list the candidates
-  state NOTE [--instruction-given]   the case: A (an instruction), B (the note has uncommitted edits in
-                                     the primary checkout), C (neither, with the note's own structural
-                                     defects to pick fixes from); no other file's status counts.
-                                     Also where a stopped run stands, with no state file of its own: its
-                                     worktree (git, worktree-guard's records), its owner, whether it is
-                                     pushed, its PR (gh, run in the vault), and `next_step`; fetches
-                                     origin's base only when a merged PR's commit is missing
-  names NOTE                         the branch docs/update-<stem-kebab> (dated when origin has it), the
-                                     commit scope, a subject stub
-  plan NOTE                          what the plan gate shows: the profile, size-budget warnings, the
-                                     inbound links (line, text, the heading each targets) and the links
-                                     the primary copy's uncommitted edit already breaks
   edited                             the eligible notes (maps left out) the primary checkout holds modified
-                                     in place, for note-refresh: each with its profile, status, the
-                                     sections that differ from HEAD and the links the edit breaks
-  carry NOTE WORKTREE                copy the primary copy into a linked worktree at the same path and
-                                     check the two are byte-identical
-  edit-check NOTE WORKTREE [--sha256 S] [--adds KEY ...]
-                                     the worktree's copy against the edit's base (the carried copy, sha256
-                                     S, or the worktree's HEAD): each section same, changed, added or
-                                     removed; frontmatter keys; Src and Link; a clip body; the budget
-                                     after. Facts only: `problems` lists rule breaks
-  links NOTE WORKTREE                the inbound links the update breaks, from the ratchet's own issues;
-                                     `new` marks one the worktree's HEAD does not break
-  repoint NOTE WORKTREE --rename OLD NEW ...
-                                     rewrite the anchor of each broken link to heading OLD as NEW, the
+                                     in place, those holding `<r:` instruction markers first: each with its
+                                     profile, status, marker count, the sections that differ from HEAD and
+                                     the links the edit breaks
+  state NOTE [--instruction-given]   the case: A (an instruction, or `<r:` markers in the note), B (a hand
+                                     edit with no markers), C (neither, with the note's own structural
+                                     defects to pick fixes from); the snapshot, if a run is under way; the
+                                     branch and, off the base branch, the commits a landing would merge;
+                                     and `next_step`
+  plan NOTE                          the profile, size-budget warnings, the inbound links (line, text, the
+                                     heading each targets) and the links the uncommitted edit breaks
+  snapshot NOTE                      keep the note's bytes as they are now, before any edit, under
+                                     refs/note-update/<id> (a tree, so git never prunes it)
+  track NOTE PATH ...                add other files to the snapshot before the run writes them
+  edit-check NOTE [--adds KEY ...]   the note now against its snapshot: each section same, changed, added or
+                                     removed; frontmatter keys; Src and Link; a clip body; markers left; the
+                                     budget after. Records the note as the agent left it. `problems` lists
+                                     rule breaks
+  links NOTE                         the inbound links the update breaks, from the ratchet's own issues;
+                                     `new` marks one HEAD does not break
+  repoint NOTE --rename OLD NEW ...  rewrite the anchor of each broken link to heading OLD as NEW, the
                                      note's own links included (an empty NEW links the note itself,
-                                     except from the note); no link is added or sent to another note
-  map-line NOTE WORKTREE --map M --line L --text T
+                                     except from the note); every file it writes is tracked first
+  map-line NOTE --map M --line L --text T
                                      replace line L of map M, which links NOTE, with T: one line, no new link
-  commits NOTE WORKTREE [--sha256 S] the edit's changed lines (note, links, map) and whether they pass
-                                     the 300-line commit limit together; backlinks (other notes that
-                                     gained a link to NOTE, note-refresh only) are a commit of their own
-  stage-renames NOTE WORKTREE --rename OLD NEW ...
-                                     over the limit, the first commit: HEAD's copy of the note and of each
-                                     linking file (maps too) with only the broken links repointed and the
-                                     renamed headings renamed; the ratchet's check must pass on it
-  stage-carried NOTE WORKTREE --sha256 S [--rename OLD NEW ...]
-                                     stage the primary copy, as carried (sha256 S), as the worktree's
-                                     index entry, so the hand edit commits before the agent's edit;
-                                     with --rename (note-refresh), the links the hand edit broke are
-                                     repointed in that copy and in each linking file's HEAD copy, and
-                                     the ratchet's check must pass on it
-  land-check NOTE                    after the merge: fast-forward the primary checkout to origin's base,
-                                     only when the primary copy is clean, byte-identical to the merged
-                                     blob, or byte-identical to the note at a commit the merge brought
-                                     (then it is updated to the merged blob); otherwise refuse and print
-                                     the difference
+  commits NOTE                       the run's changed lines (note, links, map, backlinks) against HEAD and
+                                     whether one commit stays under the 300-line limit
+  restore NOTE [--force]             put back every file the snapshot holds, byte for byte, and drop it;
+                                     refuses when the note changed after the agent's last edit, unless --force
+  land NOTE --message-file F [--backlinks PATH ... --backlinks-message-file G]
+                                     commit the run's files (the note, the files it tracked; backlinks as a
+                                     second commit) after the small-commits check, verify HEAD's catalogs,
+                                     push, merge a side branch into the base branch, and drop the snapshot
 
 --vault is the primary checkout, never inferred from the current folder. Each subcommand prints one
-JSON object on stdout; a stop also prints its reason on stderr (a diverged land-check, the difference
-too). The primary copy is read, never stashed or reset: land-check stages the merged blob so the
-fast-forward keeps the file, and writes the file once, only to bring a superseded copy to the merged
-blob, after checking it is still what merged.
+JSON object on stdout; a stop also prints its reason on stderr (and a difference, when it has one).
 
-Exit codes: 0 ok · 1 usage, git or environment · 2 refused, nothing changed ("error" says why) ·
-3 resolve found several notes ("candidates"; pick one by its path).
-Python 3.9+: the standard library and zkfy's knowledge.py (scope policy, eligible notes, search); git,
-and for state, gh and ps, and ai-dotfiles worktree-guard's claim and sidecar records.
+Exit codes: 0 ok · 1 usage, git or environment · 2 refused ("error" says why; a land refused after its
+commit says what it left) · 3 resolve found several notes ("candidates"; pick one by its path).
+Python 3.9+: the standard library and zkfy's knowledge.py (scope policy, eligible notes, search); git;
+ai-dotfiles (`commit check`) and gh (a side branch that cannot fast-forward) when landing.
 """
 from __future__ import annotations
 
 import argparse
-import datetime
 from collections import Counter, defaultdict
 import difflib
 import hashlib
@@ -96,7 +77,8 @@ def _load_knowledge():
 K = sys.modules.get("knowledge") or _load_knowledge()
 
 COMMIT_LINE_LIMIT = 300  # the small-commits hook's limit on one commit's changed lines
-WORK_NAME = re.compile(r"[a-z][a-z0-9]*/[a-z0-9][a-z0-9-]*")  # ai-dotfiles worktree-guard's <type>/<slug>
+MARKER = re.compile(rb"^[ \t]*<r:", re.M)  # a line the user typed as an instruction to the run
+SNAPSHOT = "refs/note-update"  # refs/note-update/<id>: a tree holding the run's manifest and kept blobs
 
 
 class Refused(Exception):
@@ -350,121 +332,19 @@ def cmd_resolve(root, args):
     raise no_match()
 
 
-def run_slug(note):
-    """The kebab-case stem a run for `note` is named by, or '' when the filename has no ASCII name."""
-    return re.sub(r"[^a-z0-9]+", "-", PurePosixPath(note).stem.lower()).strip("-")
+def markers_in(data):
+    """How many lines of `data` the user typed as `<r:` instructions to the run."""
+    return len(MARKER.findall(data))
 
 
-def run_branch_pattern(slug):
-    """A run's work name: docs/update-<slug>, or the dated one `names` gives when origin had it taken
-    (-YYYYMMDD, then -YYYYMMDD-2 ...)."""
-    return re.compile(rf"docs/update-{re.escape(slug)}(?:-\d{{8}}(?:-\d+)?)?")
+def difference(old, new, old_name, new_name):
+    return "".join(difflib.unified_diff(old.decode("utf-8", "replace").splitlines(keepends=True),
+                                        new.decode("utf-8", "replace").splitlines(keepends=True), old_name, new_name))
 
 
-def on_origin(root, branch):
-    return bool(out(root, "ls-remote", "--heads", "origin", f"refs/heads/{branch}"))
-
-
-def process_start(pid):
-    p = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True)
-    return p.stdout.strip() if p.returncode == 0 else ""
-
-
-def ancestors():
-    """This process's parents up to init: the CLI session that runs the skill is one of them."""
-    found, pid = set(), os.getpid()
-    for _ in range(64):
-        p = subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True)
-        parent = p.stdout.strip()
-        if not parent.isdigit() or int(parent) <= 1:
-            break
-        pid = int(parent)
-        found.add(pid)
-    return found
-
-
-def owner_of(worktree):
-    """The live owner of a linked worktree, from ai-dotfiles worktree-guard's claim record (its
-    WORKTREE_GUARD_STATE folder), or None. `mine` is true when the owner is the session running this."""
-    state = Path(os.environ.get("WORKTREE_GUARD_STATE") or "~/.local/state/ai-dotfiles/worktree-guard").expanduser()
-    try:
-        claim = json.loads((state / "claims" / (hashlib.sha1(str(worktree).encode()).hexdigest()[:20] + ".json"))
-                           .read_text())
-    except (OSError, ValueError):
-        return None
-    pid = claim.get("pid") if isinstance(claim, dict) else None
-    if not isinstance(pid, int) or pid <= 1:
-        return None
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return None
-    except PermissionError:
-        pass
-    if claim.get("started") and process_start(pid) != claim["started"]:
-        return None
-    return {"cli": str(claim.get("cli", "agent")), "session": str(claim.get("session", "?")), "pid": pid,
-            "shared": bool(claim.get("shared")), "mine": pid in ancestors()}
-
-
-def run_worktrees(root, slug):
-    """[(path, work name)] of the linked worktrees under .claude/worktrees that hold a run for this note."""
-    folder = (root / ".claude" / "worktrees").resolve()
-    found = []
-    for line in out(root, "worktree", "list", "--porcelain").splitlines():
-        path = Path(line[len("worktree "):]).resolve() if line.startswith("worktree ") else None
-        if path is None or path.parent != folder:
-            continue
-        try:
-            work = json.loads((folder / f"{path.name}.json").read_text()).get("work")
-        except (OSError, ValueError, AttributeError):
-            work = None
-        work = work or ("docs/" + path.name[len("docs-"):] if path.name.startswith("docs-") else path.name)
-        if run_branch_pattern(slug).fullmatch(work):
-            found.append((path, work))
-    return found
-
-
-def pull_requests(root, slug):
-    """This note's runs' PRs on GitHub, newest first, asked of gh in the vault's own folder."""
-    p = subprocess.run(["gh", "pr", "list", "--state", "all", "--limit", "100",
-                        "--json", "number,state,headRefName,mergeCommit,url"],
-                       cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    if p.returncode:
-        raise GitError("gh pr list: " + ((p.stderr.strip().splitlines() or [f"exit {p.returncode}"])[-1]))
-    found = [pr for pr in json.loads(p.stdout or "[]") if run_branch_pattern(slug).fullmatch(pr.get("headRefName", ""))]
-    return sorted(found, key=lambda pr: -pr["number"])
-
-
-def pr_summary(pr):
-    return {"number": pr["number"], "state": pr["state"], "url": pr.get("url"),
-            "merge_commit": (pr.get("mergeCommit") or {}).get("oid")}
-
-
-def worktree_step(root, tree, work, note, case, change, slug, run):
-    """The next step of a run whose worktree exists. Staging happens only after "approve", so a staged
-    change, or a commit, means the diff gate was passed."""
-    base = base_branch(root)
-    staged = bool(out(tree, "diff", "--cached", "--name-only"))
-    unstaged = bool(out(tree, "diff", "--name-only"))
-    ahead = int(out(tree, "rev-list", "--count", f"origin/{base}..HEAD") or 0)
-    if staged or (ahead and unstaged):
-        return "commit", None, None
-    if ahead:
-        run["pushed"] = on_origin(root, work)
-        pr = next((pr for pr in pull_requests(root, slug) if pr["headRefName"] == work), None)
-        state = pr and pr["state"]
-        return {"OPEN": "approve", "MERGED": "land-check"}.get(state, "ship"), pr, None
-    copy, head = K.read_file(tree, note), git(tree, "show", f"HEAD:{note}").stdout
-    if copy == head:
-        return {"A": "plan-gate", "B": "carry"}.get(case, "fixes"), None, None
-    if copy == K.read_file(root, note):  # the carried copy, not edited yet
-        return ("plan-gate" if case == "A" else "diff-gate"), None, None
-    if change and case == "A":  # stage-carried needs carry's sha256, which only the stopped session had
-        return "stop", None, (f"the edit's base cannot be checked after a stop: your copy of {note} has uncommitted "
-                              f"edits and the worktree's copy differs from it. Drop the worktree "
-                              f"(ai-dotfiles worktree rm {tree.name} --force) and rerun")
-    return "diff-gate", None, None
+def branch_of(root):
+    """The checked-out branch, or None on a detached HEAD."""
+    return git(root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False).stdout.decode().strip() or None
 
 
 UNPICKABLE = {"filename": "a rename belongs to the vault-reorg skill, never to note-update"}
@@ -483,89 +363,135 @@ def defects_of(root, note):
     return found
 
 
-def start_step(case):
-    """(next step, reason) of a run with nothing done yet: case C picks its fixes first."""
-    return {"A": ("plan-gate", None), "B": ("worktree", None)}.get(case, ("fixes", None))
+# --- the snapshot: what the run found, kept so that Stop puts it back -------------------------------
+
+def snapshot_ref(note):
+    return f"{SNAPSHOT}/{hashlib.sha1(note.encode('utf-8')).hexdigest()[:16]}"
 
 
-def fresh_step(root, note, case, change, slug):
-    """The next step when no worktree holds a run: an open PR is approved; the newest merged one goes to
-    the land check while its merge commit is not in HEAD (the land check lands it, or shows how the copy
-    diverged); a run landed exactly at HEAD is done in case C; anything else starts anew."""
-    for pr in pull_requests(root, slug):
-        if pr["state"] == "OPEN":
-            return "approve", pr, None
-        oid = pr_summary(pr)["merge_commit"]
-        if pr["state"] != "MERGED" or not oid:
-            continue
-        head = out(root, "rev-parse", "HEAD")
-        if oid == head and case == "C":
-            return "done", pr, None
-        if git(root, "cat-file", "-e", f"{oid}^{{commit}}", check=False).returncode:
-            git(root, "fetch", "--quiet", "origin", base_branch(root), check=False)  # the merge's objects
-        if git(root, "merge-base", "--is-ancestor", oid, head, check=False).returncode:
-            return "land-check", pr, None
-        break  # landed already: a new run
-    step, reason = start_step(case)
-    return step, None, reason
+def keep_bytes(root, data):
+    """Store `data` as a blob, exactly as given (no filters), and return its id."""
+    return git(root, "hash-object", "-w", "--no-filters", "--stdin", data=data).stdout.decode().strip()
 
+
+def read_snapshot(root, note):
+    """(manifest, {entry: blob id}) of the run under way for `note`, or (None, {}). The manifest is
+    {note, head, files: {path: entry}, agent: sha256 or None}; the entry `agent` keeps the note as the
+    agent last left it."""
+    ref = snapshot_ref(note)
+    if git(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{tree}}", check=False).returncode:
+        return None, {}
+    entries = {}
+    for row in git(root, "ls-tree", "-z", ref).stdout.split(b"\0"):
+        if row:
+            meta, name = row.split(b"\t", 1)
+            entries[name.decode("utf-8")] = meta.split()[2].decode()
+    return json.loads(git(root, "cat-file", "blob", entries.pop("manifest.json")).stdout), entries
+
+
+def write_snapshot(root, note, manifest, entries):
+    """The manifest and every kept blob as one tree under the note's ref: reachable, so never pruned."""
+    rows = {**entries, "manifest.json": keep_bytes(root, json.dumps(manifest, sort_keys=True).encode("utf-8"))}
+    listing = "".join(f"100644 blob {oid}\t{name}\0" for name, oid in sorted(rows.items()))
+    tree = git(root, "mktree", "-z", data=listing.encode("utf-8")).stdout.decode().strip()
+    git(root, "update-ref", snapshot_ref(note), tree)
+
+
+def kept(root, entries, name):
+    return git(root, "cat-file", "blob", entries[name]).stdout
+
+
+def require_snapshot(root, note):
+    manifest, entries = read_snapshot(root, note)
+    if manifest is None:
+        raise Refused(f"no run is under way for {note}; take its snapshot first")
+    return manifest, entries
+
+
+def keep_files(root, note, paths):
+    """Keep each of `paths`, as it is now, in the run's snapshot, unless it is kept already."""
+    manifest, entries = require_snapshot(root, note)
+    added = [path for path in dict.fromkeys(paths) if path not in manifest["files"]]
+    for path in added:
+        name = f"file-{len(manifest['files'])}"
+        entries[name] = keep_bytes(root, K.read_file(root, path))
+        manifest["files"][path] = name
+    if added:
+        write_snapshot(root, note, manifest, entries)
+    return added
+
+
+def cmd_snapshot(root, args):
+    note, _ = note_of(root, args.note)
+    tracked_change(root, note)
+    if read_snapshot(root, note)[0] is not None:
+        raise Refused(f"a run for {note} is under way already: go on with it, or restore {note} to drop it")
+    data = K.read_file(root, note)
+    manifest = {"note": note, "head": out(root, "rev-parse", "HEAD"), "files": {note: "file-0"}, "agent": None}
+    write_snapshot(root, note, manifest, {"file-0": keep_bytes(root, data)})
+    return {"note": note, "ref": snapshot_ref(note), "sha256": sha256(data), "markers": markers_in(data)}
+
+
+def cmd_track(root, args):
+    note, scope = note_of(root, args.note)
+    paths = []
+    for value in args.paths:
+        path = note_path(root, scope, value)
+        if not K.safe_path(root, path).is_file():
+            raise Refused(f"no file at {path}")
+        tracked_change(root, path)
+        paths.append(path)
+    return {"note": note, "tracked": keep_files(root, note, paths)}
+
+
+def cmd_restore(root, args):
+    note, _ = note_of(root, args.note)
+    manifest, entries = require_snapshot(root, note)
+    data = K.read_file(root, note)
+    if manifest["agent"] and sha256(data) != manifest["agent"] and not args.force:
+        raise Refused(f"{note} changed after the agent's last edit; putting it back would drop that change. "
+                      f"Nothing was touched",
+                      {"difference": difference(kept(root, entries, "agent"), data, "agent's last edit", note)})
+    restored = []
+    for path, name in sorted(manifest["files"].items()):
+        old, target = kept(root, entries, name), K.safe_path(root, path)
+        if not target.is_file() or target.read_bytes() != old:
+            write_atomic(target, old, mode_from=target if target.is_file() else K.safe_path(root, note))
+            restored.append(path)
+    git(root, "update-ref", "-d", snapshot_ref(note))
+    return {"note": note, "restored": restored, "sha256": sha256(K.read_file(root, note))}
+
+
+# --- the run's state --------------------------------------------------------------------------------
 
 def cmd_state(root, args):
     note, _ = note_of(root, args.note)
     change = tracked_change(root, note)
-    case = "A" if args.instruction_given else ("B" if change else "C")
-    result = {"note": note, "case": case, "dirty": bool(change), "status": change,
-              "instruction_given": args.instruction_given}
-    slug = run_slug(note)
-    trees = run_worktrees(root, slug) if slug else []
-    if len(trees) > 1:
-        raise Refused(f"several worktrees hold a run for {note}: {', '.join(p.name for p, _ in trees)}; "
-                      f"remove all but one (ai-dotfiles worktree rm <name>)")
-    run, pr, reason = None, None, None
-    if trees:
-        tree, work = trees[0]
-        owner = owner_of(tree)
-        run = {"branch": work, "worktree": str(tree), "owner": owner}
-        if owner and not owner["mine"] and not owner["shared"]:  # a shared worktree any session may use
-            step = "owned"
-            reason = (f"{owner['cli']} session {owner['session'][:8]} owns {tree.name}; finish the run there, "
-                      f"or wait for that session to end. No takeover")
-        else:
-            step, pr, reason = worktree_step(root, tree, work, note, case, change, slug, run)
-    elif slug:
-        step, pr, reason = fresh_step(root, note, case, change, slug)
-        if pr:
-            run = {"branch": pr["headRefName"], "worktree": None, "owner": None}
+    data = K.read_file(root, note)
+    markers = markers_in(data)
+    case = "A" if args.instruction_given or markers else ("B" if change else "C")
+    base, branch = base_branch(root), branch_of(root)
+    result = {"note": note, "case": case, "dirty": bool(change), "status": change, "markers": markers,
+              "instruction_given": args.instruction_given, "base": base, "branch": branch, "snapshot": None}
+    if branch and branch != base:  # a landing merges every commit the branch holds beyond the base
+        result["ahead"] = out(root, "log", "--format=%h %s", f"origin/{base}..HEAD").splitlines()
+    manifest, _ = read_snapshot(root, note)
+    reason = None
+    if manifest is not None:
+        late = bool(manifest["agent"]) and sha256(data) != manifest["agent"]
+        result["snapshot"] = {"ref": snapshot_ref(note), "files": sorted(manifest["files"]),
+                              "agent_edited": bool(manifest["agent"]), "changed_since_agent": late}
+        step = "edit" if markers or (args.instruction_given and not manifest["agent"]) else "review"
+    elif case == "C":
+        step = "fixes"
     else:
-        step, reason = start_step(case)
-    if run is not None:
-        run["pr"] = pr_summary(pr) if pr else None
-        run.setdefault("pushed", bool(pr))
+        step = "snapshot"
     if case == "C":  # the note's defects become the fixes to pick from, then the run goes on as case A
         result["defects"] = defects_of(root, note)
         if step == "fixes" and not any(d["pickable"] for d in result["defects"]):
             step = "stop"
             reason = f"{note} has no structural defects to fix here; give an instruction for what should change"
-    return {**result, "run": run, "next_step": step, **({"reason": reason} if reason else {})}
-
-
-def cmd_names(root, args):
-    note, _ = note_of(root, args.note)
-    parts = PurePosixPath(note).parts
-    slug = run_slug(note)
-    branch = f"docs/update-{slug}"
-    if not slug or not WORK_NAME.fullmatch(branch):
-        raise Refused(f"{note}: its filename gives no ASCII branch name; name the worktree by hand "
-                      f"(ai-dotfiles worktree new docs/update-<slug>)")
-    if on_origin(root, branch):  # another change already took the name
-        today = datetime.date.today().strftime("%Y%m%d")
-        dated = [f"{branch}-{today}", *(f"{branch}-{today}-{n}" for n in range(2, 10))]
-        branch = next((b for b in dated if not on_origin(root, b)), None)
-        if branch is None:
-            raise Refused(f"docs/update-{slug} and its dated names for today are all taken on origin")
-    top = parts[0] if len(parts) > 1 else ""
-    scope = re.sub(r"[^a-z0-9]+", "-", re.sub(r"^\d+\.", "", top).lower()).strip("-") or "vault"
-    return {"note": note, "branch": branch, "scope": scope, "subject_stub": f"docs({scope}): "}
+    return {**result, "next_step": step, **({"reason": reason} if reason else {})}
 
 
 def inbound_sites(corpus, note, own=False):
@@ -625,48 +551,10 @@ def cmd_edited(root, args):
         changed = [s for s in section_changes(K.Note.parse(note, old_data, now.scope), old_data, new, new_data)
                    if s["status"] != "same"]
         found.append({"note": note, "profile": profile_of(now.scope, new), "status": status_of(root, note),
-                      "sections": changed, "broken_by_edit": broken_by_edit(now, head, note)})
+                      "markers": markers_in(new_data), "sections": changed,
+                      "broken_by_edit": broken_by_edit(now, head, note)})
+    found.sort(key=lambda entry: (not entry["markers"], entry["note"]))  # notes with instructions first
     return {"edited": found}
-
-
-def linked_worktree(root, value):
-    """`value` as a linked worktree of the primary checkout `root`."""
-    try:
-        path = Path(value).expanduser().resolve(strict=True)
-        top = Path(out(path, "rev-parse", "--show-toplevel")).resolve()
-        common = Path(out(path, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
-    except (OSError, GitError):
-        raise Refused(f"{value} is not a git worktree") from None
-    if top != path or path == root or common != (root / ".git").resolve():
-        raise Refused(f"{value} is not a linked worktree of {root}")
-    return path
-
-
-def cmd_carry(root, args):
-    note, _ = note_of(root, args.note)
-    tree = linked_worktree(root, args.worktree)
-    primary_head, tree_head = blob(root, "HEAD", note), blob(tree, "HEAD", note)
-    if not primary_head:
-        raise Refused(f"{note} is not on the primary checkout's branch")
-    if primary_head != tree_head:
-        raise Refused(f"{note} differs between the primary checkout's HEAD and the worktree's HEAD "
-                      f"(it changed on the base branch since your copy's base); carrying would undo that change")
-    source = K.safe_path(root, note)
-    data = K.read_file(root, note)
-    target = K.safe_path(tree, note)
-    if target.is_file() and target.read_bytes() == data:
-        carried = False
-    else:
-        if not target.is_file() or file_blob(tree, note) != tree_head:
-            raise Refused(f"the worktree's copy of {note} has edits of its own; carry never overwrites them")
-        write_atomic(target, data, mode_from=source)
-        carried = True
-    copy = target.read_bytes()
-    result = {"note": note, "worktree": str(tree), "carried": carried, "identical": copy == data,
-              "sha256": sha256(data)}
-    if copy != data:
-        raise Refused(f"the worktree's copy of {note} is not byte-identical to the primary copy", result)
-    return result
 
 
 def frontmatter_block(data):
@@ -688,20 +576,6 @@ def section_texts(note, data):
     return texts
 
 
-def carried_copy(root, note, sha):
-    """The primary copy, still as carried (sha256 `sha`), or a refusal."""
-    data = K.read_file(root, note)
-    if sha256(data) != sha:
-        raise Refused(f"{note} in the primary checkout changed since the carry, so the edit no longer builds on "
-                      f"it; nothing was staged. Drop the worktree and rerun", {"sha256": sha256(data)})
-    return data
-
-
-def edit_base(root, tree, note, sha):
-    """The edit's base: the carried copy (checked by its sha256), or the note at the worktree's HEAD."""
-    return carried_copy(root, note, sha) if sha else git(tree, "show", f"HEAD:{note}").stdout
-
-
 def section_changes(old, old_data, new, new_data):
     """Each section of `old` as same, changed or removed in `new`, then the sections `new` adds."""
     old_texts, new_texts = section_texts(old, old_data), section_texts(new, new_data)
@@ -714,11 +588,9 @@ def section_changes(old, old_data, new, new_data):
 
 def cmd_edit_check(root, args):
     note, scope = note_of(root, args.note)
-    tree = linked_worktree(root, args.worktree)
-    # The edit's base: the carried copy, or the note as the worktree's HEAD has it; never the primary copy
-    # as it is now, which may hold typing done after the run began.
-    old_data = edit_base(root, tree, note, args.sha256)
-    new_data = K.read_file(tree, note)
+    manifest, entries = require_snapshot(root, note)
+    # The edit's base: the note as the run found it (the user's hand edit included), never HEAD.
+    old_data, new_data = kept(root, entries, manifest["files"][note]), K.read_file(root, note)
     old, new = K.Note.parse(note, old_data, scope), K.Note.parse(note, new_data, scope)
     before, after = list(old.meta), list(new.meta)
     keys = {"added": [k for k in after if k not in before], "removed": [k for k in before if k not in after],
@@ -738,42 +610,23 @@ def cmd_edit_check(root, args):
     if profile["before"] == "clip" and any(s["status"] != "same" and s["heading"].casefold() != "links"
                                            for s in found):
         problems.append("a clip note's body changed; it stays verbatim (ADR-0004)")
-    return {"note": note, "worktree": str(tree),
+    left = markers_in(new_data)
+    problems += [f"{left} `<r:` marker line(s) left; carry each out and remove it"] if left else []
+    entries["agent"] = keep_bytes(root, new_data)
+    manifest["agent"] = sha256(new_data)
+    write_snapshot(root, note, manifest, entries)
+    return {"note": note,
             "frontmatter": "same" if frontmatter_block(old_data) == frontmatter_block(new_data) else "changed",
             "keys": keys, "provenance_changed": provenance, "sections": found, "profile": profile,
-            "budget": budget(new, scope), "problems": problems}
+            "markers_left": left, "budget": budget(new, scope), "problems": problems}
 
 
-def cmd_stage_carried(root, args):
-    note, scope = note_of(root, args.note)
-    tree = linked_worktree(root, args.worktree)
-    data = carried_copy(root, note, args.sha256)
-    if not args.rename:
-        oid = out(root, "hash-object", "-w", f"--path={note}", "--", str(K.safe_path(root, note)))
-        entry = index_entry(tree, note)
-        git(tree, "update-index", "--cacheinfo", entry[0] if entry else "100644", oid, note)
-        return {"note": note, "worktree": str(tree), "staged": oid, "sha256": args.sha256}
-    # note-refresh's first commit: the hand edit, with the links it broke repointed in it and in each linking
-    # note's HEAD copy, so the ratchet passes it; the refresh and any backlink wait for later commits.
-    corpus = K.Corpus(K.Snapshot(tree))
-    renames = anchor_renames(args.rename)
-    oid = stage_bytes(tree, note, "".join(repointed_lines(corpus, note, data, note, renames)[1]).encode("utf-8"))
-    links = []
-    for path in sorted(worktree_changes(tree, note, scope)):
-        head = git(tree, "show", f"HEAD:{path}").stdout
-        fixed = "".join(repointed_lines(corpus, path, head, note, renames)[1]).encode("utf-8")
-        if fixed != head:
-            stage_bytes(tree, path, fixed)
-            links.append(path)
-    refuse_unless_ratchet_passes(tree, [note, *links], "your edit and its link fixes")
-    return {"note": note, "worktree": str(tree), "staged": oid, "sha256": args.sha256, "links": links}
-
+# --- links, the map line and the commit's size --------------------------------------------------------
 
 def cmd_links(root, args):
     note, _ = note_of(root, args.note)
-    tree = linked_worktree(root, args.worktree)
-    now = K.Corpus(K.Snapshot(tree))
-    before = anchor_breaks(K.Corpus(K.Snapshot(tree, "head")), note)  # what the ratchet compares with
+    now = K.Corpus(K.Snapshot(root))
+    before = anchor_breaks(K.Corpus(K.Snapshot(root, "head")), note)  # what the ratchet compares with
     broken = []
     for path, link in sorted(anchor_breaks(now, note)):
         anchor = unquote(link).partition("#")[2]
@@ -806,12 +659,12 @@ def rename_anchor(text, renames):
 
 def cmd_repoint(root, args):
     note, _ = note_of(root, args.note)
-    tree = linked_worktree(root, args.worktree)
-    corpus = K.Corpus(K.Snapshot(tree))
+    require_snapshot(root, note)
+    corpus = K.Corpus(K.Snapshot(root))
     headings = {K.anchor_slug(h) for _, h in corpus.notes[note].headings}
     for _, new in args.rename:
         if new and K.anchor_slug(new) not in headings:
-            raise Refused(f"{new!r} is not a heading of {note} in the worktree")
+            raise Refused(f"{new!r} is not a heading of {note}")
     renames = anchor_renames(args.rename)
     edits, left = defaultdict(list), []
     for path, (line, link, text), status in inbound_sites(corpus, note, own=True):
@@ -820,15 +673,16 @@ def cmd_repoint(root, args):
             edits[path].append((line, text, new_text))
         elif status == "anchor":
             left.append({"from": path, "line": line, "link": link})
-    originals = {path: K.read_file(tree, path) for path in edits}
+    keep_files(root, note, list(edits))  # Stop puts each back
+    originals = {path: K.read_file(root, path) for path in edits}
     for path, changes in edits.items():
         raw = originals[path].decode("utf-8").splitlines(keepends=True)
         for line, old, new in changes:
             if old not in raw[line - 1]:
                 raise Refused(f"{path}:{line}: the link {old!r} is not on that line as read; nothing was written")
             raw[line - 1] = raw[line - 1].replace(old, new, 1)
-        write_atomic(K.safe_path(tree, path), "".join(raw).encode("utf-8"))
-    after = K.Corpus(K.Snapshot(tree))
+        write_atomic(K.safe_path(root, path), "".join(raw).encode("utf-8"))
+    after = K.Corpus(K.Snapshot(root))
 
     def targets(c, path):
         return sorted(tuple(c.resolve(t, path)[1]) for t in c.notes[path].links)
@@ -837,7 +691,7 @@ def cmd_repoint(root, args):
     moved = [path for path in edits if targets(corpus, path) != targets(after, path)]
     if still or moved:
         for path, data in originals.items():
-            write_atomic(K.safe_path(tree, path), data)
+            write_atomic(K.safe_path(root, path), data)
         raise Refused(f"repointing would leave links broken or point them elsewhere ({sorted(still) or moved}); "
                       f"every file was put back")
     return {"note": note, "repointed": [{"from": path, "line": line, "old": old, "new": new}
@@ -847,14 +701,14 @@ def cmd_repoint(root, args):
 
 def cmd_map_line(root, args):
     note, scope = note_of(root, args.note)
-    tree = linked_worktree(root, args.worktree)
+    require_snapshot(root, note)
     path = note_path(root, scope, args.map)
     if not scope.is_map(path):
         raise Refused(f"{path} is not a map; note-update changes one map line only")
-    corpus = K.Corpus(K.Snapshot(tree))
+    corpus = K.Corpus(K.Snapshot(root))
     if path not in corpus.notes:
         raise Refused(f"no map at {path}")
-    data = K.read_file(tree, path)
+    data = K.read_file(root, path)
     raw = data.decode("utf-8").splitlines(keepends=True)
     if not 1 <= args.line <= len(raw) or "\n" in args.text or "\r" in args.text:
         raise Refused(f"--line must name one line of {path} and --text must be one line")
@@ -875,7 +729,8 @@ def cmd_map_line(root, args):
     if after - before:
         raise Refused(f"the new line adds a new link ({', '.join(sorted(p for t in after - before for p in t))}); "
                       f"a map line keeps the links it had")
-    write_atomic(K.safe_path(tree, path), new_data)
+    keep_files(root, note, [path])
+    write_atomic(K.safe_path(root, path), new_data)
     return {"note": note, "map": path, "line": args.line, "old": old.rstrip("\r\n"), "new": args.text}
 
 
@@ -886,14 +741,18 @@ def changed_lines(old, new):
                .get_opcodes() if op != "equal")
 
 
-def worktree_changes(tree, note, scope):
-    """{path: changed lines} of the worktree's tracked changes to eligible notes other than `note`."""
+def head_bytes(root, path):
+    return git(root, "show", f"HEAD:{path}").stdout
+
+
+def run_changes(root, note, manifest):
+    """{path: changed lines against HEAD} of the files the run kept, the note left out, that it changed."""
     found = {}
-    for row in git(tree, "diff", "--numstat", "-z", "--no-renames", "HEAD").stdout.split(b"\0"):
-        if row:
-            added, deleted, path = row.decode("utf-8").split("\t", 2)
-            if path != note and scope.eligible(path):
-                found[path] = (int(added) if added.isdigit() else 0) + (int(deleted) if deleted.isdigit() else 0)
+    for path in manifest["files"]:
+        if path != note:
+            lines = changed_lines(head_bytes(root, path), K.read_file(root, path))
+            if lines:
+                found[path] = lines
     return found
 
 
@@ -921,88 +780,36 @@ def by_anchorless(links):
     return found
 
 
-def cmd_commits(root, args):
-    note, scope = note_of(root, args.note)
-    tree = linked_worktree(root, args.worktree)
-    others = worktree_changes(tree, note, scope)
+def commit_groups(root, note, scope, manifest):
+    """The run's changed files other than the note: maps, link fixes, and backlinks (a file that gained
+    a link to `note`, compared link by link with anchors dropped). A backlink file that also holds a
+    repoint goes with the link fixes, since its two changes cannot land apart."""
+    others = run_changes(root, note, manifest)
     maps = sorted(p for p in others if scope.is_map(p))
-    now, head = K.Corpus(K.Snapshot(tree)), K.Corpus(K.Snapshot(tree, "head"))
-    # A backlink file holds a link to `note` that HEAD lacks, compared link by link with anchors dropped,
-    # not by count, so one link gained and another lost still counts. It stays in `links` too when it also
-    # holds a repoint (a link whose anchor alone changed), which lands in an earlier commit.
-    backlinks, repointed = [], set()
+    now, head = K.Corpus(K.Snapshot(root)), K.Corpus(K.Snapshot(root, "head"))
+    backlinks = []
     for path in sorted(p for p in others if p not in maps):
         old, new = links_to(head, path, note), links_to(now, path, note)
-        if by_anchorless(new) - by_anchorless(old):
+        gained, lost = by_anchorless(new) - by_anchorless(old), by_anchorless(old) - by_anchorless(new)
+        repointed = set(by_anchorless(old - new)) & set(by_anchorless(new - old))
+        if gained and not repointed and not lost:
             backlinks.append(path)
-            if set(by_anchorless(old - new)) & set(by_anchorless(new - old)):
-                repointed.add(path)
-    links = sorted(p for p in others if p not in maps and (p not in backlinks or p in repointed))
-    lines = {"note": changed_lines(edit_base(root, tree, note, args.sha256), K.read_file(tree, note)),
-             "links": sum(others[p] for p in links if p not in backlinks), "map": sum(others[p] for p in maps),
-             "backlinks": sum(others[p] for p in backlinks)}  # a shared file's lines count here
+    links = sorted(p for p in others if p not in maps and p not in backlinks)
+    return others, {"links": links, "map": maps, "backlinks": backlinks}
+
+
+def cmd_commits(root, args):
+    note, scope = note_of(root, args.note)
+    manifest, _ = require_snapshot(root, note)
+    others, files = commit_groups(root, note, scope, manifest)
+    lines = {"note": changed_lines(head_bytes(root, note), K.read_file(root, note)),
+             **{group: sum(others[p] for p in paths) for group, paths in files.items()}}
     lines["total"] = sum(lines.values())
     return {"note": note, "lines": lines, "limit": COMMIT_LINE_LIMIT,  # backlinks are always a commit of their own
-            "split": lines["total"] - lines["backlinks"] > COMMIT_LINE_LIMIT,
-            "files": {"links": links, "map": maps, "backlinks": backlinks}}
+            "over_limit": lines["total"] - lines["backlinks"] > COMMIT_LINE_LIMIT, "files": files}
 
 
-def cmd_stage_renames(root, args):
-    note, scope = note_of(root, args.note)
-    tree = linked_worktree(root, args.worktree)
-    corpus = K.Corpus(K.Snapshot(tree))  # resolves HEAD's link targets against the edited note
-    renames = anchor_renames(args.rename)
-    staged, renamed = [], []
-    for path in [note, *sorted(worktree_changes(tree, note, scope))]:
-        head = git(tree, "show", f"HEAD:{path}").stdout
-        # The first commit's copy: HEAD's, with each link the edit broke repointed as repoint did; an
-        # approved map line and the rest of the edit wait for the second commit.
-        parsed, raw = repointed_lines(corpus, path, head, note, renames)
-        if path == note:  # a renamed heading takes its new name; a removed one stays until the second commit
-            kept = {K.anchor_slug(h) for _, h in parsed.headings}
-            for number, heading in parsed.headings:
-                new = renames.get(K.anchor_slug(heading))
-                if new and K.anchor_slug(new) not in kept:
-                    line = raw[number - 1]
-                    raw[number - 1] = re.match(r"#{1,6}\s+", line)[0] + new + line[len(line.rstrip("\r\n")):]
-                    renamed.append({"old": heading, "new": new})
-        data = "".join(raw).encode("utf-8")
-        if path == note or data != head:
-            stage_bytes(tree, path, data)
-            staged.append(path)
-    refuse_unless_ratchet_passes(tree, staged, "the renames and link fixes")
-    return {"note": note, "staged": staged, "renamed": renamed}
-
-
-def repointed_lines(corpus, path, data, note, renames):
-    """`data`, a copy of `path`, parsed, and its lines with each link that reaches a heading `note` no
-    longer has repointed by `renames` (anchor_renames), as repoint does; nothing else changes."""
-    parsed = K.Note.parse(path, data, corpus.scope)
-    raw = data.decode("utf-8").splitlines(keepends=True)
-    for number, link, text in parsed.sites:
-        status, hits = corpus.resolve(link, path)
-        new_text = rename_anchor(text, renames) if hits == [note] and status == "anchor" else None
-        if new_text is not None:
-            raw[number - 1] = raw[number - 1].replace(text, new_text, 1)
-    return parsed, raw
-
-
-def stage_bytes(tree, path, data):
-    """Stage `data` as `path` in the worktree's index, leaving its working copy as it is."""
-    oid = git(tree, "hash-object", "-w", f"--path={path}", "--stdin", data=data).stdout.decode().strip()
-    entry = index_entry(tree, path)
-    git(tree, "update-index", "--cacheinfo", entry[0] if entry else "100644", oid, path)
-    return oid
-
-
-def refuse_unless_ratchet_passes(tree, staged, what):
-    """The ratchet's own check of the index, without staging catalogs; a new issue unstages `staged`."""
-    report, _ = K.run_hook(tree, "report-only")
-    if report["new_issues"]:
-        git(tree, "restore", "--staged", "--", *staged)
-        raise Refused(f"{what} alone still break {len(report['new_issues'])} link(s); "
-                      f"repoint them first. Nothing stays staged", {"new_issues": report["new_issues"]})
-
+# --- landing: commit, verify, push -----------------------------------------------------------------
 
 def base_branch(root):
     """Origin's default branch, as `origin/HEAD` names it (or origin itself says)."""
@@ -1021,73 +828,142 @@ def paths_of(root, *args):
     return {os.fsdecode(x) for x in git(root, *args).stdout.split(b"\0") if x}
 
 
-def cmd_land_check(root, args):
-    note, _ = note_of(root, args.note)
-    base = base_branch(root)
+IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
+
+
+def small_commits_check(root, message_file):
+    """ai-dotfiles' small-commits verdict on committing what is staged with this message: (passed, text),
+    or (None, why) when ai-dotfiles is not installed. A commit run from a script never meets its hook."""
+    exe = shutil.which("ai-dotfiles")
+    if not exe:
+        return None, "ai-dotfiles is not installed; the small-commits check was not run"
+    p = subprocess.run([exe, "commit", "check", "-F", str(message_file)], cwd=root,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    return p.returncode == 0, p.stdout.strip()
+
+
+def commit_paths(root, paths, message_file, done):
+    """Commit exactly `paths` (the vault's pre-commit hook adds its catalogs); the new commit's id."""
+    git(root, "add", "--", *paths)
+    passed, text = small_commits_check(root, message_file)
+    if passed is False:
+        git(root, "restore", "--staged", "--", *paths)
+        raise Refused("the small-commits check refused this commit; nothing more was committed",
+                      {"commits": done, "check": text})
+    p = git(root, "commit", "--quiet", "-F", str(message_file), check=False)
+    if p.returncode:
+        git(root, "restore", "--staged", "--", *paths, check=False)
+        why = (p.stderr or p.stdout).decode(errors="replace").strip().splitlines()
+        raise Refused(f"git commit refused: {why[-1] if why else p.returncode}; nothing more was committed",
+                      {"commits": done, "output": "\n".join(why[-20:])})
+    sha = out(root, "rev-parse", "HEAD")
+    committed = paths_of(root, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--no-renames", "--root", sha)
+    stray = sorted(p for p in committed - set(paths) if not K.owned_path(p))
+    missing = sorted(set(paths) - committed)
+    if stray or missing:  # the index changed under the run (iCloud has been seen to swap it)
+        raise Refused(f"commit {sha[:7]} holds {stray or 'nothing'} it should not and lacks {missing or 'nothing'}; "
+                      f"nothing was pushed: check it with git show --stat {sha[:7]}", {"commits": [*done, sha]})
+    return sha, (None if passed else text)
+
+
+def try_push(root, refspec):
+    return git(root, "push", "--quiet", "origin", refspec, check=False).returncode == 0
+
+
+def gh(root, *args):
+    p = subprocess.run(["gh", *args], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if p.returncode:
+        raise GitError(f"gh {args[0]} {args[1]}: " + ((p.stderr.strip().splitlines() or [f"exit {p.returncode}"])[-1]))
+    return p.stdout.strip()
+
+
+def push(root, branch, base, title, commits):
+    """Push the new commits and bring them onto the base branch on origin: on the base branch itself,
+    rebased once onto origin when it moved; on a side branch, by a fast-forward of the base, or else a
+    pull request merged at once with a merge commit."""
+    left = {"commits": commits, "pushed": None}
+    if branch == base:
+        if try_push(root, f"HEAD:refs/heads/{base}"):
+            return {"pushed": base, "merged_via": None, "rebased": False}
+        if git(root, "pull", "--rebase", "--autostash", "--quiet", "origin", base, check=False).returncode:
+            git(root, "rebase", "--abort", check=False)
+            raise Refused(f"origin/{base} moved and the commits do not rebase onto it cleanly; they stay committed "
+                          f"here, not pushed", left)
+        if not try_push(root, f"HEAD:refs/heads/{base}"):
+            raise Refused(f"origin refused the push to {base} after the rebase; the commits stay here, not pushed", left)
+        return {"pushed": base, "merged_via": None, "rebased": True}
+    if not try_push(root, f"HEAD:refs/heads/{branch}"):
+        raise Refused(f"origin refused the push to {branch}; the commits stay here, not pushed", left)
     git(root, "fetch", "--quiet", "origin", base)
-    ref = git(root, "symbolic-ref", "--quiet", "HEAD", check=False).stdout.decode().strip()
-    if ref != f"refs/heads/{base}":
-        on = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else "a detached HEAD"
-        raise Refused(f"the primary checkout is on {on}, not {base}")
-    head, tip = out(root, "rev-parse", "HEAD"), out(root, "rev-parse", f"origin/{base}")
-    merged = blob(root, f"origin/{base}", note)
-    if not merged:
-        raise Refused(f"origin/{base} has no {note}")
-    change = tracked_change(root, note)
-    copy = file_blob(root, note)
-    # A copy that matches the note at a commit the merge brought landed too, under later commits (the
-    # hand edit's own commit in a case-A run on a dirty note): it is brought to the merged blob.
-    landed = {blob(root, c, note) for c in out(root, "log", "--format=%H", f"{head}..{tip}", "--", note).split()}
-    superseded = bool(change) and copy != merged and copy in landed
-    result = {"note": note, "base": base, "from": head, "to": tip, "dirty": bool(change),
-              "identical": copy == merged, "superseded": superseded}
-    if change and copy != merged and not superseded:
-        old = git(root, "cat-file", "blob", merged).stdout.decode("utf-8", "replace").splitlines(keepends=True)
-        new = K.read_file(root, note).decode("utf-8", "replace").splitlines(keepends=True)
-        diff = "".join(difflib.unified_diff(old, new, f"origin/{base}:{note}", f"{note} (primary copy)"))
-        raise Refused(f"{note} in the primary checkout differs from what merged; nothing was touched",
-                      {**result, "difference": diff})
-    if head != tip and git(root, "merge-base", "--is-ancestor", head, tip, check=False).returncode:
-        raise Refused(f"{base} has commits origin/{base} lacks; nothing was touched")
-    incoming = paths_of(root, "diff", "--name-only", "-z", "--no-renames", head, tip)
-    uncommitted = (paths_of(root, "diff", "--name-only", "-z", "--no-renames")
-                   | paths_of(root, "diff", "--name-only", "-z", "--no-renames", "--cached")
-                   | paths_of(root, "ls-files", "-z", "--others", "--exclude-standard"))
-    clash = sorted((incoming & uncommitted) - {note})
-    if clash:
-        raise Refused(f"uncommitted changes in {', '.join(clash[:3])} would block the fast-forward; "
-                      f"nothing was touched", {**result, "clash": clash})
-    entry = None
-    if change and head != tip:
-        # Stage the merged blob: the fast-forward then keeps the file as it is instead of refusing.
-        entry = index_entry(root, note)
-        mode = out(root, "ls-tree", tip, "--", note).split()[0]
-        git(root, "update-index", "--cacheinfo", mode, merged, note)
-    if head != tip:
-        p = git(root, "merge", "--ff-only", "--quiet", f"origin/{base}", check=False)
-        if p.returncode:
-            if entry:  # the index entry as the run found it, the user's own staging included
-                git(root, "update-index", "--cacheinfo", entry[0], entry[1], note)
-            why = (p.stderr or p.stdout).decode(errors="replace").strip().splitlines()
-            raise GitError(f"git refused the fast-forward: {why[0] if why else p.returncode}; "
-                           f"the primary copy is as it was")
-    if superseded:
-        path = K.safe_path(root, note)
-        if file_blob(root, note) != copy:
-            raise Refused(f"{note} changed during the land check; {base} is at the merge and your copy is "
-                          f"left as it is", {**result, "fast_forwarded": head != tip})
-        write_atomic(path, git(root, "cat-file", "--filters", f"{tip}:{note}").stdout)
-    left = status_of(root, note)
-    return {**result, "fast_forwarded": head != tip, "restored": bool(change) and not left, "status": left}
+    if not git(root, "merge-base", "--is-ancestor", f"origin/{base}", "HEAD", check=False).returncode \
+            and try_push(root, f"HEAD:refs/heads/{base}"):
+        return {"pushed": branch, "merged_via": "fast-forward", "rebased": False}
+    url = gh(root, "pr", "create", "--base", base, "--head", branch, "--title", title,
+             "--body", f"Lands {branch} on {base}: {len(commits)} note-update commit(s) and every commit before them.")
+    gh(root, "pr", "merge", url, "--merge")
+    git(root, "fetch", "--quiet", "origin", base)
+    return {"pushed": branch, "merged_via": url, "rebased": False}
+
+
+def cmd_land(root, args):
+    note, scope = note_of(root, args.note)
+    manifest, entries = require_snapshot(root, note)
+    branch, base = branch_of(root), base_branch(root)
+    if not branch:
+        raise Refused("the primary checkout is on a detached HEAD; check out a branch first")
+    busy = [name for name in IN_PROGRESS if (Path(out(root, "rev-parse", "--absolute-git-dir")) / name).exists()]
+    if busy:
+        raise Refused(f"a merge, cherry-pick, revert or rebase is in progress ({busy[0]}); finish it first")
+    data = K.read_file(root, note)
+    if markers_in(data):
+        raise Refused(f"{markers_in(data)} `<r:` marker line(s) are left in {note}; none may land")
+    if manifest["agent"] and sha256(data) != manifest["agent"]:
+        raise Refused(f"{note} changed after the agent's last edit; show the change and ask again",
+                      {"changed_since_agent": True,
+                       "difference": difference(kept(root, entries, "agent"), data, "agent's last edit", note)})
+    messages = [Path(args.message_file).resolve(strict=True)]
+    backlinks = [note_path(root, scope, p) for p in args.backlinks or []]
+    if backlinks:
+        if not args.backlinks_message_file:
+            raise Refused("--backlinks needs --backlinks-message-file")
+        messages.append(Path(args.backlinks_message_file).resolve(strict=True))
+    untracked = [p for p in backlinks if p not in manifest["files"]]
+    if untracked:
+        raise Refused(f"{', '.join(untracked)} not kept in the run's snapshot; track it before editing it")
+    others, _ = commit_groups(root, note, scope, manifest)
+    edited = {note} if changed_lines(head_bytes(root, note), data) else set()
+    main = sorted((edited | set(others)) - set(backlinks))
+    back = sorted(p for p in backlinks if p in others)
+    if not main and not back:
+        raise Refused(f"{note} and the files the run kept are as HEAD has them; nothing to land")
+    foreign = paths_of(root, "diff", "--cached", "--name-only", "-z", "--no-renames") - set(main) - set(back)
+    if foreign:
+        raise Refused(f"other changes are staged ({', '.join(sorted(foreign)[:3])}); unstage them first. "
+                      f"Nothing was committed")
+    commits, unchecked = [], []
+    for paths, message in ((main, messages[0]), (back, messages[-1])):
+        if paths:
+            sha, why = commit_paths(root, paths, message, commits)
+            commits.append(sha)
+            unchecked += [why] if why else []
+    snap = K.Snapshot(root, "head")
+    stale = K.write_outputs(snap, K.Corpus(snap).outputs(), check=True)  # the vault's Verify, on what is pushed
+    if stale:
+        raise Refused(f"the committed catalogs are stale ({', '.join(stale)}); nothing was pushed. Was the vault's "
+                      f"pre-commit hook skipped?", {"commits": commits, "pushed": None})
+    title = messages[0].read_text(encoding="utf-8").strip().splitlines()[0]
+    landed = push(root, branch, base, title, commits)
+    git(root, "update-ref", "-d", snapshot_ref(note))
+    return {"note": note, "commits": commits, "branch": branch, "base": base, **landed,
+            "small_commits": unchecked[0] if unchecked else "checked"}
 
 
 # --- the command line ------------------------------------------------------------------------------
 
-COMMANDS = {"resolve": cmd_resolve, "state": cmd_state, "names": cmd_names, "plan": cmd_plan,
-            "edited": cmd_edited,
-            "carry": cmd_carry, "edit-check": cmd_edit_check, "links": cmd_links, "repoint": cmd_repoint,
-            "map-line": cmd_map_line, "commits": cmd_commits, "stage-renames": cmd_stage_renames,
-            "stage-carried": cmd_stage_carried, "land-check": cmd_land_check}
+COMMANDS = {"resolve": cmd_resolve, "edited": cmd_edited, "state": cmd_state, "plan": cmd_plan,
+            "snapshot": cmd_snapshot, "track": cmd_track, "edit-check": cmd_edit_check, "links": cmd_links,
+            "repoint": cmd_repoint, "map-line": cmd_map_line, "commits": cmd_commits, "restore": cmd_restore,
+            "land": cmd_land}
 
 
 def main(argv=None):
@@ -1096,46 +972,36 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("resolve").add_argument("note", help="a path, a filename without its folder, or an alias")
     sub.add_parser("edited", help="the eligible notes, maps left out, modified in the primary checkout")
-    for name in ("names", "plan", "land-check"):
+    for name in ("plan", "snapshot", "links", "commits"):
         sub.add_parser(name).add_argument("note", help="the note's exact vault-relative path, as resolve gives it")
     s = sub.add_parser("state")
     s.add_argument("note")
     s.add_argument("--instruction-given", action="store_true", help="the user gave an instruction (case A)")
-    c = sub.add_parser("carry")
-    c.add_argument("note")
-    c.add_argument("worktree", help="the linked worktree the note is carried into")
+    t = sub.add_parser("track")
+    t.add_argument("note")
+    t.add_argument("paths", nargs="+", help="other notes the run is about to edit (backlinks)")
     check = sub.add_parser("edit-check")
     check.add_argument("note")
-    check.add_argument("worktree", help="the linked worktree holding the edited copy")
-    check.add_argument("--sha256", help="carry's sha256, when the edit builds on a carried copy")
     check.add_argument("--adds", action="append", metavar="KEY",
                        help="a frontmatter key a picked case-C fix adds; repeatable")
-    command = sub.add_parser("links")
+    command = sub.add_parser("repoint")
     command.add_argument("note")
-    command.add_argument("worktree")
-    command = sub.add_parser("commits")
-    command.add_argument("note")
-    command.add_argument("worktree")
-    command.add_argument("--sha256", help="carry's sha256 in case A on a dirty note: the user's commit comes first")
-    for name in ("repoint", "stage-renames"):
-        command = sub.add_parser(name)
-        command.add_argument("note")
-        command.add_argument("worktree")
-        command.add_argument("--rename", nargs=2, action="append", required=True, metavar=("OLD", "NEW"),
-                             help="a heading the edit renamed (NEW) or removed (NEW empty); repeatable")
+    command.add_argument("--rename", nargs=2, action="append", required=True, metavar=("OLD", "NEW"),
+                         help="a heading the edit renamed (NEW) or removed (NEW empty); repeatable")
     line = sub.add_parser("map-line")
     line.add_argument("note")
-    line.add_argument("worktree")
     line.add_argument("--map", required=True, help="the map's vault-relative path")
     line.add_argument("--line", required=True, type=int, help="the 1-based line that links NOTE")
     line.add_argument("--text", required=True, help="the line's new text")
-    stage = sub.add_parser("stage-carried")
-    stage.add_argument("note")
-    stage.add_argument("worktree")
-    stage.add_argument("--sha256", required=True, help="the sha256 carry reported")
-    stage.add_argument("--rename", nargs=2, action="append", metavar=("OLD", "NEW"),
-                       help="note-refresh: a heading the hand edit renamed (NEW) or removed (NEW empty); "
-                            "the links it broke are repointed in the same commit; repeatable")
+    r = sub.add_parser("restore")
+    r.add_argument("note")
+    r.add_argument("--force", action="store_true", help="put the snapshot back even over a later change")
+    land = sub.add_parser("land")
+    land.add_argument("note")
+    land.add_argument("--message-file", required=True, help="the commit message of the note's commit")
+    land.add_argument("--backlinks", nargs="+", metavar="PATH", help="note-refresh: files that gained a link "
+                      "to NOTE, committed after the note")
+    land.add_argument("--backlinks-message-file", help="the backlinks commit's message")
     args = parser.parse_args(argv)
     try:
         root = primary(args.vault)

@@ -1,5 +1,5 @@
 """note_update.py through its command line only, the way the note-update skill runs it, against a
-temporary vault (spaces and CJK in its path), a bare origin, a linked worktree and a fake `gh`.
+temporary vault (spaces and CJK in its path) with the real ratchet hook, a bare origin and a fake `gh`.
 Run: python3 -B -m unittest discover -s tests -p 'test_note_update.py' -v"""
 import hashlib
 import json
@@ -65,24 +65,26 @@ FILES = {
     ".claude/index.md": "catalog\n",
 }
 
-
 class NoteUpdateTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="note update 空間 ")
         base = Path(self.tmp.name).resolve()
+        self.base = base
         self.vault, self.origin, self.bin = base / "CS 筆記 vault", base / "origin.git", base / "bin"
         self.gh_log = base / "gh-calls.log"
         self.bin.mkdir()
         gh = self.bin / "gh"
-        # Logs where it ran and its arguments; answers `pr list` only when a test hands it PRs.
+        # Logs where it ran and its arguments; answers only the two calls a landing makes.
         gh.write_text(f'#!/bin/sh\necho "$PWD|$*" >> "{self.gh_log}"\n'
-                      'if [ -n "$FAKE_GH_PRS" ]; then cat "$FAKE_GH_PRS"; exit 0; fi\n'
+                      'case "$1 $2" in\n'
+                      '  "pr create") echo "https://github.com/o/r/pull/7"; exit 0;;\n'
+                      '  "pr merge") exit 0;;\n'
+                      'esac\n'
                       'echo "gh: unexpected call" >&2\nexit 97\n')
         gh.chmod(0o755)
-        self.guard = base / "guard"
-        self.env = {**os.environ, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
-                    "WORKTREE_GUARD_STATE": str(self.guard)}
-        self.env.pop("FAKE_GH_PRS", None)
+        without_ai_dotfiles = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep)
+                                              if not (Path(d) / "ai-dotfiles").exists())
+        self.env = {**os.environ, "PATH": f"{self.bin}{os.pathsep}{without_ai_dotfiles}"}
         self.gh_used = False
         self.git(base, "init", "-q", "--bare", "-b", "main", str(self.origin))
         self.git(base, "init", "-q", "-b", "main", str(self.vault))
@@ -90,14 +92,18 @@ class NoteUpdateTest(unittest.TestCase):
             self.put(self.vault, name, text)
         self.git(self.vault, "config", "user.email", "test@example.invalid")
         self.git(self.vault, "config", "user.name", "Note Update Test")
-        (self.vault / ".git/info/exclude").write_text(".claude/worktrees/\n")
+        knowledge = SCRIPT.with_name("knowledge.py")
+        self.hook_command = [sys.executable, "-B", str(knowledge), "--vault", str(self.vault)]
+        subprocess.run([*self.hook_command, "build"], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.git(self.vault, "add", ".")
-        self.git(self.vault, "commit", "-qm", "fixture")
+        self.git(self.vault, "commit", "-qm", "fixture")  # before the hook: the fixture's own defects are its baseline
+        hook = self.vault / ".git/hooks/pre-commit"
+        hook.write_text(f'#!/bin/sh\nexec "{sys.executable}" -B "{knowledge}" --vault "$(git rev-parse --show-toplevel)" '
+                        f'hook --mode ratchet\n')
+        hook.chmod(0o755)
         self.git(self.vault, "remote", "add", "origin", str(self.origin))
         self.git(self.vault, "push", "-q", "-u", "origin", "main")
         self.git(self.vault, "remote", "set-head", "origin", "main")
-        self.tree = self.vault / ".claude/worktrees/docs-update-tools-agent-trust-pyramid"
-        self.git(self.vault, "worktree", "add", "-q", "--detach", str(self.tree), "origin/main")
 
     def tearDown(self):
         if self.gh_used:
@@ -105,9 +111,6 @@ class NoteUpdateTest(unittest.TestCase):
             self.assertTrue(all(c.split("|", 1)[0] == str(self.vault) for c in calls), calls)  # gh runs in the vault
         else:
             self.assertFalse(self.gh_log.exists(), "note_update.py called gh")
-        for proc in getattr(self, "procs", []):
-            proc.kill()
-            proc.wait()
         self.tmp.cleanup()
 
     # --- helpers ---
@@ -142,17 +145,50 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertIn(result["error"], err)
         return result
 
-    def snapshot(self):
+    def fingerprint(self):
         """What the primary checkout holds: HEAD, porcelain status, the note's bytes and inode."""
         stat = (self.vault / NOTE).stat()
         return (self.git(self.vault, "rev-parse", "HEAD"), self.git(self.vault, "status", "--porcelain"),
                 (self.vault / NOTE).read_bytes(), stat.st_ino)
 
-    def merge(self, text):
-        """What ship and approve do, in short: the worktree's commit lands on origin's main."""
-        self.put(self.tree, NOTE, text)
-        self.git(self.tree, "commit", "-qam", "docs(tools): update the note")
-        self.git(self.tree, "push", "-q", "origin", "HEAD:main")
+    def refs(self):
+        return self.git(self.vault, "for-each-ref", "refs/note-update")
+
+    def message(self, subject="docs(tools): update the note"):
+        path = self.base / f"message-{len(list(self.base.glob('message-*')))}.txt"
+        path.write_text(f"{subject}\n\nWhy: test.\n", encoding="utf-8")
+        return str(path)
+
+    def read(self, name):
+        return (self.vault / name).read_text(encoding="utf-8")
+
+    def agent_finishes(self, note=NOTE):
+        """What the agent does with each `<r:` instruction: carry it out, then delete the line."""
+        text = self.read(note)
+        self.put(self.vault, note, "".join(l for l in text.splitlines(keepends=True) if not l.lstrip().startswith("<r:"))
+                 .replace("Base.", "Base, as instructed."))
+
+    def with_markers(self):
+        self.put(self.vault, NOTE, page("thesis", "<r: say more about trust\nBase.",
+                                        aliases="[Agent Trust Pyramid, 代理信任金字塔]"))
+
+    def new_commits(self, before):
+        return self.git(self.vault, "rev-list", "--count", f"{before}..HEAD")
+
+    def second_clone_commits(self, name, text):
+        """Another checkout pushes one commit to origin's main, which moves it under the primary checkout."""
+        clone = self.base / "clone"
+        self.git(self.base, "clone", "-q", str(self.origin), str(clone))
+        self.git(clone, "config", "user.email", "other@example.invalid")
+        self.git(clone, "config", "user.name", "Other")
+        self.put(clone, name, text)
+        self.git(clone, "add", name)
+        self.git(clone, "commit", "-qm", "other: change elsewhere")
+        self.git(clone, "push", "-q", "origin", "HEAD:main")
+
+    def side_branch(self, name="docs/update-trust"):
+        self.git(self.vault, "switch", "-q", "-c", name)
+        return name
 
     # --- resolve ---
 
@@ -199,20 +235,16 @@ class NoteUpdateTest(unittest.TestCase):
         for target, why in (("raw/Source.md", "raw/"), ("docs/workflows/vault-authoring.md", "docs/"),
                             (".obsidian/workspace.json", "Obsidian"), (".claude/index.md", "generated catalog"),
                             ("template/Template-Note.md", "scope policy"), ("notes/Loose-Note.md", "scope policy"),
-                            (str(self.tree / NOTE), "agents' worktree folder"), ("../outside.md", "traversal"),
-                            ("/elsewhere/Note.md", "outside the vault")):
+                            (str(self.vault / ".claude/worktrees/docs-x" / NOTE), "agents' worktree folder"),
+                            ("../outside.md", "traversal"), ("/elsewhere/Note.md", "outside the vault")):
             with self.subTest(target=target):
                 result = self.refused("resolve", target, why=why)
                 self.assertNotIn("note", result)
 
-    def test_resolve_never_returns_a_note_that_lives_only_in_a_worktree(self):
-        self.put(self.tree, "555.tools/Tools-Only-In-Worktree.md", page(aliases="[Worktree Only]"))
-        for value in ("Tools-Only-In-Worktree", "Worktree Only", "555.tools/Tools-Only-In-Worktree.md"):
-            with self.subTest(value=value):
-                self.refused("resolve", value, why="no eligible note matches")
-
-    def test_a_worktree_is_not_a_vault(self):
-        code, result, _ = self.run_script("resolve", NOTE, vault=self.tree)
+    def test_a_linked_worktree_is_not_a_vault(self):
+        tree = self.base / "linked"
+        self.git(self.vault, "worktree", "add", "-q", "--detach", str(tree), "HEAD")
+        code, result, _ = self.run_script("resolve", NOTE, vault=tree)
         self.assertEqual(code, 1)
         self.assertIn("not the primary checkout", result["error"])
 
@@ -229,136 +261,48 @@ class NoteUpdateTest(unittest.TestCase):
 
     def test_state_gives_case_a_for_an_instruction_clean_or_dirty(self):
         clean = self.ok("state", NOTE, "--instruction-given")
-        self.assertEqual((clean["case"], clean["dirty"]), ("A", False))
+        self.assertEqual((clean["case"], clean["dirty"], clean["next_step"]), ("A", False, "snapshot"))
         self.put(self.vault, NOTE, page("thesis", "My edit first."))
         dirty = self.ok("state", NOTE, "--instruction-given")
-        self.assertEqual((dirty["case"], dirty["dirty"]), ("A", True))
-        carried = self.ok("carry", NOTE, str(self.tree))  # the hand edit becomes the agent's base
-        self.assertTrue(carried["identical"])
-        self.assertIn("My edit first.", (self.tree / NOTE).read_text(encoding="utf-8"))
+        self.assertEqual((dirty["case"], dirty["dirty"], dirty["next_step"]), ("A", True, "snapshot"))
 
     def test_state_refuses_an_untracked_note(self):
         self.put(self.vault, "555.tools/Tools-New.md", page())
         self.refused("state", "555.tools/Tools-New.md", why="not tracked")
 
-    # --- state: where a stopped run stands ---
+    def test_state_gives_case_a_for_markers_and_walks_the_next_steps(self):
+        self.with_markers()
+        state = self.ok("state", NOTE)
+        self.assertEqual((state["case"], state["markers"], state["next_step"], state["snapshot"]),
+                         ("A", 1, "snapshot", None))
+        self.assertEqual((state["base"], state["branch"]), ("main", "main"))
+        self.assertNotIn("ahead", state)
+        self.ok("snapshot", NOTE)
+        state = self.ok("state", NOTE)
+        self.assertEqual(state["next_step"], "edit")
+        self.assertEqual(state["snapshot"]["files"], [NOTE])
+        self.assertEqual((state["snapshot"]["agent_edited"], state["snapshot"]["changed_since_agent"]), (False, False))
+        self.agent_finishes()
+        self.assertEqual(self.ok("state", NOTE)["next_step"], "review")  # no marker left: nothing more to carry out
+        self.assertEqual(self.ok("state", NOTE, "--instruction-given")["next_step"], "edit")  # agent has not edited yet
+        self.ok("edit-check", NOTE)
+        state = self.ok("state", NOTE, "--instruction-given")
+        self.assertEqual((state["case"], state["markers"], state["next_step"]), ("A", 0, "review"))
+        self.assertTrue(state["snapshot"]["agent_edited"])
+        self.put(self.vault, NOTE, self.read(NOTE) + "late\n")
+        self.assertTrue(self.ok("state", NOTE)["snapshot"]["changed_since_agent"])
 
-    BRANCH = "docs/update-tools-agent-trust-pyramid"
-
-    def prs(self, *found):
-        path = Path(self.tmp.name) / "prs.json"
-        path.write_text(json.dumps([{"number": n, "state": s, "headRefName": b, "url": f"https://x/pull/{n}",
-                                     "mergeCommit": {"oid": oid} if oid else None} for n, s, b, oid in found]))
-        self.env["FAKE_GH_PRS"] = str(path)
-        self.gh_used = True
-
-    def meta(self):
-        (self.tree.parent / f"{self.tree.name}.json").write_text(json.dumps({"work": self.BRANCH}))
-
-    def claim(self, pid, **extra):
-        claims = self.guard / "claims"
-        claims.mkdir(parents=True, exist_ok=True)
-        key = hashlib.sha1(str(self.tree).encode()).hexdigest()[:20]  # worktree-guard's claim_file()
-        (claims / f"{key}.json").write_text(json.dumps({"session": "abcdef123456", "cli": "claude", "pid": pid,
-                                                         **extra}))
-
-    def step(self, *args):
-        result = self.ok("state", NOTE, *args)
-        return result["next_step"], result
-
-    def drop_tree(self):
-        self.git(self.vault, "worktree", "remove", "--force", str(self.tree))
-
-    def test_state_next_step_before_any_worktree(self):
-        self.drop_tree()
-        self.prs()
-        self.assertEqual(self.step("--instruction-given")[0], "plan-gate")
-        self.assertEqual(self.step()[0], "fixes")  # case C: the note's own defects
-        self.put(self.vault, NOTE, page("thesis", "My edit."))
-        self.assertEqual(self.step()[0], "worktree")
-
-    def test_state_next_step_in_the_worktree_before_approval(self):
-        self.meta()
-        mine = page("thesis", "My edit.")
-        self.put(self.vault, NOTE, mine)
-        step, result = self.step()
-        self.assertEqual((step, result["run"]["branch"], result["run"]["worktree"]), ("carry", self.BRANCH, str(self.tree)))
-        self.ok("carry", NOTE, str(self.tree))
-        self.assertEqual(self.step()[0], "diff-gate")                      # case B: the carried copy waits for its gate
-        self.assertEqual(self.step("--instruction-given")[0], "plan-gate")  # case A: the edit is not made yet
-        self.put(self.tree, NOTE, page("thesis", "My edit. The agent's edit."))
-        step, result = self.step("--instruction-given")
-        self.assertEqual(step, "stop")                                      # case A: carry's base is not recorded
-        self.assertIn("cannot be checked", result["reason"])
-        self.assertEqual(self.step()[0], "diff-gate")                       # case B: the land check guards it
-
-    def test_state_next_step_for_a_clean_case_a_edit(self):
-        self.meta()
-        self.assertEqual(self.step("--instruction-given")[0], "plan-gate")
-        self.put(self.tree, NOTE, page("thesis", "The agent's edit."))
-        self.assertEqual(self.step("--instruction-given")[0], "diff-gate")
-        self.git(self.tree, "add", NOTE)
-        self.assertEqual(self.step()[0], "commit")                          # staged: the diff gate was approved
-
-    def test_state_next_step_after_the_commit(self):
-        self.meta()
-        self.put(self.tree, NOTE, page("thesis", "The agent's edit."))
-        self.git(self.tree, "commit", "-qam", "docs(tools): edit")
-        self.prs()
-        step, result = self.step()
-        self.assertEqual((step, result["run"]["pushed"]), ("ship", False))
-        self.git(self.tree, "push", "-q", "origin", f"HEAD:refs/heads/{self.BRANCH}")
-        step, result = self.step()
-        self.assertEqual((step, result["run"]["pushed"]), ("ship", True))   # pushed, no PR yet: ship opens it
-        self.prs((7, "OPEN", self.BRANCH, None))
-        step, result = self.step()
-        self.assertEqual((step, result["run"]["pr"]["number"]), ("approve", 7))
-        self.prs((7, "MERGED", self.BRANCH, self.git(self.tree, "rev-parse", "HEAD")))
-        self.assertEqual(self.step()[0], "land-check")                      # merged, worktree still there
-        self.prs((7, "OPEN", self.BRANCH, None))
-        self.drop_tree()                                                    # ship deleted it
-        self.assertEqual(self.step()[0], "approve")
-
-    def test_state_next_step_after_the_merge_and_the_landing(self):
-        self.merge(page("thesis", "The agent's edit."))
-        merged = self.git(self.tree, "rev-parse", "HEAD")
-        self.drop_tree()
-        self.prs((7, "MERGED", self.BRANCH, merged), (3, "MERGED", self.BRANCH, "0" * 40))
-        self.assertEqual(self.step()[0], "land-check")
-        self.ok("land-check", NOTE)
-        self.assertEqual(self.step()[0], "done")
-        self.put(self.vault, NOTE, page("thesis", "A new edit, later."))
-        self.assertEqual(self.step()[0], "worktree")                        # a landed PR never captures a new run
-
-    def test_state_sends_a_diverged_copy_to_the_land_check_that_shows_it(self):
-        self.merge(page("thesis", "What merged."))
-        merged = self.git(self.tree, "rev-parse", "HEAD")
-        self.drop_tree()
-        self.prs((7, "MERGED", self.BRANCH, merged))
-        self.put(self.vault, NOTE, page("thesis", "Typed on after the carry."))
-        self.assertEqual(self.step()[0], "land-check")
-        self.refused("land-check", NOTE, why="differs from what merged")
-
-    def test_state_stops_on_another_sessions_worktree(self):
-        self.meta()
-        other = subprocess.Popen(["sleep", "60"])
-        self.procs = [other]
-        self.claim(other.pid)
-        step, result = self.step()
-        self.assertEqual(step, "owned")
-        self.assertEqual(result["run"]["owner"]["mine"], False)
-        self.assertIn("claude session abcdef12", result["reason"])
-        self.claim(os.getpid())                                              # this session's own claim
-        self.assertNotEqual(self.step()[0], "owned")
-        self.claim(2 ** 22 + 12345)                                          # an owner that is gone
-        self.assertIsNone(self.step()[1]["run"]["owner"])
-        self.claim(other.pid, shared=True)                                   # the person shared it
-        step, result = self.step()
-        self.assertNotEqual(step, "owned")
-        self.assertTrue(result["run"]["owner"]["shared"])
+    def test_state_reports_ahead_only_off_the_base_branch(self):
+        self.assertNotIn("ahead", self.ok("state", NOTE))
+        branch = self.side_branch()
+        state = self.ok("state", NOTE)
+        self.assertEqual((state["branch"], state["ahead"]), (branch, []))
+        self.put(self.vault, "111.cs/CS-Harness.md", page("atom", "Committed on the side.", aliases="[Harness]"))
+        self.git(self.vault, "commit", "-qn", "-am", "docs(cs): a side commit")
+        (line,) = self.ok("state", NOTE)["ahead"]
+        self.assertTrue(line.endswith(" docs(cs): a side commit"), line)
 
     def test_state_lists_only_this_notes_defects_in_case_c(self):
-        self.prs()
         result = self.ok("state", "111.cs/CS-Defective.md")
         self.assertEqual((result["case"], result["next_step"]), ("C", "fixes"))
         self.assertEqual({(d["rule"], d["detail"]) for d in result["defects"]},
@@ -367,33 +311,14 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertNotIn("defects", self.ok("state", "111.cs/CS-Defective.md", "--instruction-given"))
 
     def test_state_lists_a_rename_defect_without_offering_it(self):
-        self.prs()
         (defect,) = self.ok("state", "111.cs/Badname.md")["defects"]
         self.assertEqual((defect["rule"], defect["pickable"]), ("filename", False))
         self.assertIn("vault-reorg", defect["why"])
 
     def test_state_says_a_note_without_defects_needs_an_instruction(self):
-        self.prs()
         result = self.ok("state", "111.cs/CS-Old-Note.md")
         self.assertEqual((result["case"], result["defects"], result["next_step"]), ("C", [], "stop"))
         self.assertIn("no structural defects", result["reason"])
-
-    # --- names ---
-
-    def test_names_derive_the_branch_scope_and_subject_stub(self):
-        self.assertEqual(self.ok("names", NOTE), {"note": NOTE, "branch": "docs/update-tools-agent-trust-pyramid",
-                                                  "scope": "tools", "subject_stub": "docs(tools): "})
-        names = self.ok("names", MAP)
-        self.assertEqual((names["branch"], names["scope"]), ("docs/update-cs-map", "index"))
-        self.refused("names", "111.cs/筆記.md", why="no ASCII branch name")
-
-    def test_names_adds_a_date_only_when_origin_has_the_branch(self):
-        self.git(self.vault, "push", "-q", "origin", "HEAD:refs/heads/docs/update-tools-agent-trust-pyramid")
-        branch = self.ok("names", NOTE)["branch"]
-        self.assertRegex(branch, r"^docs/update-tools-agent-trust-pyramid-\d{8}$")
-        self.git(self.vault, "push", "-q", "origin", f"HEAD:refs/heads/{branch}")
-        self.assertEqual(self.ok("names", NOTE)["branch"], branch + "-2")
-        self.assertEqual(self.ok("names", MAP)["branch"], "docs/update-cs-map")
 
     # --- plan ---
 
@@ -445,6 +370,7 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertEqual(self.ok("plan", NOTE)["broken_by_edit"],
                          [{"from": "111.cs/CS-Links-In.md", "link": "Tools-Agent-Trust-Pyramid#Abstract"}])
 
+
     # --- edited: the notes a refresh can start from ---
 
     def test_edited_lists_nothing_when_no_note_is_edited(self):
@@ -454,8 +380,14 @@ class NoteUpdateTest(unittest.TestCase):
     def test_edited_names_the_sections_the_hand_edit_changed(self):
         self.put(self.vault, THEMES_NOTE, THEMES.replace("Model.", "A better model."))
         self.assertEqual(self.ok("edited")["edited"], [
-            {"note": THEMES_NOTE, "profile": "thesis", "status": " M",
+            {"note": THEMES_NOTE, "profile": "thesis", "status": " M", "markers": 0,
              "sections": [{"heading": "Mental Model", "status": "changed"}], "broken_by_edit": []}])
+
+    def test_edited_ranks_a_note_with_markers_before_an_earlier_one_without(self):
+        self.put(self.vault, "111.cs/CS-Harness.md", page("atom", "A plain hand edit.", aliases="[Harness]"))
+        self.put(self.vault, THEMES_NOTE, THEMES.replace("Model.", "<r: sharpen this\nModel."))
+        found = self.ok("edited")["edited"]
+        self.assertEqual([(e["note"], e["markers"]) for e in found], [(THEMES_NOTE, 1), ("111.cs/CS-Harness.md", 0)])
 
     def test_edited_takes_only_eligible_notes_modified_in_place(self):
         for name in (MAP, "raw/Source.md", "notes/Loose-Note.md", "template/Template-Note.md",
@@ -481,11 +413,79 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertEqual(entry["broken_by_edit"],
                          [{"from": "111.cs/CS-Links-In.md", "link": "Tools-Agent-Trust-Pyramid#Abstract"}])
 
+    # --- snapshot, track, restore ---
+
+    def test_snapshot_refuses_a_second_time_and_keeps_the_first(self):
+        result = self.ok("snapshot", NOTE)
+        self.assertEqual((result["note"], result["markers"]), (NOTE, 0))
+        self.assertRegex(result["ref"], r"^refs/note-update/[0-9a-f]{16}$")
+        self.assertEqual(self.refs().count("refs/note-update/"), 1)
+        self.refused("snapshot", NOTE, why="under way already")
+        self.assertEqual(self.refs().count("refs/note-update/"), 1)
+
+    def test_restore_puts_back_the_note_and_a_repointed_file_byte_for_byte(self):
+        original = (THEMES.rstrip("\n") + "\n字 no newline at the end").encode("utf-8")
+        many = (MANY_LINKS.rstrip("\n") + "\n字 also no newline").encode("utf-8")
+        (self.vault / THEMES_NOTE).write_bytes(original)  # a hand edit the run found, kept as it was
+        (self.vault / MANY).write_bytes(many)
+        self.ok("snapshot", THEMES_NOTE)
+        self.put(self.vault, THEMES_NOTE, (self.vault / THEMES_NOTE).read_text(encoding="utf-8")
+                 .replace("### Short Theme", "### Brief Theme"))
+        result = self.ok("repoint", THEMES_NOTE, "--rename", "Short Theme", "Brief Theme")
+        self.assertIn(MANY, result["files"])
+        self.assertNotEqual((self.vault / MANY).read_bytes(), many)
+        restored = self.ok("restore", THEMES_NOTE)
+        self.assertIn(THEMES_NOTE, restored["restored"])
+        self.assertIn(MANY, restored["restored"])
+        self.assertEqual((self.vault / THEMES_NOTE).read_bytes(), original)
+        self.assertEqual((self.vault / MANY).read_bytes(), many)
+        self.assertEqual(self.refs(), "")
+        self.refused("restore", THEMES_NOTE, why="no run is under way")
+
+    def test_restore_refuses_after_a_later_edit_and_force_restores(self):
+        before = (self.vault / NOTE).read_bytes()
+        self.ok("snapshot", NOTE)
+        self.put(self.vault, NOTE, page("thesis", "The agent's edit.", aliases="[Agent Trust Pyramid, 代理信任金字塔]"))
+        self.ok("edit-check", NOTE)
+        later = page("thesis", "The agent's edit. Then the user typed.", aliases="[Agent Trust Pyramid, 代理信任金字塔]")
+        self.put(self.vault, NOTE, later)
+        result = self.refused("restore", NOTE, why="changed after the agent's last edit")
+        self.assertIn("+The agent's edit. Then the user typed.", result["difference"])
+        self.assertEqual(self.read(NOTE), later)
+        self.assertNotEqual(self.refs(), "")
+        self.ok("restore", NOTE, "--force")
+        self.assertEqual((self.vault / NOTE).read_bytes(), before)
+        self.assertEqual(self.refs(), "")
+
+    def test_track_keeps_another_file_and_restore_puts_it_back(self):
+        self.ok("snapshot", NOTE)
+        harness = "111.cs/CS-Harness.md"
+        self.assertEqual(self.ok("track", NOTE, harness)["tracked"], [harness])
+        self.assertEqual(self.ok("track", NOTE, harness)["tracked"], [])
+        self.put(self.vault, harness, page("atom", "Changed in the run.", aliases="[Harness]"))
+        self.assertEqual(self.ok("state", NOTE)["snapshot"]["files"], sorted([NOTE, harness]))
+        self.ok("restore", NOTE)
+        self.assertEqual(self.read(harness), FILES[harness])
+
+    def test_repoint_and_map_line_refuse_without_a_snapshot(self):
+        self.put(self.vault, THEMES_NOTE, THEMES.replace("### Short Theme", "### Brief Theme"))
+        before = self.read(MANY)
+        self.refused("repoint", THEMES_NOTE, "--rename", "Short Theme", "Brief Theme", why="no run is under way")
+        self.refused("map-line", NOTE, "--map", MAP, "--line", "4", "--text", "[[Tools-Agent-Trust-Pyramid]] x",
+                     why="no run is under way")
+        self.refused("edit-check", NOTE, why="no run is under way")
+        self.refused("commits", NOTE, why="no run is under way")
+        self.refused("land", NOTE, "--message-file", self.message(), why="no run is under way")
+        self.assertEqual(self.read(MANY), before)
+        self.assertEqual(self.refs(), "")
+
     # --- edit-check ---
 
     def edited(self, note, old, new):
-        self.put(self.tree, note, (self.tree / note).read_text(encoding="utf-8").replace(old, new, 1))
-        return self.ok("edit-check", note, str(self.tree))
+        if not self.refs():
+            self.ok("snapshot", note)
+        self.put(self.vault, note, self.read(note).replace(old, new, 1))
+        return self.ok("edit-check", note)
 
     def test_edit_check_names_the_one_changed_section(self):
         check = self.edited("555.tools/Tools-Thesis-Themes.md", "Model.", "A better model.")
@@ -494,6 +494,7 @@ class NoteUpdateTest(unittest.TestCase):
                          [("執行摘要", "same"), ("Mental Model", "changed"), ("Short Theme", "same"),
                           ("Right Theme", "same"), ("Links", "same")])
         self.assertEqual(check["problems"], [])
+        self.assertEqual(check["markers_left"], 0)
         self.assertEqual(check["profile"], {"before": "thesis", "after": "thesis"})
 
     def test_edit_check_flags_frontmatter_keys_and_provenance(self):
@@ -509,28 +510,33 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertEqual(check["keys"]["added"], ["Mode"])
         self.assertEqual(check["problems"], ["profile changed from legacy to atom"])
 
-    def test_edit_check_reads_against_the_worktrees_base_not_later_typing(self):
-        self.put(self.vault, NOTE, page("thesis", "Typed in Obsidian during the run."))  # clean when the run began
+    def test_edit_check_reads_against_the_snapshot_not_head(self):
+        self.put(self.vault, NOTE, page("thesis", "Typed in Obsidian before the run.",
+                                        aliases="[Agent Trust Pyramid, 代理信任金字塔]"))
         check = self.edited(NOTE, "### Links\n", "### Links\n- [[CS-Harness]]\n")
-        self.assertEqual([s["heading"] for s in check["sections"] if s["status"] != "same"], ["Links"])
+        self.assertEqual([(s["heading"], s["status"]) for s in check["sections"]],
+                         [("Abstract", "same"), ("Links", "changed")])  # the hand edit is the base
 
-    def test_edit_check_with_a_carry_reads_against_the_carried_copy(self):
-        self.put(self.vault, NOTE, page("thesis", "My edit."))
-        sha = self.ok("carry", NOTE, str(self.tree))["sha256"]
-        self.put(self.tree, NOTE, page("thesis", "My edit.").replace("### Links\n", "### Links\n- [[CS-Harness]]\n"))
-        check = self.ok("edit-check", NOTE, str(self.tree), "--sha256", sha)
-        self.assertEqual([s["heading"] for s in check["sections"] if s["status"] != "same"], ["Links"])
-        self.put(self.vault, NOTE, page("thesis", "My edit, typed on."))
-        self.refused("edit-check", NOTE, str(self.tree), "--sha256", sha, why="changed since the carry")
+    def test_edit_check_reports_a_leftover_marker(self):
+        self.with_markers()
+        self.ok("snapshot", NOTE)
+        check = self.ok("edit-check", NOTE)
+        self.assertEqual(check["markers_left"], 1)
+        self.assertEqual(len(check["problems"]), 1)
+        self.assertIn("<r:", check["problems"][0])
+        self.agent_finishes()
+        check = self.ok("edit-check", NOTE)
+        self.assertEqual((check["markers_left"], check["problems"]), (0, []))
+        self.assertEqual([s["status"] for s in check["sections"] if s["status"] != "same"], ["changed"])
 
     def test_edit_check_accepts_only_the_keys_the_picked_fixes_add(self):
         note = "111.cs/CS-Defective.md"
-        self.put(self.tree, note, (self.tree / note).read_text(encoding="utf-8").replace(
-            "Type: literature\n", "Date: 2026-11-18\nType: literature\n"))
-        self.assertEqual(self.ok("edit-check", note, str(self.tree))["problems"], ["frontmatter keys added: Date"])
-        self.assertEqual(self.ok("edit-check", note, str(self.tree), "--adds", "Date")["problems"], [])
-        self.edited(note, "Categories: [CS]\n", "Categories: [CS]\nSub-Categories: [x]\n")
-        self.assertEqual(self.ok("edit-check", note, str(self.tree), "--adds", "Date")["problems"],
+        self.ok("snapshot", note)
+        self.put(self.vault, note, self.read(note).replace("Type: literature\n", "Date: 2026-11-18\nType: literature\n"))
+        self.assertEqual(self.ok("edit-check", note)["problems"], ["frontmatter keys added: Date"])
+        self.assertEqual(self.ok("edit-check", note, "--adds", "Date")["problems"], [])
+        self.put(self.vault, note, self.read(note).replace("Categories: [CS]\n", "Categories: [CS]\nSub-Categories: [x]\n"))
+        self.assertEqual(self.ok("edit-check", note, "--adds", "Date")["problems"],
                          ["frontmatter keys added: Sub-Categories"])
 
     def test_edit_check_flags_a_clip_body_change_but_not_its_links(self):
@@ -543,20 +549,22 @@ class NoteUpdateTest(unittest.TestCase):
     # --- links, repoint, map line, commit split ---
 
     def rename_theme(self, new="Brief Theme"):
-        self.put(self.tree, THEMES_NOTE, THEMES.replace("### Short Theme", f"### {new}"))
+        self.put(self.vault, THEMES_NOTE, THEMES.replace("### Short Theme", f"### {new}"))
 
-    def staged_new_issues(self, stage_all=True):
-        if stage_all:
-            self.git(self.tree, "add", "-A", "--", "111.cs", "555.tools", "000.Index")
-        p = subprocess.run([sys.executable, "-B", str(SCRIPT.with_name("knowledge.py")), "--vault", str(self.tree),
-                            "hook", "--mode", "report-only"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        return json.loads(p.stdout)["new_issues"]
+    def staged_new_issues(self):
+        self.git(self.vault, "add", "-A", "--", "111.cs", "555.tools", "000.Index")
+        try:
+            p = subprocess.run([*self.hook_command, "hook", "--mode", "report-only"], stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            return json.loads(p.stdout)["new_issues"]
+        finally:
+            self.git(self.vault, "reset", "-q")
 
     def test_links_reports_every_inbound_link_a_heading_rename_breaks(self):
-        self.assertEqual(self.ok("links", THEMES_NOTE, str(self.tree))["broken"], [])
+        self.assertEqual(self.ok("links", THEMES_NOTE)["broken"], [])
         self.rename_theme()
-        result = self.ok("links", THEMES_NOTE, str(self.tree))
+        result = self.ok("links", THEMES_NOTE)
         self.assertEqual(len(result["broken"]), 34)
         self.assertEqual({(b["from"], b["heading"], b["kind"], b["new"]) for b in result["broken"]},
                          {(MANY, "Short Theme", "heading", True), (THEMES_NOTE, "Short Theme", "heading", True),
@@ -566,310 +574,253 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertNotEqual(self.staged_new_issues(), [])
 
     def test_repoint_rewrites_only_the_anchor_and_the_graph_validates(self):
+        self.ok("snapshot", THEMES_NOTE)
         self.rename_theme()
-        result = self.ok("repoint", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "Brief Theme")
+        result = self.ok("repoint", THEMES_NOTE, "--rename", "Short Theme", "Brief Theme")
         self.assertEqual((len(result["repointed"]), result["files"], result["left"]),
                          (34, [TOOLS_MAP, MANY, THEMES_NOTE], []))
-        self.assertIn("Summary, see [[#Brief Theme]].", (self.tree / THEMES_NOTE).read_text(encoding="utf-8"))
-        text = (self.tree / MANY).read_text(encoding="utf-8")
+        self.assertIn("Summary, see [[#Brief Theme]].", self.read(THEMES_NOTE))
+        text = self.read(MANY)
         self.assertEqual(text, MANY_LINKS.replace("#Short Theme", "#Brief Theme").replace("#Short%20Theme", "#Brief%20Theme"))
         self.assertIn("[[Tools-Thesis-Themes#Brief Theme|the short one]] and [[CS-Harness]]", text)
-        self.assertEqual(self.ok("links", THEMES_NOTE, str(self.tree))["broken"], [])
+        self.assertEqual(self.ok("links", THEMES_NOTE)["broken"], [])
         self.assertEqual(self.staged_new_issues(), [])
+        self.assertEqual(self.ok("state", THEMES_NOTE)["snapshot"]["files"], sorted([THEMES_NOTE, TOOLS_MAP, MANY]))
 
     def test_repoint_drops_the_anchor_of_a_removed_heading(self):
-        self.put(self.tree, THEMES_NOTE, THEMES.replace("### Short Theme\n", "").replace("word " * 150, ""))
-        result = self.ok("repoint", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "")
-        text = (self.tree / MANY).read_text(encoding="utf-8")
+        self.ok("snapshot", THEMES_NOTE)
+        self.put(self.vault, THEMES_NOTE, THEMES.replace("### Short Theme\n", "").replace("word " * 150, ""))
+        result = self.ok("repoint", THEMES_NOTE, "--rename", "Short Theme", "")
+        text = self.read(MANY)
         self.assertIn("- [[Tools-Thesis-Themes]] point 0\n", text)
         self.assertIn("[[Tools-Thesis-Themes|the short one]]", text)
         # the note's own [[#Short Theme]] cannot point at the note itself: it is left for a heading
         self.assertEqual([(x["from"], x["link"]) for x in result["left"]], [(THEMES_NOTE, "#Short Theme")])
 
     def test_repoint_refuses_a_heading_the_note_does_not_have(self):
+        self.ok("snapshot", THEMES_NOTE)
         self.rename_theme()
-        self.refused("repoint", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "No Such Heading",
-                     why="not a heading")
-        self.assertEqual((self.tree / MANY).read_text(encoding="utf-8"), MANY_LINKS)
+        self.refused("repoint", THEMES_NOTE, "--rename", "Short Theme", "No Such Heading", why="not a heading")
+        self.assertEqual(self.read(MANY), MANY_LINKS)
 
     def test_map_line_changes_exactly_one_line_and_adds_no_link(self):
+        self.ok("snapshot", NOTE)
         line = "- [[Tools-Agent-Trust-Pyramid]] — trust in agent output"
-        result = self.ok("map-line", NOTE, str(self.tree), "--map", MAP, "--line", "4", "--text", line)
+        result = self.ok("map-line", NOTE, "--map", MAP, "--line", "4", "--text", line)
         self.assertEqual((result["old"], result["new"]), ("[[Tools-Agent-Trust-Pyramid]]", line))
-        self.assertEqual(self.git(self.tree, "diff", "--numstat", "--", MAP).split()[:2], ["1", "1"])
-        self.assertIn(line + "\n", (self.tree / MAP).read_text(encoding="utf-8"))
+        self.assertEqual(self.git(self.vault, "diff", "--numstat", "--", MAP).split()[:2], ["1", "1"])
+        self.assertIn(line + "\n", self.read(MAP))
 
     def test_map_line_refuses_a_new_link_a_lost_link_or_a_non_map(self):
+        self.ok("snapshot", NOTE)
         for args, why in ((["--map", MAP, "--line", "4", "--text", "[[Tools-Agent-Trust-Pyramid]] [[CS-Harness]]"], "new link"),
                           (["--map", MAP, "--line", "4", "--text", "trust pyramid"], "must still link"),
                           (["--map", MAP, "--line", "2", "--text", "x"], "does not link"),
                           (["--map", "111.cs/CS-Links-In.md", "--line", "8", "--text", "x"], "not a map")):
             with self.subTest(why=why):
-                self.refused("map-line", NOTE, str(self.tree), *args, why=why)
-        self.assertEqual(self.git(self.tree, "status", "--porcelain"), "")
+                self.refused("map-line", NOTE, *args, why=why)
+        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
 
     def test_commits_keeps_a_small_change_in_one_commit(self):
+        self.ok("snapshot", THEMES_NOTE)
         self.rename_theme()
-        self.ok("repoint", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "Brief Theme")
-        result = self.ok("commits", THEMES_NOTE, str(self.tree))
-        self.assertEqual((result["lines"]["note"], result["lines"]["links"], result["lines"]["map"], result["split"]),
+        self.ok("repoint", THEMES_NOTE, "--rename", "Short Theme", "Brief Theme")
+        result = self.ok("commits", THEMES_NOTE)
+        self.assertEqual((result["lines"]["note"], result["lines"]["links"], result["lines"]["map"], result["over_limit"]),
                          (4, 64, 2, False))
+        self.assertEqual(result["lines"]["total"], 70)
         self.assertEqual(result["files"], {"links": [MANY], "map": [TOOLS_MAP], "backlinks": []})
 
-    def add_backlink(self, path, line):
-        self.put(self.tree, path, (self.tree / path).read_text(encoding="utf-8").replace("### Links\n", f"### Links\n{line}\n"))
+    def add_backlink(self, note, path, line):
+        self.ok("track", note, path)
+        self.put(self.vault, path, self.read(path).replace("### Links\n", f"### Links\n{line}\n"))
 
     def test_commits_puts_a_new_link_to_the_note_in_its_own_backlinks_group(self):
-        self.add_backlink("111.cs/CS-Harness.md", "- [[Tools-Agent-Trust-Pyramid]] trust in what the harness runs")
-        result = self.ok("commits", NOTE, str(self.tree))
+        self.ok("snapshot", NOTE)
+        self.add_backlink(NOTE, "111.cs/CS-Harness.md", "- [[Tools-Agent-Trust-Pyramid]] trust in what the harness runs")
+        result = self.ok("commits", NOTE)
         self.assertEqual(result["files"], {"links": [], "map": [], "backlinks": ["111.cs/CS-Harness.md"]})
-        self.assertEqual((result["lines"]["backlinks"], result["lines"]["links"], result["split"]), (1, 0, False))
+        self.assertEqual((result["lines"]["backlinks"], result["lines"]["links"], result["over_limit"]), (1, 0, False))
 
-    def test_commits_names_a_file_with_a_repoint_and_a_backlink_in_both_groups(self):
+    def test_commits_groups_a_file_with_a_repoint_and_a_new_link_with_the_links(self):
+        self.ok("snapshot", THEMES_NOTE)
         self.rename_theme()
-        self.ok("repoint", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "Brief Theme")
-        self.add_backlink(MANY, "- [[Tools-Thesis-Themes]] the whole argument")
-        result = self.ok("commits", THEMES_NOTE, str(self.tree))
-        self.assertEqual(result["files"], {"links": [MANY], "map": [TOOLS_MAP], "backlinks": [MANY]})
-        self.assertEqual((result["lines"]["links"], result["lines"]["backlinks"]), (0, 65))
+        self.ok("repoint", THEMES_NOTE, "--rename", "Short Theme", "Brief Theme")
+        self.add_backlink(THEMES_NOTE, MANY, "- [[Tools-Thesis-Themes]] the whole argument")
+        result = self.ok("commits", THEMES_NOTE)
+        self.assertEqual(result["files"], {"links": [MANY], "map": [TOOLS_MAP], "backlinks": []})  # one file, one commit
+        self.assertEqual((result["lines"]["links"], result["lines"]["backlinks"]), (65, 0))
 
-    def test_commits_counts_a_link_gained_where_another_was_lost_as_a_backlink(self):
+    def test_commits_groups_a_link_gained_where_another_was_lost_with_the_links(self):
         path = "111.cs/CS-Links-In.md"
-        text = (self.tree / path).read_text(encoding="utf-8").replace(" and [[Tools-Agent-Trust-Pyramid]].", ".")
-        self.put(self.tree, path, text)
-        self.add_backlink(path, "- [[Tools-Agent-Trust-Pyramid|the pyramid]] where trust is earned")
-        result = self.ok("commits", NOTE, str(self.tree))
-        self.assertEqual(result["files"], {"links": [], "map": [], "backlinks": [path]})  # no repoint there
+        self.ok("snapshot", NOTE)
+        self.ok("track", NOTE, path)
+        self.put(self.vault, path, self.read(path).replace(" and [[Tools-Agent-Trust-Pyramid]].", "."))
+        self.add_backlink(NOTE, path, "- [[Tools-Agent-Trust-Pyramid|the pyramid]] where trust is earned")
+        result = self.ok("commits", NOTE)
+        self.assertEqual(result["files"], {"links": [path], "map": [], "backlinks": []})  # a lost link: not a clean backlink
 
-    def numstat(self, *args):
-        return sum(int(a) + int(d) for a, d, _ in (row.split("\t") for row in
-                                                   self.git(self.tree, "diff", "--numstat", *args).splitlines()))
-
-    def test_commits_splits_renames_and_links_from_the_rest_over_300_lines(self):
+    def test_commits_flags_a_change_over_300_lines(self):
         body = "".join(f"字 line {i}\n" for i in range(260))
-        self.put(self.tree, THEMES_NOTE, THEMES.replace("### Short Theme", "### Brief Theme")
+        self.ok("snapshot", THEMES_NOTE)
+        self.put(self.vault, THEMES_NOTE, THEMES.replace("### Short Theme", "### Brief Theme")
                  .replace("### Links\n", body + "### Links\n"))
-        self.ok("repoint", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "Brief Theme")
-        self.ok("map-line", THEMES_NOTE, str(self.tree), "--map", TOOLS_MAP, "--line", "4",
+        self.ok("repoint", THEMES_NOTE, "--rename", "Short Theme", "Brief Theme")
+        self.ok("map-line", THEMES_NOTE, "--map", TOOLS_MAP, "--line", "4",
                 "--text", "- [[Tools-Thesis-Themes#Brief Theme]] themes, the brief one")
-        self.assertTrue(self.ok("commits", THEMES_NOTE, str(self.tree))["split"])
-        staged = self.ok("stage-renames", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "Brief Theme")
-        self.assertEqual(staged["staged"], [THEMES_NOTE, TOOLS_MAP, MANY])
-        self.assertEqual(self.git(self.tree, "show", f":{TOOLS_MAP}"),  # the repoint only, not the map line
-                         "---\nType: structure\n---\n- [[Tools-Thesis-Themes#Brief Theme]] themes")
-        self.assertEqual(self.git(self.tree, "show", f":{THEMES_NOTE}"),  # the heading and its self-link only
-                         THEMES.replace("Short Theme", "Brief Theme").rstrip("\n"))
-        first = self.numstat("--cached")
-        self.git(self.tree, "commit", "-qm", "docs(links): repoint 32 links to Tools-Thesis-Themes's renamed headings")
-        self.assertEqual(self.staged_new_issues(), [])  # stages the rest
-        second = self.numstat("--cached")
-        self.assertTrue(first < 300 and second < 300 and first + second > 300, (first, second))
+        result = self.ok("commits", THEMES_NOTE)
+        self.assertTrue(result["over_limit"])
+        self.assertGreater(result["lines"]["total"], 300)
 
-    def test_stage_renames_keeps_a_removed_heading_until_the_second_commit(self):
-        body = "".join(f"line {i}\n" for i in range(300))
-        self.put(self.tree, THEMES_NOTE, THEMES.replace("### Short Theme\n" + "word " * 150 + "\n", "")
-                 .replace("### Links\n", body + "### Links\n"))
-        self.ok("repoint", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "Right Theme")
-        self.ok("stage-renames", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "Right Theme")
-        first = self.git(self.tree, "show", f":{THEMES_NOTE}")
-        self.assertEqual((first.count("### Short Theme"), first.count("### Right Theme")), (1, 1))
-        self.assertIn("[[#Right Theme]]", first)
+    # --- land ---
 
-    def test_stage_renames_refuses_while_a_link_stays_broken(self):
-        self.rename_theme()
-        self.refused("stage-renames", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "Brief Theme",
-                     why="still break")
-        self.assertEqual(self.git(self.tree, "diff", "--cached", "--name-only"), "")
+    def prepared_run(self):
+        """A note with an instruction, snapshotted, carried out by the agent and checked: ready to land."""
+        self.with_markers()
+        self.ok("snapshot", NOTE)
+        self.agent_finishes()
+        check = self.ok("edit-check", NOTE)
+        self.assertEqual((check["markers_left"], check["problems"]), (0, []))
 
-    # --- carry ---
+    def origin_main(self):
+        return self.git(self.origin, "rev-parse", "main")
 
-    def test_carry_copies_the_primary_copy_byte_for_byte(self):
-        self.put(self.vault, NOTE, page("thesis", "My edit, 我的修改."))
-        before = self.snapshot()
-        result = self.ok("carry", NOTE, str(self.tree))
-        self.assertEqual((result["carried"], result["identical"]), (True, True))
-        self.assertEqual((self.tree / NOTE).read_bytes(), (self.vault / NOTE).read_bytes())
-        self.assertEqual(self.snapshot(), before)
-        again = self.ok("carry", NOTE, str(self.tree))
-        self.assertEqual((again["carried"], again["identical"]), (False, True))
-
-    def test_carry_never_overwrites_the_worktrees_own_edits(self):
-        self.put(self.vault, NOTE, page("thesis", "My edit."))
-        self.put(self.tree, NOTE, page("thesis", "The agent's edit."))
-        self.refused("carry", NOTE, str(self.tree), why="edits of its own")
-        self.assertIn("The agent's edit.", (self.tree / NOTE).read_text(encoding="utf-8"))
-
-    def test_carry_refuses_when_the_note_changed_on_the_base_since(self):
-        self.merge(page("thesis", "Merged elsewhere."))
-        other = self.vault / ".claude/worktrees/docs-later"
-        self.git(self.vault, "fetch", "-q", "origin")
-        self.git(self.vault, "worktree", "add", "-q", "--detach", str(other), "origin/main")
-        self.put(self.vault, NOTE, page("thesis", "My edit on the old base."))
-        self.refused("carry", NOTE, str(other), why="carrying would undo that change")
-        self.assertIn("Merged elsewhere.", (other / NOTE).read_text(encoding="utf-8"))
-
-    def test_carry_needs_a_linked_worktree_of_this_vault(self):
-        self.put(self.vault, NOTE, page("thesis", "My edit."))
-        for where in (self.vault, Path(self.tmp.name) / "bin"):
-            with self.subTest(where=where):
-                self.refused("carry", NOTE, str(where), why="worktree")
-
-    # --- land-check ---
-
-    def test_land_check_fast_forwards_when_the_copy_is_what_merged(self):
-        mine = page("thesis", "My edit, 我的修改.")
-        self.put(self.vault, NOTE, mine)
+    def test_land_on_main_commits_the_note_alone_and_leaves_other_edits_dirty(self):
         self.put(self.vault, ".obsidian/workspace.json", '{"open": 1}\n')
-        self.ok("carry", NOTE, str(self.tree))
-        self.merge(mine)
-        inode = (self.vault / NOTE).stat().st_ino
-        result = self.ok("land-check", NOTE)
-        self.assertEqual((result["identical"], result["fast_forwarded"], result["restored"]), (True, True, True))
-        self.assertEqual(self.git(self.vault, "rev-parse", "HEAD"), self.git(self.vault, "rev-parse", "origin/main"))
+        self.prepared_run()
+        before = self.git(self.vault, "rev-parse", "HEAD")
+        result = self.ok("land", NOTE, "--message-file", self.message())
+        self.assertEqual((result["branch"], result["base"], result["pushed"], result["merged_via"], result["rebased"]),
+                         ("main", "main", "main", None, False))
+        self.assertEqual(result["small_commits"], "ai-dotfiles is not installed; the small-commits check was not run")
+        (commit,) = result["commits"]
+        self.assertEqual(self.new_commits(before), "1")
+        self.assertEqual((self.git(self.vault, "rev-parse", "HEAD"), self.origin_main()), (commit, commit))
+        files = self.git(self.vault, "show", "--name-only", "--format=", "HEAD").splitlines()
+        self.assertIn(NOTE, files)
+        self.assertEqual([f for f in files if f != NOTE and not f.startswith(".claude/")], [])
+        self.assertNotIn("<r:", self.git(self.vault, "show", "HEAD"))
+        self.assertIn("Base, as instructed.", self.git(self.vault, "show", f"HEAD:{NOTE}"))
         self.assertEqual(self.git(self.vault, "status", "--porcelain"), "M .obsidian/workspace.json")
-        self.assertEqual((self.vault / NOTE).read_text(encoding="utf-8"), mine)
-        self.assertEqual((self.vault / NOTE).stat().st_ino, inode)  # staged, never rewritten
+        self.assertEqual(self.refs(), "")
 
-    def test_land_check_refuses_a_copy_that_diverged_and_touches_nothing(self):
-        mine = page("thesis", "My edit.")
-        self.put(self.vault, NOTE, mine)
-        self.ok("carry", NOTE, str(self.tree))
-        self.merge(mine)
-        self.put(self.vault, NOTE, page("thesis", "My edit, and a later one."))
-        before = self.snapshot()
-        result = self.refused("land-check", NOTE, why="differs from what merged")
-        self.assertIn("+My edit, and a later one.", result["difference"])
-        self.assertIn("-My edit.", result["difference"])
-        _, _, err = self.run_script("land-check", NOTE)
-        self.assertIn("+My edit, and a later one.", err)
-        self.assertEqual(self.snapshot(), before)
+    def test_land_refuses_with_markers_left(self):
+        self.with_markers()
+        self.ok("snapshot", NOTE)
+        before = self.fingerprint()
+        self.refused("land", NOTE, "--message-file", self.message(), why="marker line(s) are left")
+        self.assertEqual(self.fingerprint(), before)
+        self.assertNotEqual(self.refs(), "")
 
-    def test_land_check_fast_forwards_a_clean_primary(self):
-        self.merge(page("thesis", "The agent's edit."))
-        result = self.ok("land-check", NOTE)
-        self.assertEqual((result["dirty"], result["fast_forwarded"], result["restored"]), (False, True, False))
-        self.assertIn("The agent's edit.", (self.vault / NOTE).read_text(encoding="utf-8"))
+    def test_land_refuses_after_a_late_edit(self):
+        self.prepared_run()
+        self.put(self.vault, NOTE, self.read(NOTE) + "A late line.\n")
+        before = self.fingerprint()
+        result = self.refused("land", NOTE, "--message-file", self.message(), why="changed after the agent's last edit")
+        self.assertTrue(result["changed_since_agent"])
+        self.assertIn("+A late line.", result["difference"])
+        self.assertEqual(self.fingerprint(), before)
+
+    def test_land_refuses_with_a_foreign_staged_file(self):
+        self.prepared_run()
+        self.put(self.vault, "111.cs/CS-Harness.md", page("atom", "Someone else's.", aliases="[Harness]"))
+        self.git(self.vault, "add", "111.cs/CS-Harness.md")
+        before = self.fingerprint()
+        self.refused("land", NOTE, "--message-file", self.message(), why="other changes are staged")
+        self.assertEqual(self.fingerprint(), before)
+        self.assertEqual(self.git(self.vault, "diff", "--cached", "--name-only"), "111.cs/CS-Harness.md")
+
+    def test_land_refuses_on_a_detached_head_and_when_nothing_changed(self):
+        self.ok("snapshot", NOTE)
+        before = self.fingerprint()
+        self.refused("land", NOTE, "--message-file", self.message(), why="nothing to land")
+        self.assertEqual(self.fingerprint(), before)
+        self.git(self.vault, "checkout", "-q", "--detach")
+        self.refused("land", NOTE, "--message-file", self.message(), why="detached HEAD")
+
+    def test_land_refuses_when_the_small_commits_check_fails(self):
+        check = self.bin / "ai-dotfiles"
+        check.write_text('#!/bin/sh\necho "subject too long"\nexit 1\n')
+        check.chmod(0o755)
+        self.prepared_run()
+        before = self.fingerprint()
+        result = self.refused("land", NOTE, "--message-file", self.message(), why="small-commits check refused")
+        self.assertIn("subject too long", result["check"])
+        self.assertEqual(self.fingerprint()[0], before[0])
+        self.assertEqual(self.git(self.vault, "diff", "--cached", "--name-only"), "")
+        self.assertEqual(self.origin_main(), before[0])
+
+    def test_land_runs_the_small_commits_check_when_ai_dotfiles_is_installed(self):
+        check = self.bin / "ai-dotfiles"
+        check.write_text('#!/bin/sh\nexit 0\n')
+        check.chmod(0o755)
+        self.prepared_run()
+        self.assertEqual(self.ok("land", NOTE, "--message-file", self.message())["small_commits"], "checked")
+
+    def test_land_rebases_onto_an_origin_that_moved(self):
+        self.prepared_run()
+        self.second_clone_commits("docs/workflows/vault-authoring.md", "moved rules\n")
+        result = self.ok("land", NOTE, "--message-file", self.message())
+        self.assertTrue(result["rebased"])
+        (commit,) = result["commits"]
+        self.assertNotEqual(self.origin_main(), commit)  # rebased: a new id on top of the other commit
+        self.assertEqual(self.git(self.vault, "rev-parse", "HEAD"), self.origin_main())
+        self.assertEqual(self.git(self.origin, "show", "main:docs/workflows/vault-authoring.md"), "moved rules")
+        self.assertIn("Base, as instructed.", self.git(self.origin, "show", f"main:{NOTE}"))
+        self.assertEqual(self.refs(), "")
+
+    def test_land_on_a_side_branch_fast_forwards_the_base(self):
+        branch = self.side_branch()
+        self.prepared_run()
+        result = self.ok("land", NOTE, "--message-file", self.message())
+        self.assertEqual((result["branch"], result["pushed"], result["merged_via"]), (branch, branch, "fast-forward"))
+        head = self.git(self.vault, "rev-parse", "HEAD")
+        self.assertEqual(self.origin_main(), head)
+        self.assertEqual(self.git(self.origin, "rev-parse", branch), head)
+        self.assertEqual(self.git(self.vault, "branch", "--show-current"), branch)
+        self.assertEqual(self.refs(), "")
+
+    def test_land_on_a_side_branch_opens_and_merges_a_pr_when_it_cannot_fast_forward(self):
+        branch = self.side_branch()
+        self.prepared_run()
+        self.second_clone_commits("docs/workflows/vault-authoring.md", "moved rules\n")
+        self.gh_used = True
+        result = self.ok("land", NOTE, "--message-file", self.message())
+        self.assertEqual(result["merged_via"], "https://github.com/o/r/pull/7")
+        calls = [c.split("|", 1)[1] for c in self.gh_log.read_text().splitlines()]
+        self.assertEqual(len(calls), 2, calls)
+        self.assertTrue(calls[0].startswith(f"pr create --base main --head {branch} --title docs(tools): update the note"), calls)
+        self.assertEqual(calls[1], "pr merge https://github.com/o/r/pull/7 --merge")
+        self.assertEqual(self.git(self.origin, "rev-parse", branch), self.git(self.vault, "rev-parse", "HEAD"))
+        self.assertEqual(self.git(self.vault, "branch", "--show-current"), branch)
+        self.assertEqual(self.refs(), "")
+
+    def test_land_commits_backlinks_second(self):
+        backlink = "111.cs/CS-Harness.md"
+        self.prepared_run()
+        self.add_backlink(NOTE, backlink, "- [[Tools-Agent-Trust-Pyramid]] trust in what the harness runs")
+        before = self.git(self.vault, "rev-parse", "HEAD")
+        result = self.ok("land", NOTE, "--message-file", self.message(), "--backlinks", backlink,
+                         "--backlinks-message-file", self.message("docs(links): link 1 note to the pyramid"))
+        self.assertEqual(len(result["commits"]), 2)
+        self.assertEqual(self.new_commits(before), "2")
+        first = self.git(self.vault, "show", "--name-only", "--format=", "HEAD~1").splitlines()
+        second = self.git(self.vault, "show", "--name-only", "--format=", "HEAD").splitlines()
+        self.assertIn(NOTE, first)
+        self.assertNotIn(backlink, first)
+        self.assertIn(backlink, second)
+        self.assertNotIn(NOTE, second)
+        self.assertEqual(self.origin_main(), self.git(self.vault, "rev-parse", "HEAD"))
         self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
 
-    def test_land_check_refuses_before_touching_when_another_file_blocks(self):
-        mine = page("thesis", "My edit.")
-        self.put(self.vault, NOTE, mine)
-        self.ok("carry", NOTE, str(self.tree))
-        self.put(self.tree, "111.cs/CS-Harness.md", page("atom", "Also changed by the PR."))
-        self.merge(mine)
-        self.put(self.vault, "111.cs/CS-Harness.md", page("atom", "Uncommitted here."))
-        before = self.snapshot()
-        result = self.refused("land-check", NOTE, why="would block the fast-forward")
-        self.assertEqual(result["clash"], ["111.cs/CS-Harness.md"])
-        self.assertEqual(self.snapshot(), before)
-
-    def test_a_refused_fast_forward_puts_back_the_index_it_found(self):
-        mine = page("thesis", "My edit.")
-        self.put(self.vault, NOTE, page("thesis", "My staged draft."))
-        self.git(self.vault, "add", NOTE)
-        self.put(self.vault, NOTE, mine)  # status MM: the user's own staging stays theirs
-        self.ok("carry", NOTE, str(self.tree))
-        self.put(self.tree, "z.attachments/pic", "a file the PR adds\n")
-        self.git(self.tree, "add", "z.attachments/pic")
-        self.merge(mine)
-        self.put(self.vault, "z.attachments/pic/inner.txt", "untracked, in the way\n")
-        index = self.git(self.vault, "ls-files", "--stage", "--", NOTE)
-        before = self.snapshot()
-        code, result, _ = self.run_script("land-check", NOTE)
-        self.assertEqual(code, 1, result)
-        self.assertIn("git refused the fast-forward", result["error"])
-        self.assertEqual(self.git(self.vault, "ls-files", "--stage", "--", NOTE), index)
-        self.assertEqual(self.snapshot(), before)
-
-    # --- case A on a dirty note: the hand edit lands as its own commit, the agent's on top ---
-
-    def land_two_commits(self, mine, agent):
-        self.put(self.vault, NOTE, mine)
-        sha = self.ok("carry", NOTE, str(self.tree))["sha256"]
-        self.put(self.tree, NOTE, agent)
-        staged = self.ok("stage-carried", NOTE, str(self.tree), "--sha256", sha)
-        self.assertEqual(self.git(self.tree, "show", f":{NOTE}"), mine.rstrip("\n"))
-        self.assertEqual(self.git(self.tree, "rev-parse", f":{NOTE}"), staged["staged"])
-        self.assertEqual((self.tree / NOTE).read_text(encoding="utf-8"), agent)
-        self.git(self.tree, "commit", "-qm", "docs(tools): the hand edit")
-        self.git(self.tree, "commit", "-qam", "docs(tools): the agent's edit")
-        self.git(self.tree, "push", "-q", "origin", "HEAD:main")
-
-    def test_land_check_updates_a_copy_that_merged_under_a_later_commit(self):
-        mine, agent = page("thesis", "My typo fix."), page("thesis", "My typo fix. Then the split.")
-        self.land_two_commits(mine, agent)
-        result = self.ok("land-check", NOTE)
-        self.assertEqual((result["superseded"], result["fast_forwarded"], result["restored"]), (True, True, True))
-        self.assertEqual((self.vault / NOTE).read_text(encoding="utf-8"), agent)
-        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
-        self.assertEqual(self.git(self.vault, "rev-parse", "HEAD"), self.git(self.vault, "rev-parse", "origin/main"))
-
-    def test_land_check_still_refuses_a_copy_edited_again_after_the_carry(self):
-        self.land_two_commits(page("thesis", "My typo fix."), page("thesis", "My typo fix. Then the split."))
-        self.put(self.vault, NOTE, page("thesis", "My typo fix, and more typing."))
-        before = self.snapshot()
-        self.refused("land-check", NOTE, why="differs from what merged")
-        self.assertEqual(self.snapshot(), before)
-
-    def test_stage_carried_refuses_a_copy_changed_since_the_carry(self):
-        self.put(self.vault, NOTE, page("thesis", "My edit."))
-        sha = self.ok("carry", NOTE, str(self.tree))["sha256"]
-        self.put(self.vault, NOTE, page("thesis", "My edit, typed on."))
-        self.refused("stage-carried", NOTE, str(self.tree), "--sha256", sha, why="changed since the carry")
-        self.refused("stage-carried", NOTE, str(self.tree), "--sha256", sha, "--rename", "Abstract", "Overview",
-                     why="changed since the carry")
-        self.assertEqual(self.git(self.tree, "diff", "--cached", "--name-only"), "")
-
-    # --- note-refresh: the hand edit renamed a heading other notes link to ---
-
-    def refresh_after_a_heading_rename(self, mine):
-        """The user's edit `mine` of the thesis note, carried; then the refresh edits the worktree copy,
-        repoints the links the edit broke, and adds a backlink to a note that also had a repoint."""
-        self.put(self.vault, THEMES_NOTE, mine)
-        sha = self.ok("carry", THEMES_NOTE, str(self.tree))["sha256"]
-        self.put(self.tree, THEMES_NOTE, mine.replace("Model.", "A refreshed model."))
-        self.add_backlink(MANY, "- [[Tools-Thesis-Themes]] the whole argument")
-        return sha
-
-    def test_stage_carried_lands_the_hand_edit_with_only_the_links_it_broke_repointed(self):
-        mine = THEMES.replace("### Short Theme", "### Brief Theme")
-        sha = self.refresh_after_a_heading_rename(mine)
-        self.ok("repoint", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "Brief Theme")
-        staged = self.ok("stage-carried", THEMES_NOTE, str(self.tree), "--sha256", sha,
-                         "--rename", "Short Theme", "Brief Theme")
-        self.assertEqual(staged["links"], [TOOLS_MAP, MANY])
-        self.assertEqual(self.git(self.tree, "show", f":{THEMES_NOTE}"),  # the hand edit, its own link repointed
-                         mine.replace("[[#Short Theme]]", "[[#Brief Theme]]").rstrip("\n"))
-        self.assertEqual(self.git(self.tree, "show", f":{MANY}"),  # the repoint only: the backlink waits
-                         MANY_LINKS.replace("#Short Theme", "#Brief Theme").replace("#Short%20Theme", "#Brief%20Theme")
-                         .rstrip("\n"))
-        self.assertEqual(self.git(self.tree, "show", f":{TOOLS_MAP}"),
-                         "---\nType: structure\n---\n- [[Tools-Thesis-Themes#Brief Theme]] themes")
-        self.assertEqual(self.staged_new_issues(stage_all=False), [])  # the ratchet passes the first commit
-
-    def test_a_refresh_lands_in_three_commits_that_leave_nothing_behind(self):
-        mine = THEMES.replace("### Short Theme", "### Brief Theme")
-        sha = self.refresh_after_a_heading_rename(mine)
-        self.ok("repoint", THEMES_NOTE, str(self.tree), "--rename", "Short Theme", "Brief Theme")
-        self.assertEqual(self.ok("commits", THEMES_NOTE, str(self.tree), "--sha256", sha)["files"]["backlinks"], [MANY])
-        self.ok("stage-carried", THEMES_NOTE, str(self.tree), "--sha256", sha, "--rename", "Short Theme", "Brief Theme")
-        self.git(self.tree, "commit", "-qm", "docs(tools): the hand edit, its broken links repointed")
-        self.git(self.tree, "add", "--", THEMES_NOTE)
-        self.git(self.tree, "commit", "-qm", "docs(tools): the refresh")
-        self.assertEqual(self.git(self.tree, "diff", "--numstat", "--", MANY).split()[:2], ["1", "0"])  # the backlink only
-        self.git(self.tree, "add", "--", MANY)
-        self.git(self.tree, "commit", "-qm", "docs(links): link 1 note to Tools-Thesis-Themes")
-        self.assertEqual(self.git(self.tree, "status", "--porcelain"), "")
-        self.assertEqual(self.git(self.tree, "show", f"HEAD~2:{THEMES_NOTE}"),
-                         mine.replace("[[#Short Theme]]", "[[#Brief Theme]]").rstrip("\n"))
-
-    def test_stage_carried_refuses_while_the_hand_edit_leaves_a_link_broken(self):
-        mine = THEMES.replace("### Short Theme\n" + "word " * 150 + "\n", "")
-        sha = self.refresh_after_a_heading_rename(mine)
-        # the note's own [[#Short Theme]] cannot point at the note itself, so it stays broken
-        self.refused("stage-carried", THEMES_NOTE, str(self.tree), "--sha256", sha, "--rename", "Short Theme", "",
-                     why="still break")
-        self.assertEqual(self.git(self.tree, "diff", "--cached", "--name-only"), "")
+    def test_land_refuses_backlinks_that_were_not_tracked_or_lack_a_message(self):
+        self.prepared_run()
+        before = self.fingerprint()
+        self.refused("land", NOTE, "--message-file", self.message(), "--backlinks", "111.cs/CS-Harness.md",
+                     why="needs --backlinks-message-file")
+        self.refused("land", NOTE, "--message-file", self.message(), "--backlinks", "111.cs/CS-Harness.md",
+                     "--backlinks-message-file", self.message(), why="not kept in the run's snapshot")
+        self.assertEqual(self.fingerprint(), before)
 
 
 if __name__ == "__main__":

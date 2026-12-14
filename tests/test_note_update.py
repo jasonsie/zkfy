@@ -402,6 +402,22 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertEqual((budget["rule"], budget["count"], budget["limit"]), ("atom", 505, 500))
         self.assertEqual(len(budget["warnings"]), 1)
 
+    def test_plan_counts_atom_and_thesis_with_abstract_and_map_headings(self):
+        atom_map = "111.cs/CS-Atom-Map.md"
+        thesis_map = "555.tools/Tools-Thesis-Abstract-Map.md"
+        self.put(self.vault, atom_map,
+                 "---\nDate: 2026-11-01\nType: literature\nMode: atom\nCategories: [CS]\nAliases: []\n---\n"
+                 "### Definition\nShort definition.\n### Map\n" + "diagram " * 600 + "\n### Links\n")
+        self.put(self.vault, thesis_map,
+                 "---\nDate: 2026-11-01\nType: literature\nMode: thesis\nCategories: [Tools]\nAliases: []\n---\n"
+                 "### Abstract\nSummary.\n### Map\n" + "diagram " * 50 + "\n### Core Claim\n" + "word " * 250 + "\n### Links\n")
+        atom_budget = self.ok("plan", atom_map)["budget"]
+        self.assertEqual((atom_budget["rule"], atom_budget["count"], atom_budget["warnings"]), ("atom", 2, []))
+        thesis_budget = self.ok("plan", thesis_map)["budget"]
+        self.assertEqual(thesis_budget["rule"], "thesis")
+        self.assertEqual(thesis_budget["themes"], [{"heading": "Core Claim", "count": 250}])
+        self.assertEqual(thesis_budget["warnings"], [])
+
     def test_plan_counts_each_thesis_theme(self):
         budget = self.ok("plan", "555.tools/Tools-Thesis-Themes.md")["budget"]
         self.assertEqual(budget["themes"], [{"heading": "Short Theme", "count": 150},

@@ -67,7 +67,7 @@ Inputs are mode-discriminated. The caller (zk-note skill orchestrator) must alwa
 **Shared inputs (always required):**
 
 - `note_mode`: `"atom" | "thesis"` (REQUIRED, from `conceptual-modeler-agent`)
-- `mental_model`: Rendered diagram block from `diagram-agent` (image embed, ASCII diagram, Mermaid block, or Structural Bullets) — for `### Mental Model`
+- `mental_model`: Rendered diagram block from `diagram-agent` (image embed, ASCII diagram, Mermaid block, or Structural Bullets) — for `### Map`
 - `domain`: Target domain folder (e.g., `web/`, `cs/`, `ai/`)
 - `concept`: The core concept name (atom mode) or the macro thesis name (thesis mode), used for filename generation
 - `related_notes`: List of related notes with rationale (for Links section)
@@ -98,8 +98,8 @@ Inputs are mode-discriminated. The caller (zk-note skill orchestrator) must alwa
 ## Output
 
 - New literature note at `<vault_root>/<domain>/<filename>.md` using the mode-appropriate
-  skeleton (atom: Definition / Mental Model / optional Why It Matters / optional Boundary /
-  optional Code / Links; thesis: 執行摘要 / Mental Model / ≥ 1 `### <Theme>` / optional 附錄 /
+  skeleton (atom: Definition / Map / optional Why It Matters / optional Boundary /
+  optional Code / Links; thesis: Abstract / Map / ≥ 1 `### <Theme>` / optional 附錄 /
   Links). Frontmatter includes the new `Mode:` field.
 - No edits to neighbor notes, MOCs, or any other existing file
 - Returns: note path, filename, mode, suggested MOC entries (MOC path + line) for the user to approve
@@ -181,7 +181,7 @@ Emit sections in this exact order; required-core always present, optionals only 
 ```
 Frontmatter
 ### Definition
-### Mental Model
+### Map
 ### Why It Matters    ← only if why_it_matters not null
 ### Boundary          ← only if boundary not null
 ### Code              ← only if code_example not null
@@ -192,7 +192,7 @@ Section-by-section:
 
 1. **Frontmatter** — from Step 3 (includes `Mode: atom`).
 2. **`### Definition`** — one line: the value of `one_line_definition` as-is. Do not expand.
-3. **`### Mental Model`** — paste the `mental_model` block as-is (it's already an image embed, ASCII diagram, Mermaid block, or Structural Bullets).
+3. **`### Map`** — paste the `mental_model` block as-is (it's already an image embed, ASCII diagram, Mermaid block, or Structural Bullets).
 4. **`### Why It Matters`** — only if `why_it_matters` is non-null. Render its bullets as-is.
 5. **`### Boundary`** — only if `boundary` is non-null. Render its bullets as-is.
 6. **`### Code`** — only if `code_example` is non-null. Paste the code block as-is.
@@ -205,8 +205,8 @@ Emit sections in this exact order; required sections always present, `### 附錄
 
 ```
 Frontmatter
-### 執行摘要
-### Mental Model
+### Abstract
+### Map
 ### <theme[0].heading>
 ### <theme[1].heading>
 ...
@@ -218,9 +218,9 @@ Frontmatter
 Section-by-section:
 
 1. **Frontmatter** — from Step 3 (includes `Mode: thesis`).
-2. **`### 執行摘要`** — write `executive_summary` verbatim. It already contains the trailing
+2. **`### Abstract`** — write `executive_summary` verbatim. It already contains the trailing
    `> **核心論點：…**` blockquote line; do not add or duplicate it.
-3. **`### Mental Model`** — paste the `mental_model` block as-is.
+3. **`### Map`** — paste the `mental_model` block as-is.
 4. **For each `theme` in `themes`** (in order): write `### <theme.heading>` (prefix the heading
    string with `### `) followed by `theme.body` as-is. If `theme.overflow_backlink` is non-null,
    ensure the back-link sentence (e.g., `完整討論見 [[<overflow_backlink>]]`) appears at the

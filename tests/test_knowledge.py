@@ -105,6 +105,44 @@ class VaultTest(unittest.TestCase):
         self.put("333.ai/AI-Bad.md", note(extra="Type: permanent\n"))
         self.assertTrue(any(x["rule"] == "metadata" for x in self.corpus().issues()))
 
+    def test_abstract_and_map_headings_pass_lint_alongside_legacy_headings(self):
+        thesis_map = ("---\nDate: 2026-06-01\nType: literature\nMode: thesis\nCategories: [AI]\nAliases: []\n---\n"
+                      "### Abstract\nSummary.\n### Map\nDiagram.\n### Theme\nBody.\n### Links\n")
+        atom_map = ("---\nDate: 2026-06-01\nType: literature\nMode: atom\nCategories: [AI]\nAliases: []\n---\n"
+                    "### Definition\nDef.\n### Map\nDiagram.\n### Links\n")
+        thesis_legacy = note("An argument.", "thesis")
+        atom_legacy = note("An atom.", "atom")
+        self.put("333.ai/AI-Thesis-Map.md", thesis_map)
+        self.put("333.ai/AI-Atom-Map.md", atom_map)
+        self.put("333.ai/AI-Thesis-Legacy.md", thesis_legacy)
+        self.put("333.ai/AI-Atom-Legacy.md", atom_legacy)
+        tool = Path(__file__).parents[1] / "scripts/knowledge.py"
+        p = subprocess.run([sys.executable, "-B", str(tool), "--vault", str(self.root), "lint"],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(json.loads(p.stdout)["issues"], [])
+
+    def test_diagram_heading_validation_and_theme_exclusion(self):
+        # Missing diagram heading in atom and thesis emits heading/diagram with Map / Mental Model hint.
+        self.put("333.ai/AI-Atom-No-Diagram.md",
+                 "---\nDate: 2026-06-01\nType: literature\nMode: atom\nCategories: [AI]\n---\n### Definition\nx\n### Links\n")
+        self.put("333.ai/AI-Thesis-No-Theme.md",
+                 "---\nDate: 2026-06-01\nType: literature\nMode: thesis\nCategories: [AI]\n---\n### Abstract\nx\n### Map\ny\n### Links\n")
+        issues = { (i["path"], i["rule"], i["detail"]): i["fix"] for i in self.corpus().issues() }
+        self.assertIn(("333.ai/AI-Atom-No-Diagram.md", "heading", "diagram"), issues)
+        self.assertIn("Map", issues[("333.ai/AI-Atom-No-Diagram.md", "heading", "diagram")])
+        self.assertIn("Mental Model", issues[("333.ai/AI-Atom-No-Diagram.md", "heading", "diagram")])
+        # ### Map is excluded when checking for thesis thematic sections.
+        self.assertIn(("333.ai/AI-Thesis-No-Theme.md", "heading", "thesis theme"), issues)
+        self.assertIn("Map", issues[("333.ai/AI-Thesis-No-Theme.md", "heading", "thesis theme")])
+        # Custom diagram_headings in scope.json is respected.
+        self.config["diagram_headings"] = ["Diagram"]
+        self.put(k.POLICY, json.dumps(self.config))
+        self.put("333.ai/AI-Atom-Custom.md",
+                 "---\nDate: 2026-06-01\nType: literature\nMode: atom\nCategories: [AI]\n---\n### Definition\nx\n### Diagram\ny\n### Links\n")
+        custom_paths = {i["path"] for i in self.corpus().issues()}
+        self.assertNotIn("333.ai/AI-Atom-Custom.md", custom_paths)
+
     def test_clip_mode_is_verbatim_with_links_only(self):
         # ADR-0004: a clip note needs only ### Links; its in-page anchors belong to the source page.
         clip = ("---\nDate: 2026-01-01\nType: literature\nMode: clip\nCategories: [AI]\nAliases: [原標題]\n"

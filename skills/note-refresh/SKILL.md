@@ -1,6 +1,6 @@
 ---
 name: note-refresh
-description: "Refresh one vault note you edited by hand and have not committed: your prose kept as typed, then proposals for what the edit left stale (tags, aliases, categories, the Mental Model diagram, ### Links, backlinks from other notes, a map line, repoints of heading links the edit broke), ticked at one refresh gate and landed through note-update's diff gate, commit, ship and approve."
+description: "Refresh one vault note you edited by hand and have not committed: your prose kept as typed, then proposals for what the edit left stale (tags, aliases, categories, the Map / Mental Model diagram, ### Links, backlinks from other notes, a map line, repoints of heading links the edit broke), ticked at one refresh gate and landed through note-update's diff gate, commit, ship and approve."
 disable-model-invocation: true
 argument-hint: "[note: path, filename or alias] [--vault <root>]"
 ---
@@ -68,8 +68,8 @@ notes take every group; clip and legacy notes take every group but the diagram.
   Only keys the note already has get proposals; no key is added or removed, and `Date`, `Src`,
   `Link`, `Mode` and every other key stay as they are. When its `domain` differs from the note's top
   folder, keep one report line for step 7; a move is the `vault-reorg` skill's.
-- **Diagram** (atom, thesis). Skipped when `<E>.sections` lists `Mental Model` (the user's own diagram
-  wins) or the note has no `### Mental Model`. Otherwise judge whether the diagram still shows the
+- **Diagram** (atom, thesis). Skipped when `<E>.sections` lists `Map` or `Mental Model` (the user's own diagram
+  wins) or the note has neither `### Map` nor `### Mental Model`. Otherwise judge whether the diagram still shows the
   concept as the edited text explains it. When it no longer does, run `diagram-agent` with the diagram
   brief below; the proposal is the old block and the new one, and the user keeps one.
 - **Links.** From the metadata brief's `related_notes`: lines to add to the note's `### Links`, in the
@@ -113,8 +113,8 @@ Run `NOTE-UPDATE` steps 5 to 10 on `<N>` with this plan, as its section "Runs fr
 says. Its step 4, the plan gate, is not shown: the refresh gate stands in for it.
 
 In its step 6, the edit sets the ticked values in their keys, puts the chosen diagram block under
-`### Mental Model`, and adds or drops the ticked `### Links` lines; every other section stays
-byte-identical. Done when its `edit-check` passes and marks changed only `Mental Model` and `Links`,
+the note's diagram heading (`### Map` or `### Mental Model`), and adds or drops the ticked `### Links` lines; every other section stays
+byte-identical. Done when its `edit-check` passes and marks changed only that diagram heading (`Map` or `Mental Model`) and `Links`,
 as ticked, with the frontmatter `changed` only when a metadata value was ticked.
 
 ### 7. Report
@@ -151,16 +151,16 @@ Prompt: "You are delegated to act as the diagram-agent agent.
 
 Read the agent instructions at: <zkfy-root>/agents/diagram-agent.md
 
-Then render the Mental Model diagram for this note, which the user just edited by hand:
+Then render the diagram for this note, which the user just edited by hand:
 modality_hint: <process | structure | state | relationship | comparison | structural-bullets>
 description: <what the diagram must show, from the edited text>
 source_image: null
-context: <the note's title and its Definition or 執行摘要, as edited>
+context: <the note's title and its Definition or Abstract / 執行摘要 / Executive Summary, as edited>
 
 Honor the CLAUDE.md priority chain: Image > ASCII > Mermaid > Structural Bullets.
 
 Return:
-- rendered_diagram_block: the exact markdown block to put under ### Mental Model"
+- rendered_diagram_block: the exact markdown block to put under ### Map (or ### Mental Model, matching the note's heading)"
 ```
 
 **Backlinks** (`cross-pollinator-agent`).

@@ -84,9 +84,11 @@ Authoritative skeleton definitions live in `agents/conceptual-modeler-agent.md` 
 
 | Mode | Required core sections | Body budget rule |
 |---|---|---|
-| atom | `### Definition` / `### Mental Model` / `### Links` | 500-char hard ceiling across body prose |
-| thesis | `### 執行摘要` / `### Mental Model` / ≥ 1 `### <Theme>` chapter / `### Links` | Per-chapter soft target 200–1500 chars; no flat ceiling |
+| atom | `### Definition` / `### Map` / `### Links` | 500-char hard ceiling across body prose |
+| thesis | `### Abstract` / `### Map` / ≥ 1 `### <Theme>` chapter / `### Links` | Per-chapter soft target 200–1500 chars; no flat ceiling |
 | clip | `### Links` | None — the body is the source verbatim |
+
+Existing notes using `### Mental Model` (for `### Map`) or `### 執行摘要` / `### Executive Summary` (for `### Abstract`) remain valid.
 
 A clip note is a source captured as is, with `### Links` appended (ADR-0004); capture-stage edits are the one exception (ADR-0007).
 
@@ -142,9 +144,9 @@ Count is **Chinese characters + English words**. The following are **excluded** 
 
 - Frontmatter (the YAML block between `---` fences)
 - Fenced code blocks (` ``` ` … ` ``` `)
-- Embedded diagrams (Mermaid, ASCII, Image embeds — anything under `### Mental Model`)
+- Embedded diagrams (Mermaid, ASCII, Image embeds — anything under `### Map` or `### Mental Model`)
 - The `### Links` section
 
 ## Diagrams
 
-Default to Image, then `ascii-diagram-agent` if that fails, resort to Mermaid, and if all three fail fall back to **Structural Bullets** (≤ 5 component lines under `### Mental Model`). The priority order is **Image > ASCII > Mermaid > Structural Bullets** and applies even for Obsidian targets — `diagram-agent` must honor this order, not its own legacy "use Mermaid for Obsidian" rule.
+Default to Image, then `ascii-diagram-agent` if that fails, resort to Mermaid, and if all three fail fall back to **Structural Bullets** (≤ 5 component lines under `### Map`). The priority order is **Image > ASCII > Mermaid > Structural Bullets** and applies even for Obsidian targets — `diagram-agent` must honor this order, not its own legacy "use Mermaid for Obsidian" rule.

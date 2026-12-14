@@ -128,21 +128,21 @@ Per ADR-0001 D5 (atom) and ADR-0002 D4 (thesis), every note must contain a mode-
 
 **`Mode: atom`** — required-core sections (unchanged from ADR-0001 D5):
 - `### Definition`
-- `### Mental Model`
+- `### Map` (or `### Mental Model`, case-insensitive; configurable via `diagram_headings`)
 - `### Links`
 
 **`Mode: thesis`** — required-core sections (per ADR-0002 D4):
-- `### 執行摘要`
-- `### Mental Model`
+- `### Abstract` (or `### 執行摘要` / `### Executive Summary`, case-insensitive; configurable via `thesis_summaries`)
+- `### Map` (or `### Mental Model`, case-insensitive; configurable via `diagram_headings`)
 - **at least one** `### <Theme>` chapter — any `###`-level heading that is NOT one of the reserved names below
 - `### Links`
 
-**Reserved heading names** (used to recognize non-theme sections in thesis mode): `Definition`, `Mental Model`, `Why It Matters`, `Boundary`, `Code`, `Links`, `執行摘要`, `附錄`. Any `### <heading>` not in this set is presumed to be a thesis chapter.
+**Reserved heading names** (used to recognize non-theme sections in thesis mode): `Definition`, `Map`, `Mental Model`, `Why It Matters`, `Boundary`, `Code`, `Links`, `Abstract`, `Executive Summary`, `執行摘要`, `Appendix`, `附錄`. Any `### <heading>` not in this set is presumed to be a thesis chapter.
 
 **`Mode: clip`** — required-core section (per ADR-0004):
 - `### Links`
 
-A clip note is a verbatim source with `### Links` appended. It has no `### Definition`, `### Mental Model` or theme chapter, so none of those are required or flagged.
+A clip note is a verbatim source with `### Links` appended. It has no `### Definition`, `### Map` / `### Mental Model` or theme chapter, so none of those are required or flagged.
 
 **`Mode:` missing or invalid** — emit a finding with `detail` = `"Mode frontmatter field missing or invalid (must be atom, thesis or clip)"`. Apply the severity-gating helper (pre-adoption → LOW; post-adoption → HIGH). For the remainder of Check 8, fall back to the atom required-core set so the rest of the validation still runs.
 
@@ -153,9 +153,9 @@ A clip note is a verbatim source with `### Links` appended. It has no `### Defin
 2. If missing or not one of `atom` / `thesis` / `clip`, emit the missing-Mode finding (above) and continue with the atom required-core set.
 3. Parse the markdown headings from the body.
 4. Determine the required-core set based on mode.
-5. For atom mode: check exact-match presence of each required-core heading (`### Definition`, `### Mental Model`, `### Links`).
+5. For atom mode: check presence of `### Definition`, a diagram heading (`### Map` or `### Mental Model`, case-insensitive), and `### Links`.
 6. For clip mode: check exact-match presence of `### Links` only.
-7. For thesis mode: check exact-match presence of `### 執行摘要`, `### Mental Model`, `### Links`; additionally, scan all `###` headings and confirm at least one is NOT in the reserved-names set. If none qualify, emit a finding with `detail` = `"Thesis note has no ### <Theme> chapter"`.
+7. For thesis mode: check presence of a summary heading (`### Abstract`, `### Executive Summary`, or `### 執行摘要`, case-insensitive), a diagram heading (`### Map` or `### Mental Model`, case-insensitive), and `### Links`; additionally, scan all `###` headings and confirm at least one is NOT in the reserved-names set. If none qualify, emit a finding with `detail` = `"Thesis note has no ### <Theme> chapter"`.
 8. For each missing required-core heading, emit a finding with `detail` = `"Missing required-core section: <section-name>"`.
 9. Apply the severity-gating helper: intrinsic severity is HIGH; pre-ADR notes downgrade to LOW.
 
@@ -176,14 +176,14 @@ The budget covers `### Definition`, `### Why It Matters`, `### Boundary`, and an
 **Excluded** from the count:
 - Frontmatter (the YAML block between the leading `---` fences)
 - Fenced code blocks (everything between ` ``` ` markers)
-- The `### Mental Model` section (from that heading until the next `###` heading or end of file) — diagrams are excluded
+- The `### Map` (or `### Mental Model`) section (from that heading until the next `###` heading or end of file) — diagrams are excluded
 - The `### Links` section (same approach)
 
 **Method:**
 1. Read `note.frontmatter.Mode`. If `thesis` or `clip`, skip this check entirely (no finding). Otherwise (atom or missing), proceed.
 2. Strip frontmatter (top `---` block). If `note-scanner` already strips frontmatter and exposes a body slice, count on the body slice — this is the assumption Check 9 relies on; if scanner output changes, this check must be revisited.
 3. Strip fenced code blocks (everything between matching ` ``` ` lines, inclusive of the fence lines themselves).
-4. Skip the `### Mental Model` section entirely (from that heading to the next `###` heading or end of file).
+4. Skip the `### Map` (or `### Mental Model`) section entirely (from that heading to the next `###` heading or end of file).
 5. Skip the `### Links` section entirely (same approach).
 6. For the remaining prose, count:
    - **Chinese characters:** code points in the `一-鿿` (CJK Unified Ideographs) range.
@@ -200,17 +200,17 @@ The budget covers `### Definition`, `### Why It Matters`, `### Boundary`, and an
 
 The `--preserve` mode is removed per ADR-0001 D5. Pre-existing notes may still carry artifacts from that era; flag them for a separately approved hand edit; there is no batch migration command (ADR-0005).
 
-**Applies to:** every note except `Mode: clip`. A clip note is a web page captured verbatim, and real pages contain `### Abstract` and `### Content` headings (ADR-0004). Skip the whole check for a clip note: no finding, no fix.
+**Applies to:** every note except `Mode: clip`. A clip note is a web page captured verbatim, and real pages contain `### Abstract` and `### Content` headings (ADR-0004). Skip the whole check for a clip note: no finding, no fix. In `Mode: thesis`, `### Abstract` is a canonical thesis summary heading and is **not** a legacy artifact (still check `### Content`, `format_mode`/`preserve`, and marker comments).
 
 **What constitutes a legacy artifact (any one match is sufficient to flag):**
-- A `### Abstract` heading (the old skeleton's first section — superseded by `### Definition`)
+- A `### Abstract` heading when `Mode` is not `thesis` (the old skeleton's first section — superseded by `### Definition` in atom mode)
 - A `### Content` heading (the old preserve-mode raw-content block)
 - A frontmatter field named `format_mode` or `preserve`
 - A note body containing the exact phrase `<!-- preserved verbatim -->` or similar preserve-era marker comments
 
 **Method:**
 1. Parse frontmatter; check for `format_mode` or `preserve` keys.
-2. Scan body for the headings `### Abstract` or `### Content` (case-sensitive, exact match including `### `).
+2. Scan body for `### Content` (and `### Abstract` when `Mode` is not `thesis`) (case-sensitive, exact match including `### `).
 3. Scan body for known preserve-era marker comments (e.g., `<!-- preserved verbatim -->`).
 4. If any match, emit a finding with `detail` listing which artifact(s) were found (e.g., `"Legacy artifacts: ### Abstract heading, format_mode frontmatter key"`).
 
@@ -218,7 +218,7 @@ The `--preserve` mode is removed per ADR-0001 D5. Pre-existing notes may still c
 
 **Auto-fixable with `--fix`** (conservative):
 - Delete `format_mode` and `preserve` frontmatter keys.
-- Rename `### Abstract` → `### Definition` **only if** the note has no existing `### Definition` heading; otherwise leave both in place and report.
+- Rename `### Abstract` → `### Definition` **only if** `Mode` is not `thesis` and the note has no existing `### Definition` heading; otherwise leave both in place and report.
 - For `### Content`: do **not** rename or rewrite — leave as-is and emit a warning. The 500-char budget makes a safe automatic migration impossible; the user edits the note by hand after approving the change; no batch migration exists (ADR-0005).
 - Preserve-era comment markers: do **not** strip automatically; report and leave for a separately approved edit.
 
@@ -234,12 +234,12 @@ The character calculation uses the same exclusion rules as ADR-0001 D4 / CLAUDE.
 
 **Applies to:** notes with `Mode: thesis`. **Skips:** notes with `Mode: atom`, `Mode: clip` or missing `Mode`.
 
-**Reserved heading names** (same set as Check 8): `Definition`, `Mental Model`, `Why It Matters`, `Boundary`, `Code`, `Links`, `執行摘要`, `附錄`. Any `### <heading>` not in this set is a theme chapter.
+**Reserved heading names** (same set as Check 8): `Definition`, `Map`, `Mental Model`, `Why It Matters`, `Boundary`, `Code`, `Links`, `Abstract`, `Executive Summary`, `執行摘要`, `Appendix`, `附錄`. Any `### <heading>` not in this set is a theme chapter.
 
 **Method:**
 1. Read `note.frontmatter.Mode`. If not `thesis`, skip this check entirely.
 2. Parse the body into `###`-level sections. Identify each `### <heading>` whose heading text is NOT in the reserved-names set — these are theme chapters.
-3. For each theme chapter, extract the chapter body (from the heading line to the next `###` heading or end of file). Apply the exclusion rules: strip fenced code blocks; chapter content does not include the `### Mental Model` or `### Links` sections (those are siblings, not children, of theme chapters).
+3. For each theme chapter, extract the chapter body (from the heading line to the next `###` heading or end of file). Apply the exclusion rules: strip fenced code blocks; chapter content does not include the `### Map` / `### Mental Model` or `### Links` sections (those are siblings, not children, of theme chapters).
 4. Count chars in the chapter body using the shared calculation rule (Chinese characters in the `一-鿿` range + English-word tokens containing at least one ASCII letter). Call this `char_count`.
 5. **If `char_count < 200`** — emit finding with `detail` = `"Thesis chapter '<heading>' below soft target: <N>/200 chars"`. Apply the severity-gating helper: intrinsic MEDIUM; pre-adoption LOW.
 6. **If `char_count > 1500`** — check whether the chapter ends with a D7 overflow back-link sentence. Inspect the last non-empty line of the chapter body for either pattern (case-insensitive):
@@ -257,7 +257,7 @@ The character calculation uses the same exclusion rules as ADR-0001 D4 / CLAUDE.
 
 Per ADR-0002 D7 and D9, thesis chapters frequently emit `[[Wikilink]]` back-links to deep-dive notes that may not yet exist in the vault (the target may be a spinoff candidate the user has not yet promoted). Check 12 catches typos and stale wiki-links.
 
-For each `[[<target>]]` wikilink appearing inside a `### <Theme>` chapter (NOT in `### Links`, NOT in `### 執行摘要`, NOT in `### Mental Model`), verify the target exists as a file in the vault.
+For each `[[<target>]]` wikilink appearing inside a `### <Theme>` chapter (NOT in `### Links`, NOT in `### Abstract` / `### Executive Summary` / `### 執行摘要`, NOT in `### Map` / `### Mental Model`), verify the target exists as a file in the vault.
 
 **Applies to:** notes with `Mode: thesis`. **Skips:** notes with `Mode: atom`, `Mode: clip` or missing `Mode`.
 

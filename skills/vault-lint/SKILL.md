@@ -103,7 +103,7 @@ For each fixable finding:
 1. **Check 5 (Weak links)**: Use `vault-knowledge search "<terms>" --limit N` and `read` to find related notes, propose suggested links with rationale to `### Links`
 2. **Check 6 (Concept gaps)**: Create stub notes with Train-Case naming, minimal frontmatter, stub Abstract
 3. **Check 7 (Cross-ref gaps)**: Add cross-references to `### Links` sections of both notes in the pair
-4. **Check 10 (Legacy `--preserve` artifacts)**: Apply the conservative fixes documented under Check 10 — delete `format_mode`/`preserve` frontmatter keys, rename `### Abstract` → `### Definition` only when safe. Never touch `### Content` or preserve-era marker comments automatically.
+4. **Check 10 (Legacy `--preserve` artifacts)**: Apply the conservative fixes documented under Check 10 — delete `format_mode`/`preserve` frontmatter keys, rename `### Abstract` → `### Definition` only when safe (skipping `Mode: thesis` and `Mode: clip`). Never touch `### Content` or preserve-era marker comments automatically.
 
 After approved fixes are applied, re-run the affected checks to confirm resolution.
 

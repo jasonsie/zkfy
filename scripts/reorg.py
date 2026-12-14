@@ -161,7 +161,7 @@ GENERIC = set("introduction intro overview basics basic fundamentals guide notes
               "practice problems questions cheatsheet summary part chapter implementation usage "
               "and or vs the of in to for with on by from how what why is are".split())
 WEIGHT = {"alias": 3, "headings": 2, "subset": 2, "stem": 1}
-STRUCTURAL = {"abstract", "content", "links", "mental model", "執行摘要", "executive summary", "附錄", "appendix", "definition"}
+STRUCTURAL = {"abstract", "content", "links", "mental model", "map", "執行摘要", "executive summary", "附錄", "appendix", "definition"}
 
 
 def thresholds(scope):

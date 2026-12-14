@@ -87,7 +87,7 @@ Source File
 │                                │
 │  → rendered_diagram_block      │
 └──────────┬─────────────────────┘
-           │ markdown block for ### Mental Model
+           │ markdown block for ### Map
            ▼
 ┌────────────────────────────────┐
 │  obsidian-formatter-agent      │  Integrate layer
@@ -212,7 +212,7 @@ Prompt: "You are delegated to act as the diagram-agent agent.
 
 Read the agent instructions at: <zkfy-root>/agents/diagram-agent.md
 
-Then render the Mental Model diagram for this concept:
+Then render the Map (Mental Model) diagram for this concept:
 modality_hint: <conceptual_artifact.mental_model.modality_hint>
 description: <conceptual_artifact.mental_model.description>
 source_image: <conceptual_artifact.mental_model.source_image>  # currently always null
@@ -221,7 +221,7 @@ context: <one_line_definition + concept name, for context-aware rendering>
 Honor the CLAUDE.md priority chain: Image > ASCII > Mermaid > Structural Bullets.
 
 Return:
-- rendered_diagram_block: the exact markdown block to drop under ### Mental Model
+- rendered_diagram_block: the exact markdown block to drop under ### Map
   (an image embed, a fenced ASCII block, a fenced Mermaid block, or a Structural
   Bullets list)"
 ```
@@ -274,7 +274,7 @@ Thesis-mode payload (non-null only when note_mode = thesis):
                                                                #   overflow_backlink}; at least 1
 - Appendix:            <conceptual_artifact.appendix>          # may be null — omit ### 附錄
 
-The Mental Model block is already rendered — paste it under ### Mental Model verbatim.
+The diagram block is already rendered — paste it under ### Map verbatim.
 Do not regenerate the diagram. Do not rewrite or expand the modeler's prose. Write
 `Mode: <note_mode>` into frontmatter per ADR-0002 D8. Omit `Before`/`Next`, `Sub-Categories`, and `Link`.
 
@@ -346,13 +346,13 @@ The pipeline produces:
 - **Final note** at `<vault_root>/<domain>/<Domain-Concept-In-Train-Case>.md` using the
   mode-appropriate skeleton:
   - **`Mode: atom`** — Concept-First skeleton per ADR-0001 D5: required `### Definition`
-    / `### Mental Model` / `### Links`, optional `### Why It Matters` / `### Boundary` /
+    / `### Map` / `### Links`, optional `### Why It Matters` / `### Boundary` /
     `### Code` (presence determined by the modeler).
   - **`Mode: thesis`** — synthesis-dossier skeleton per ADR-0002 D4: required
-    `### 執行摘要` / `### Mental Model` / ≥ 1 `### <Theme>` chapter / `### Links`,
+    `### Abstract` / `### Map` / ≥ 1 `### <Theme>` chapter / `### Links`,
     optional `### 附錄`.
   The mode is written to frontmatter as `Mode: atom | thesis` by the formatter.
-- **Rendered diagram** composed into the `### Mental Model` section. Modality chosen
+- **Rendered diagram** composed into the `### Map` section. Modality chosen
   per the Image > ASCII > Mermaid > Structural Bullets priority chain.
 - **Spinoff candidates** listed in the final report only (atom-mode atom-spinoffs and
   thesis-mode chapter-overflow spinoffs together; only `rationale` distinguishes them).

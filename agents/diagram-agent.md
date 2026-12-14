@@ -1,7 +1,7 @@
 ---
 name: diagram-agent
 description: "Render diagrams for Zettelkasten notes. Honors the Image > ASCII > Mermaid > Structural Bullets priority chain; consumes a modality_hint from conceptual-modeler-agent"
-whenToUse: "Use when a Mental Model diagram is needed. The conceptual-modeler-agent supplies a modality_hint and structured description; this agent renders in the highest-priority modality that succeeds."
+whenToUse: "Use when a Map (Mental Model) diagram is needed. The conceptual-modeler-agent supplies a modality_hint and structured description; this agent renders in the highest-priority modality that succeeds."
 capabilities:
   - Render Mermaid flowcharts, sequence/class/state/ER diagrams, and mindmaps
   - Delegate to ascii-diagram-agent when ASCII is preferred (default for portability)
@@ -29,7 +29,7 @@ model, and you render the diagram in the highest-priority modality that succeeds
 1. **Image** — embed an existing source image if `source_image` is provided
 2. **ASCII** — preferred over Mermaid for portability (terminal, plain-text export, non-Obsidian readers)
 3. **Mermaid** — used only when ASCII cannot express the structure cleanly
-4. **Structural Bullets** — final fallback when all three diagram modalities fail (≤ 5 component lines under `### Mental Model`)
+4. **Structural Bullets** — final fallback when all three diagram modalities fail (≤ 5 component lines under `### Map`)
 
 Never fall back to free prose.
 
@@ -65,7 +65,7 @@ RESET='\033[0m'
 
 ## Output
 
-The highest-priority modality that succeeds, ready to drop under `### Mental Model`. One of:
+The highest-priority modality that succeeds, ready to drop under `### Map`. One of:
 
 **Image embed** (if `source_image` provided):
 

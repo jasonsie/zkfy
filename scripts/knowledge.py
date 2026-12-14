@@ -41,6 +41,8 @@ STOP = set("a an the and or of to in for on with my me help how what which is ar
 WIKI = re.compile(r"!?\[\[([^\]\n]+)\]\]")
 MDLINK = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^\s)]+)\)")
 HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$")
+THESIS_SUMMARIES = ["執行摘要", "Executive Summary", "Abstract"]
+DIAGRAM_HEADINGS = ["Mental Model", "Map"]
 
 
 class KnowledgeError(Exception):
@@ -384,9 +386,11 @@ class Corpus:
     def repair_hint(self, path, rule, detail):
         if rule == "heading":
             if detail == "thesis summary":
-                hint = "Add a summary section headed 執行摘要, Executive Summary, or Abstract."
+                hint = "Add a summary section headed Abstract, Executive Summary, or 執行摘要."
             elif detail == "thesis theme":
-                hint = "Add a content-specific thematic section beyond the summary, Mental Model, and Links."
+                hint = "Add a content-specific thematic section beyond the summary, Map / Mental Model, and Links."
+            elif detail == "diagram":
+                hint = "Add a diagram section headed Map or Mental Model."
             else:
                 hint = f"Add a `### {detail}` section, or review whether this note needs a different Mode."
         elif rule == "field":
@@ -440,8 +444,8 @@ class Corpus:
                     errors.append(("type", str(meta["Type"])))
                 hs = {h.casefold() for _, h in note.headings}
                 if meta.get("Type") not in ("fleeting", "structure"):
-                    required = {"atom": ["Definition", "Mental Model", "Links"],
-                                "thesis": ["Mental Model", "Links"],
+                    required = {"atom": ["Definition", "Links"],
+                                "thesis": ["Links"],
                                 "clip": ["Links"],  # ADR-0004: the body is the verbatim source
 
                                 "legacy": ["Abstract", "Links"]}
@@ -451,11 +455,15 @@ class Corpus:
                         for heading in required[mode]:
                             if heading.casefold() not in hs:
                                 errors.append(("heading", heading))
+                        diagrams = self.scope.config.get("diagram_headings", DIAGRAM_HEADINGS)
+                        diagram_set = {h.casefold() for h in diagrams}
+                        if mode in ("atom", "thesis") and not hs.intersection(diagram_set):
+                            errors.append(("heading", "diagram"))
                         if mode == "thesis":
-                            summaries = self.scope.config.get("thesis_summaries", ["執行摘要", "Executive Summary", "Abstract"])
+                            summaries = self.scope.config.get("thesis_summaries", THESIS_SUMMARIES)
                             if not hs.intersection(h.casefold() for h in summaries):
                                 errors.append(("heading", "thesis summary"))
-                            if not hs.difference({h.casefold() for h in summaries} | {"mental model", "links", "appendix", "附錄"}):
+                            if not hs.difference({h.casefold() for h in summaries} | diagram_set | {"links", "appendix", "附錄"}):
                                 errors.append(("heading", "thesis theme"))
             targets = list(note.links)
             for key in ("Before", "Next"):

@@ -276,9 +276,10 @@ def sections(note):
 
 
 CJK = re.compile(r"[\u4e00-\u9fff]")
-# vault-lint Check 11's reserved headings; the scope's thesis summaries join them (knowledge.py's default).
-RESERVED = {"definition", "mental model", "why it matters", "boundary", "code", "links", "執行摘要", "附錄", "appendix"}
-SUMMARIES = ["執行摘要", "Executive Summary", "Abstract"]
+# vault-lint Check 11's reserved headings; the scope's thesis summaries and diagram headings join them (knowledge.py's defaults).
+RESERVED = {"definition", "mental model", "map", "why it matters", "boundary", "code", "links", "執行摘要", "附錄", "appendix"}
+SUMMARIES = K.THESIS_SUMMARIES
+DIAGRAMS = K.DIAGRAM_HEADINGS
 
 
 def budget_count(lines):
@@ -293,13 +294,14 @@ def budget(note, scope):
     note with no Mode counts as atom, as vault-lint's Check 9 does."""
     parts = [(title, lines[1:] if title != PREAMBLE else lines) for title, lines in sections(note)]
     profile = profile_of(scope, note)
+    diagrams = {h.casefold() for h in scope.config.get("diagram_headings", DIAGRAMS)}
     if profile in ("atom", "legacy"):
         count = sum(budget_count(lines) for title, lines in parts
-                    if title.casefold() not in ("mental model", "links"))
+                    if title.casefold() not in (diagrams | {"links"}))
         return {"rule": "atom", "count": count, "limit": 500,
                 "warnings": [f"atom body: {count} over the 500 ceiling"] if count > 500 else []}
     if profile == "thesis":
-        skip = RESERVED | {s.casefold() for s in scope.config.get("thesis_summaries", SUMMARIES)} | {PREAMBLE}
+        skip = RESERVED | diagrams | {s.casefold() for s in scope.config.get("thesis_summaries", SUMMARIES)} | {PREAMBLE}
         themes = [{"heading": title, "count": budget_count(lines)} for title, lines in parts
                   if title.casefold() not in skip]
         return {"rule": "thesis", "themes": themes, "range": [200, 1500],

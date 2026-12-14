@@ -141,7 +141,7 @@ Read `discover_output` and the source content. Apply the ADR-0002 D2 signal tabl
 
 **Edge case — long deep-dive defining one concept** (e.g., a 30-min video that defines React
 Server Components deeply): **content wins over duration**. Pick `atom`. The modeler may still
-use a richer `### Mental Model` and longer `code_example`, but the skeleton stays atom-shaped.
+use a richer `### Map` and longer `code_example`, but the skeleton stays atom-shaped.
 
 Emit `note_mode`. Downstream steps branch on this value.
 
@@ -193,7 +193,7 @@ not the cascade of any one sub-concept.
 | `state` | State transitions or lifecycle (e.g., "Promise states") |
 | `relationship` | Two or more entities interacting over time (e.g., "Client-server handshake") |
 | `comparison` | Side-by-side contrast (e.g., "Process vs Thread", or a thesis with counter-claim) |
-| `structural-bullets` | Non-spatial — a rule, a property, an invariant (e.g., "Database atomicity", "Structural typing"). Falls back directly to ≤ 5 component lines under `### Mental Model`. |
+| `structural-bullets` | Non-spatial — a rule, a property, an invariant (e.g., "Database atomicity", "Structural typing"). Falls back directly to ≤ 5 component lines under `### Map`. |
 
 Write `description` as a structured spec `diagram-agent` can consume directly — list the
 nodes/components, the edges/transitions, the direction. Avoid prose.
@@ -316,7 +316,7 @@ A **spinoff candidate** is a concept the source treats as an **independently ato
 own definition or exposition, or named by the source as a separate vault-worthy idea. Stages of
 the primary concept's cascade, supporting evidence, examples, analogies, and vocabulary mentioned
 in passing are not spinoffs. Apply the **necessity test** to each candidate: remove the concept
-from the primary note entirely (Definition, Mental Model, Why, Boundary); if the exposition no
+from the primary note entirely (Definition, Map, Why, Boundary); if the exposition no
 longer holds together, it is part of this atom, not a spinoff. The full rules and two worked
 examples are in `docs/agents/conceptual-modeler-detail.md` in this plugin; read it when a source
 offers more than two candidates.
@@ -367,7 +367,7 @@ echo -e "${BLUE}${BOLD}[6/6] Validating char budget...${RESET}"
 
 Both modes use the same calculation rule (CLAUDE.md "Calculation rule"): count Chinese
 characters + English words, excluding frontmatter, fenced code blocks, embedded diagrams under
-`### Mental Model`, and the `### Links` section.
+`### Map` (or `### Mental Model`), and the `### Links` section.
 
 #### 6a. Atom mode
 
@@ -388,7 +388,7 @@ Populate `char_budget.mode = "atom"` and `char_budget.atom_total`; set
 
 #### 6b. Thesis mode
 
-For each theme, recount `theme.body` chars per the shared rule (`### 執行摘要` and `### 附錄`
+For each theme, recount `theme.body` chars per the shared rule (`### Abstract` and `### 附錄`
 are not counted in the per-chapter check — only theme bodies). Populate
 `char_budget.mode = "thesis"`, `char_budget.atom_total = null`, and
 `char_budget.thesis_chapter_counts` as the list `[theme[0].char_count, theme[1].char_count, ...]`.

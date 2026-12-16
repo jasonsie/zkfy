@@ -20,10 +20,12 @@ never saved to a file.
 
 ## Input
 
-$ARGUMENTS — `<path-to-markdown-file> [domain]`
+$ARGUMENTS — `<path-to-markdown-file> [domain] [--vault <root>]`
 
 Optional positional `domain`: `cs` | `web` | `ai` | `principle` | `devops` | `math`
 (or any other domain folder auto-discovered from the vault root).
+
+Optional `--vault <root>`: target vault/worktree checkout (`<vault_root>`). When called from `source-to-zk` under worktree flow, `<vault_root>` is the linked worktree `<W>` — every agent read, write, and `scripts/knowledge.py --vault "<vault_root>"` call must target `<vault_root>`, never the primary checkout via bare `vault-knowledge`. If a subagent write inside `<W>` is refused by `worktree-guard`, return the note content and write it from the main session.
 
 No mode flags. `note_mode` is classified by `conceptual-modeler-agent` from the source
 content per ADR-0002 D2 — never by a CLI flag. `--preserve` was removed per ADR-0001 /
@@ -118,7 +120,7 @@ Source File
 ### Step 1: Read Source
 
 Read the markdown file from the provided path. Extract the source URL if present in
-the file. There is no flag parsing — `$ARGUMENTS` is just `<path> [domain]`.
+the file. Resolve `<vault_root>` from `--vault <root>` when given (use the linked worktree `<W>` when orchestrated by `source-to-zk`), else the vault root from `~/.config/zkfy/knowledge.json`.
 
 ### Step 2: Delegate to zettelkasten-agent (Discover)
 
@@ -318,11 +320,11 @@ Delete only intermediate files this run created (`raw/src-*.md`, fetched transcr
 
 Keeping a source means tracking it, not leaving it untracked. When the vault is a git repository, the kept source lands with its note:
 
-- Write the note in the same checkout as the source. If the note is written in a linked worktree and the source sits in the main checkout, copy the source into the worktree at the same `raw/` path.
+- Write the note in the same checkout as the source (`<W>` when called from `source-to-zk`'s worktree flow). For a standalone `zk-note` run where the user dropped a source in the main checkout while working in a linked worktree, copy the source into the worktree at the same `raw/` path.
 - Commit the source in the same change as the note, so one review and one merge cover both.
-- After the merge, the main checkout still holds the untracked original, and `git pull` refuses to overwrite it. Remove that copy only when `cmp` shows it is byte-identical to the committed file; otherwise stop and tell the user.
+- Only if a standalone run left an untracked original in the main checkout after merge (so `git pull` refuses to overwrite it): remove that copy only when `cmp` shows it is byte-identical to the committed file; otherwise stop and tell the user.
 
-zk-note never commits on its own: list the source in the report so the user's commit includes it.
+Standalone `zk-note` never commits on its own (list the source in the report so the user's commit includes it); when called by `source-to-zk`, `source-to-zk` Phase 4 handles staging, committing, and shipping the PR.
 
 Report completion (the `🧬 Mode` line is always present and reflects the modeler's
 classification; the `🪴 Spinoff candidates (not saved)` line is conditional on N > 0 and

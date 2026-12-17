@@ -73,7 +73,7 @@ class HookTest(unittest.TestCase):
         self.assertEqual(code, 0)
         return (json.loads(out) if out else None), err
 
-    # Claude Code's shape (Codex and the Pi extension send the same)
+    # Claude Code's shape (bin/zkfy-hook and the Pi extension send the same)
 
     def test_a_note_outside_a_vault_is_redirected_to_output(self):
         out = self.guard(claude("Write", self.plain / "note.md", NOTE), self.plain)["hookSpecificOutput"]

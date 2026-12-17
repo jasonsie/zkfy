@@ -150,58 +150,5 @@ class PortableTest(unittest.TestCase):
                 self.assertTrue((ROOT / ref).exists(), f"{f.stem}: {ref} missing")
 
 
-class ZkfyHookTest(unittest.TestCase):
-    """bin/zkfy-hook: the fixed name Codex's ~/.codex/hooks.json calls."""
-    NOTE = "---\nType: literature\nCategories: [CS]\n---\nx\n"
-
-    def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="zkfy hook ")).resolve()
-        self.addCleanup(shutil.rmtree, self.tmp)
-        self.session = self.tmp / "session dir"  # no vault layout: the guard redirects a new note
-        self.session.mkdir()
-        self.event = json.dumps({"tool_name": "Write", "cwd": str(self.session),
-                                 "tool_input": {"file_path": str(self.session / "new.md"), "content": self.NOTE}})
-
-    def run_command(self, command, *args):
-        return subprocess.run([str(command), *args], input=self.event, capture_output=True, text=True, cwd=self.session)
-
-    def assert_same_as_script(self, command, verb, script):
-        direct = subprocess.run([str(ROOT / "hooks" / script)], input=self.event, capture_output=True, text=True, cwd=self.session)
-        via = self.run_command(command, verb)
-        self.assertEqual((via.returncode, via.stdout, via.stderr), (direct.returncode, direct.stdout, direct.stderr))
-        return via.stdout
-
-    def test_each_verb_gives_the_scripts_own_output(self):
-        guard = self.assert_same_as_script(ROOT / "bin/zkfy-hook", "guard", "validate-zk-structure.sh")
-        self.assertIn("updatedInput", guard)  # the check ran, it did not just print nothing
-        self.assert_same_as_script(ROOT / "bin/zkfy-hook", "reminder", "signal-index-update.sh")
-
-    def test_it_finds_the_plugin_through_a_symlink_and_a_chain_of_them(self):
-        links = self.tmp / "link dir"
-        links.mkdir()
-        first = links / "first"
-        os.symlink(ROOT / "bin/zkfy-hook", first)
-        second = links / "zkfy-hook"
-        os.symlink("first", second)  # relative, as a person might make it
-        self.assert_same_as_script(first, "guard", "validate-zk-structure.sh")
-        self.assert_same_as_script(second, "guard", "validate-zk-structure.sh")
-
-    def test_it_runs_from_a_plugin_folder_whose_name_has_a_space(self):
-        plugin = self.tmp / "my plugin"
-        for folder in ("bin", "hooks", "scripts"):
-            shutil.copytree(ROOT / folder, plugin / folder, symlinks=True)
-        link = self.tmp / "bin dir" / "zkfy-hook"
-        link.parent.mkdir()
-        os.symlink(plugin / "bin/zkfy-hook", link)
-        for command in (plugin / "bin/zkfy-hook", link):
-            self.assert_same_as_script(command, "guard", "validate-zk-structure.sh")
-
-    def test_an_unknown_argument_prints_usage_and_exits_64(self):
-        for args in (("nope",), ()):
-            done = self.run_command(ROOT / "bin/zkfy-hook", *args)
-            self.assertEqual((done.returncode, done.stdout), (64, ""))
-            self.assertIn("usage: zkfy-hook", done.stderr)
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -50,7 +50,7 @@ class PortableTest(unittest.TestCase):
         self.assertFalse((ROOT / "commands").exists())
 
     def test_hook_commands_quote_the_path_variable(self):
-        hooks = json.loads((ROOT / "hooks/hooks.json").read_text())
+        hooks = json.loads((ROOT / "hooks/claude.json").read_text())
         for entries in hooks["hooks"].values():
             for entry in entries:
                 for h in entry["hooks"]:
@@ -73,10 +73,13 @@ class PortableTest(unittest.TestCase):
     def test_codex_manifest_loads_skills_and_the_server_but_no_hooks(self):
         codex = json.loads((ROOT / ".codex-plugin/plugin.json").read_text())
         self.assertEqual((codex["skills"], codex["mcpServers"]), ("./skills/", "./.mcp.json"))
-        self.assertEqual(codex["hooks"], [], "an empty list stops Codex loading hooks/hooks.json, which codex.json replaces")
+        self.assertEqual(codex["hooks"], [])
+        self.assertFalse((ROOT / "hooks/hooks.json").exists(), "Codex loads that name whatever its manifest says")
+        claude = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())
+        self.assertEqual(claude["hooks"], "./hooks/claude.json")
 
     def test_codex_hooks_run_the_same_scripts_on_the_same_events_and_matchers(self):
-        claude = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]
+        claude = json.loads((ROOT / "hooks/claude.json").read_text())["hooks"]
         codex = json.loads((ROOT / "hooks/codex.json").read_text())["hooks"]
         self.assertEqual(set(codex), set(claude))
         verbs = {"validate-zk-structure.sh": "guard", "signal-index-update.sh": "reminder"}
@@ -96,7 +99,7 @@ class PortableTest(unittest.TestCase):
             self.assertEqual(server["url"], agy[name].get("serverUrl") or agy[name].get("url"))
 
     def test_antigravity_hooks_run_the_scripts_claude_runs_by_relative_path(self):
-        claude = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]
+        claude = json.loads((ROOT / "hooks/claude.json").read_text())["hooks"]
         scripts = {Path(h["command"].strip('"')).name for entries in claude.values() for e in entries for h in e["hooks"]}
         agy_tools = {"write_to_file", "replace_file_content", "multi_replace_file_content", "run_command",
                      "view_file", "list_dir", "find_by_name", "grep_search"}
@@ -120,7 +123,7 @@ class PortableTest(unittest.TestCase):
 
     def test_pi_extension_runs_the_same_scripts_and_registers_the_same_server(self):
         text = (ROOT / "extensions/zkfy.ts").read_text(encoding="utf-8")
-        claude = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]
+        claude = json.loads((ROOT / "hooks/claude.json").read_text())["hooks"]
         for script in {Path(h["command"].strip('"')).name for entries in claude.values() for e in entries for h in e["hooks"]}:
             self.assertIn(f'"{script}"', text, script)
         servers = json.loads((ROOT / ".mcp.json").read_text())["mcpServers"]
@@ -145,7 +148,6 @@ class PortableTest(unittest.TestCase):
             for ref in re.findall(r"`((?:agents|docs|reference)/[^`\s<>]+\.md)`", f.read_text(encoding="utf-8")):
                 self.assertFalse(ref.startswith("reference/"), f"{f.stem}: reference/ is gitignored")
                 self.assertTrue((ROOT / ref).exists(), f"{f.stem}: {ref} missing")
-
 
 
 class ZkfyHookTest(unittest.TestCase):

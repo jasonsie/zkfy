@@ -6,7 +6,7 @@
 # .claude/ does not make one. Nothing is written here.
 #
 # Two input shapes on stdin, told apart by the toolCall key:
-#   Claude Code, Codex and Pi's extension (extensions/zkfy.ts): {tool_input: {file_path}}.
+#   Claude Code, Codex (through bin/zkfy-hook) and Pi's extension (extensions/zkfy.ts): {tool_input: {file_path}}.
 #     Output: Claude Code's PostToolUse JSON (hookSpecificOutput.additionalContext) or nothing.
 #   Antigravity: {toolCall: {args: {TargetFile}}}. Output: {}, the only answer its PostToolUse
 #     takes, so the reminder goes to stderr; validate-zk-structure.sh carries it to the agent on

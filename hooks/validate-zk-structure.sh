@@ -7,7 +7,7 @@
 # a file that exists, and every path outside the root stay where they are.
 #
 # Two input shapes on stdin, told apart by the toolCall key:
-#   Claude Code, Codex and Pi's extension (extensions/zkfy.ts):
+#   Claude Code, Codex (through bin/zkfy-hook) and Pi's extension (extensions/zkfy.ts):
 #     {tool_name: Write|Edit, cwd, tool_input: {file_path, content}}; the root is the payload's
 #     cwd (the session's, so a git worktree resolves to itself), else the git work tree holding
 #     the file, never the hook's own pwd. With neither, nothing is redirected.

@@ -360,7 +360,7 @@ The plugin follows agent-setup's `portable-plugin` rules; a feature a CLI cannot
 | MCP server `notion` | yes (`.mcp.json`) | yes (`.mcp.json`) | yes, `extensions/zkfy.ts` registers it | yes (`mcp_config.json`) |
 | Agents (8) | yes | no plugin agents in Codex; skills read the agent file in the session | no subagents; skills read the agent file in the session | yes |
 
-`agy plugin validate --strict` reports three warnings by design: `.mcp.json`, `hooks/hooks.json` and `AGENTS.md` are the files Claude Code, Codex and the maintainers read, not Antigravity's.
+`agy plugin validate --strict` reports two warnings by design: `.mcp.json` and `AGENTS.md` are the files Claude Code, Codex and the maintainers read, not Antigravity's.
 
 A Claude Code cloud session is a fifth surface: it loads the plugin from `/opt/ai-plugins` through `CLAUDE_CODE_PLUGIN_DIRS` after `cloud/setup.sh` provisioned the environment; see [docs/cloud-session.md](docs/cloud-session.md).
 
@@ -414,7 +414,7 @@ zkfy/
 │   ├── clip_note.py             # clip-to-zk's file operations
 │   └── note_update.py           # note-update's and note-refresh's mechanical steps: resolve, edited, state, snapshot, repoint, land
 ├── hooks/
-│   ├── hooks.json               # PreToolUse / PostToolUse hooks (Claude Code)
+│   ├── claude.json              # PreToolUse / PostToolUse hooks (Claude Code; named in .claude-plugin/plugin.json)
 │   ├── codex.json               # The same hooks for ~/.codex/hooks.json: commands `~/.local/bin/zkfy-hook ...`
 │   ├── validate-zk-structure.sh # Vault structure guard
 │   └── signal-index-update.sh   # Catalog maintenance reminder
@@ -452,7 +452,7 @@ python3 -B -m unittest discover -s tests -p 'test_*.py'
 
 # The portable-plugin check (agent-setup's skill): no error in either validator
 claude plugin validate .
-agy plugin validate --strict .      # three warnings by design, see Support by CLI
+agy plugin validate --strict .      # two warnings by design, see Support by CLI
 
 # In a vault, end to end
 /zkfy:source-to-zk <test-source>

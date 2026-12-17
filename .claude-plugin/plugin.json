@@ -15,5 +15,6 @@
       "content-extraction",
       "diagrams",
       "automation"
-   ]
+   ],
+   "hooks": "./hooks/claude.json"
 }

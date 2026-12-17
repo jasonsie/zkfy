@@ -33,7 +33,7 @@ Obsidian. It cost too much:
    - This replaces the rule that `note-update` never reads its target off the uncommitted files.
 3. **In place.**
    - The agent edits the note in the vault's primary checkout, so Obsidian shows the result.
-   - In a repo whose worktree flow is on, this needs ai-dotfiles' in-place paths
+   - In a repo whose worktree flow is on, this needs agent-flow's in-place paths
      (`worktree-guard.inPlace`, set only by the person through `/worktree-flow --in-place`). Those let
      file edits through, and nothing else.
    - Every git step runs inside `note_update.py`.
@@ -64,7 +64,7 @@ Obsidian. It cost too much:
    - There is no PR review, approval or archive tag for a note update.
 8. **Checks kept.**
    - The ratchet pre-commit hook still runs.
-   - The small-commits rules still apply: `land` runs `ai-dotfiles commit check` itself, since a commit
+   - The small-commits rules still apply: `land` runs `agent-flow commit check` itself, since a commit
      made by a script never meets that hook.
    - The vault's Verify (fresh catalogs) is checked on HEAD before the push.
 

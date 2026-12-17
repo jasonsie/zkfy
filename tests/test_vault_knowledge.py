@@ -20,7 +20,7 @@ class VaultKnowledgeTest(unittest.TestCase):
         self.config = home / ".config/zkfy/knowledge.json"
         bin_dir = home / ".local/bin"
         bin_dir.mkdir(parents=True)
-        self.link = bin_dir / "vault-knowledge"  # the link ai-dotfiles makes from the pinned checkout
+        self.link = bin_dir / "vault-knowledge"  # the link agent-setup makes from the pinned checkout
         os.symlink(LAUNCHER, self.link)
         self.env = {**os.environ, "HOME": str(home), "ZKFY_KNOWLEDGE_CONFIG": str(self.config)}
 

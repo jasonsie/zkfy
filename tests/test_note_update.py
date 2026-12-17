@@ -82,9 +82,9 @@ class NoteUpdateTest(unittest.TestCase):
                       'esac\n'
                       'echo "gh: unexpected call" >&2\nexit 97\n')
         gh.chmod(0o755)
-        without_ai_dotfiles = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep)
-                                              if not (Path(d) / "ai-dotfiles").exists())
-        self.env = {**os.environ, "PATH": f"{self.bin}{os.pathsep}{without_ai_dotfiles}"}
+        without_agent_flow = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep)
+                                             if not (Path(d) / "agent-flow").exists())
+        self.env = {**os.environ, "PATH": f"{self.bin}{os.pathsep}{without_agent_flow}"}
         self.gh_used = False
         self.git(base, "init", "-q", "--bare", "-b", "main", str(self.origin))
         self.git(base, "init", "-q", "-b", "main", str(self.vault))
@@ -692,7 +692,7 @@ class NoteUpdateTest(unittest.TestCase):
         result = self.ok("land", NOTE, "--message-file", self.message())
         self.assertEqual((result["branch"], result["base"], result["pushed"], result["merged_via"], result["rebased"]),
                          ("main", "main", "main", None, False))
-        self.assertEqual(result["small_commits"], "ai-dotfiles is not installed; the small-commits check was not run")
+        self.assertEqual(result["small_commits"], "agent-flow is not installed; the small-commits check was not run")
         (commit,) = result["commits"]
         self.assertEqual(self.new_commits(before), "1")
         self.assertEqual((self.git(self.vault, "rev-parse", "HEAD"), self.origin_main()), (commit, commit))
@@ -739,7 +739,7 @@ class NoteUpdateTest(unittest.TestCase):
         self.refused("land", NOTE, "--message-file", self.message(), why="detached HEAD")
 
     def test_land_refuses_when_the_small_commits_check_fails(self):
-        check = self.bin / "ai-dotfiles"
+        check = self.bin / "agent-flow"
         check.write_text('#!/bin/sh\necho "subject too long"\nexit 1\n')
         check.chmod(0o755)
         self.prepared_run()
@@ -750,8 +750,8 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertEqual(self.git(self.vault, "diff", "--cached", "--name-only"), "")
         self.assertEqual(self.origin_main(), before[0])
 
-    def test_land_runs_the_small_commits_check_when_ai_dotfiles_is_installed(self):
-        check = self.bin / "ai-dotfiles"
+    def test_land_runs_the_small_commits_check_when_agent_flow_is_installed(self):
+        check = self.bin / "agent-flow"
         check.write_text('#!/bin/sh\nexit 0\n')
         check.chmod(0o755)
         self.prepared_run()

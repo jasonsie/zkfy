@@ -226,7 +226,7 @@ Change one existing note and land it on `main` without hand-running git.
 /zkfy:note-update [path | filename | alias] ["instruction"] [--vault <root>]
 ```
 
-Type instructions into the note as `<r:…>` lines, each above the block it is about, or give one in the command. With no note named, it takes the note you edited (those with `<r:` lines first; a pick list when there are several). The agent snapshots the note, edits it in place in your vault, and removes every `<r:` line, so Obsidian shows the final version at the one review gate. With no instruction after your own Obsidian edit, it lands that edit. With neither, it lists the note's structural defects for you to pick fixes from. Links to a heading the change renamed or removed are repointed in the same commit; one map line changes only when you approve it. "Approve" makes one commit (the ratchet hook and the small-commits check run) and pushes it to `main`; on another branch it pushes that branch and merges it into `main`. Stop puts every file back byte for byte. It needs ai-dotfiles' in-place paths for the vault (`/worktree-flow --in-place "<globs>"`), and `gh` only to merge a side branch that cannot fast-forward. Design: `docs/ADR/0008-in-place-note-updates.md`.
+Type instructions into the note as `<r:…>` lines, each above the block it is about, or give one in the command. With no note named, it takes the note you edited (those with `<r:` lines first; a pick list when there are several). The agent snapshots the note, edits it in place in your vault, and removes every `<r:` line, so Obsidian shows the final version at the one review gate. With no instruction after your own Obsidian edit, it lands that edit. With neither, it lists the note's structural defects for you to pick fixes from. Links to a heading the change renamed or removed are repointed in the same commit; one map line changes only when you approve it. "Approve" makes one commit (the ratchet hook and the small-commits check run) and pushes it to `main`; on another branch it pushes that branch and merges it into `main`. Stop puts every file back byte for byte. It needs agent-flow's in-place paths for the vault (`/worktree-flow --in-place "<globs>"`), and `gh` only to merge a side branch that cannot fast-forward. Design: `docs/ADR/0008-in-place-note-updates.md`.
 
 #### `note-refresh` — Refresh a note after your hand edit
 
@@ -347,12 +347,12 @@ Examples:
 
 ## Support by CLI
 
-The plugin follows ai-dotfiles' `portable-plugin` rules; a feature a CLI cannot load as shipped is a gap, named here until a release fills it.
+The plugin follows agent-setup's `portable-plugin` rules; a feature a CLI cannot load as shipped is a gap, named here until a release fills it.
 
 | | Claude Code | Codex | Pi | Antigravity |
 |---|---|---|---|---|
 | Skills (13) | yes, as `/zkfy:<skill>` | yes | yes, as `/skill:<skill>` | yes, as `/<skill>` |
-| `note-update`'s and `note-refresh`'s gates and landing (needs ai-dotfiles' in-place paths; `gh` for a side branch) | yes, gates as dialogs | yes, gates as plain-text replies | yes, gates as plain-text replies | yes, gates as plain-text replies |
+| `note-update`'s and `note-refresh`'s gates and landing (needs agent-flow's in-place paths; `gh` for a side branch) | yes, gates as dialogs | yes, gates as plain-text replies | yes, gates as plain-text replies | yes, gates as plain-text replies |
 | `vault-knowledge` on PATH | the plugin's `bin/` | a link you make | a link you make | a link you make |
 | Hooks (vault guard, catalog reminder) | yes | yes, after trusting them once in `/hooks` | yes, through `extensions/zkfy.ts` | yes (`hooks.json`); the reminder arrives with the write's approval, since Antigravity's PostToolUse carries nothing back to the agent |
 | MCP server `notion` | yes (`.mcp.json`) | yes (`.mcp.json`) | yes, `extensions/zkfy.ts` registers it | yes (`mcp_config.json`) |
@@ -444,7 +444,7 @@ Each agent has a single, clear purpose and standardized terminal output formatti
 # Unit tests: knowledge, reorg, clip_note, the launcher, the hooks in every CLI's shape, the Pi extension (needs node), the portable-plugin invariants
 python3 -B -m unittest discover -s tests -p 'test_*.py'
 
-# The portable-plugin check (ai-dotfiles' skill): no error in either validator
+# The portable-plugin check (agent-setup's skill): no error in either validator
 claude plugin validate .
 agy plugin validate --strict .      # three warnings by design, see Support by CLI
 

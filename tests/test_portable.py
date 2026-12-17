@@ -101,8 +101,7 @@ class PortableTest(unittest.TestCase):
     def test_antigravity_hooks_run_the_scripts_claude_runs_by_relative_path(self):
         claude = json.loads((ROOT / "hooks/claude.json").read_text())["hooks"]
         scripts = {Path(h["command"].strip('"')).name for entries in claude.values() for e in entries for h in e["hooks"]}
-        agy_tools = {"write_to_file", "replace_file_content", "multi_replace_file_content", "run_command",
-                     "view_file", "list_dir", "find_by_name", "grep_search"}
+        agy_tools = {"write_file", "edit_file", "read_file", "run_command"}  # it matches verbatim: a retired name never fires
         seen = set()
         for group, events in json.loads((ROOT / "hooks.json").read_text()).items():
             self.assertTrue(re.fullmatch(r"[a-z0-9-]+", group), group)

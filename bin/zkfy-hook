@@ -21,38 +21,43 @@ SECTION = re.compile(r"^\*\*\* (Add File|Update File|Delete File|Move to): (.+?)
 
 
 def ask(verb, event):
-    """What the script says about one event: its hookSpecificOutput, or {}."""
-    done = subprocess.run([str(HOOKS / SCRIPTS[verb])], input=json.dumps(event), stdout=subprocess.PIPE, text=True)
-    return json.loads(done.stdout)["hookSpecificOutput"] if done.stdout.strip() else {}
+    """What the script says about one event: its hookSpecificOutput, or {} (also when the script fails)."""
+    try:
+        done = subprocess.run([str(HOOKS / SCRIPTS[verb])], input=json.dumps(event), stdout=subprocess.PIPE, text=True)
+        said = json.loads(done.stdout)["hookSpecificOutput"] if done.stdout.strip() else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    return said if isinstance(said, dict) else {}
 
 
 def files(lines):
-    """[(line number of the header, kind, path, content)]; only an added file has its whole content in the patch."""
+    """[(the header's match, kind, path, content)]; only an added file has its whole content in the patch."""
     found = []
     for number, line in enumerate(lines):
         header = SECTION.match(line)
         if header:
-            found.append((number, header[1], header[2], []))
+            found.append(((number, header.span(2)), header[1], header[2], []))
         elif found and found[-1][1] == "Add File" and line.startswith("+"):
-            found[-1][3].append(line[1:])
-    return [(number, kind, path, "\n".join(content)) for number, kind, path, content in found]
+            found[-1][3].append(line[1:].rstrip("\r"))
+    return [(place, kind, path, "\n".join(content)) for place, kind, path, content in found]
 
 
 def answer(verb, event):
     """The one hookSpecificOutput for a patch, or {}: the first refusal, else the new paths and every note."""
     folder = event.get("cwd") or os.getcwd()
     lines = event["tool_input"]["command"].split("\n")
-    said, notes, moved = {}, [], False
-    for number, kind, path, content in files(lines):
+    said, notes, moved = {}, [], set()
+    for (number, (start, end)), kind, path, content in files(lines):
         tool_input = {"file_path": os.path.normpath(os.path.join(folder, path))}
         if kind == "Add File":
             tool_input["content"] = content
         one = ask(verb, {**event, "tool_name": "Write" if kind == "Add File" else "Edit", "tool_input": tool_input})
         if one.get("permissionDecision") == "deny":
             return one
-        if "updatedInput" in one:
-            lines[number] = "*** Add File: " + os.path.relpath(one["updatedInput"]["file_path"], folder)
-            moved = True
+        target = one.get("updatedInput", {}).get("file_path")
+        if target and target not in moved:  # two notes of one name: the second stays where the patch put it
+            lines[number] = lines[number][:start] + os.path.relpath(target, folder) + lines[number][end:]
+            moved.add(target)
         if one.get("additionalContext") and one["additionalContext"] not in notes:
             notes.append(one["additionalContext"])
         said = one or said
@@ -70,8 +75,14 @@ def main(argv):
     if len(argv) != 1 or argv[0] not in SCRIPTS:
         print("usage: zkfy-hook guard|reminder", file=sys.stderr)
         return 64
-    event = json.load(sys.stdin)
-    patch = event.get("tool_name") == "apply_patch"
+    try:
+        event = json.load(sys.stdin)
+    except ValueError:
+        return 0  # nothing to judge; a hook never stops a call because it could not read it
+    if not isinstance(event, dict):
+        return 0
+    tool_input = event.get("tool_input")
+    patch = event.get("tool_name") == "apply_patch" and isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str)
     output = answer(argv[0], event) if patch else ask(argv[0], event)
     if output:
         print(json.dumps({"hookSpecificOutput": output}, ensure_ascii=False))

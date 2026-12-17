@@ -103,6 +103,32 @@ class CodexPatchTest(unittest.TestCase):
         self.assertEqual(said["updatedInput"], {"command": "*** Begin Patch\n" + self.added("output/new.md") + other + "*** End Patch\n"})
         self.assertIn("no vault structure", said["additionalContext"])
 
+    def test_only_the_path_of_a_moved_note_changes(self):
+        crlf = self.added("new.md ").replace("\n", "\r\n")
+        command = self.ask("guard", self.plain, crlf)["updatedInput"]["command"]
+        self.assertEqual(command, "*** Begin Patch\n" + crlf.replace("new.md", "output/new.md") + "*** End Patch\n")
+        twice = self.ask("guard", self.plain, self.added("a/n.md"), self.added("b/n.md"))["updatedInput"]["command"]
+        self.assertEqual(twice, "*** Begin Patch\n" + self.added("output/n.md") + self.added("b/n.md") + "*** End Patch\n")
+
+    def test_an_event_it_cannot_read_passes_in_silence(self):
+        for text in ("", "not json", "[]", "null", '{"tool_name": "apply_patch"}',
+                     '{"tool_name": "apply_patch", "tool_input": {"command": 7}}'):
+            for verb in ("guard", "reminder"):
+                done = subprocess.run([str(ROOT / "bin/zkfy-hook"), verb], input=text, capture_output=True, text=True)
+                self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""), (text, verb))
+
+    def test_a_script_that_fails_for_one_file_still_lets_the_others_be_judged(self):
+        plugin = self.tmp / "copy"
+        for folder in ("bin", "hooks", "scripts"):
+            shutil.copytree(ROOT / folder, plugin / folder)
+        script = plugin / "hooks/validate-zk-structure.sh"
+        script.write_text("#!/usr/bin/env bash\ninput=$(cat)\ncase $input in *broken*) echo oops; exit 1;; esac\n"
+                          + script.read_text().replace("input=$(cat)", "", 1))
+        command = "*** Begin Patch\n" + self.added("111.cs/broken.md") + self.added("raw/S.md") + "*** End Patch\n"
+        event = {"tool_name": "apply_patch", "cwd": str(self.vault), "tool_input": {"command": command}}
+        done = subprocess.run([str(plugin / "bin/zkfy-hook"), "guard"], input=json.dumps(event), capture_output=True, text=True)
+        self.assertEqual(json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+
     def test_a_file_that_is_no_note_is_left_alone(self):
         self.assertEqual(self.ask("guard", self.plain, "*** Add File: new.md\n+# Readme\n", "*** Delete File: x.py\n"), {})
 

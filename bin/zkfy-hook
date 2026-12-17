@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# zkfy-hook: the plugin's two hooks under one fixed name, for Codex's ~/.codex/hooks.json.
+# Codex trusts a plugin's own hooks only for one plugin version; a hook in ~/.codex/hooks.json
+# is trusted by the hash of its entry, so an entry naming this link keeps its trust through
+# updates. Usage: zkfy-hook guard | reminder; the hook's JSON event stays on stdin.
+set -eu
+
+source=${BASH_SOURCE[0]}
+while [ -L "$source" ]; do  # no readlink -f on bash 3.2 era macOS
+  target=$(readlink "$source")
+  case $target in
+    /*) source=$target ;;
+    *) source=$(dirname "$source")/$target ;;
+  esac
+done
+plugin_root=$(cd "$(dirname "$source")/.." && pwd)
+
+case ${1-} in
+  guard) exec "$plugin_root/hooks/validate-zk-structure.sh" ;;
+  reminder) exec "$plugin_root/hooks/signal-index-update.sh" ;;
+  *)
+    echo "usage: zkfy-hook guard|reminder" >&2
+    exit 64
+    ;;
+esac

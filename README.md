@@ -121,6 +121,8 @@ Claude Code puts the plugins' `bin/` folders on PATH. In the other CLIs, link `b
 from this plugin and `bin/web-clipper` from web-clipper into a folder on your PATH yourself. A link
 in a folder earlier on PATH wins over Claude Code's, so move it to the new release too.
 
+Codex runs the hooks from `~/.codex/hooks.json`, not from the plugin: Codex trusts a plugin's own hooks only for one plugin version. agent-setup merges `hooks/codex.json` into that file and links `bin/zkfy-hook` into `~/.local/bin`; you then trust the two hooks once in `/hooks`, and they keep that trust through updates. By hand: merge `hooks/codex.json` into `~/.codex/hooks.json` and link `bin/zkfy-hook` as `~/.local/bin/zkfy-hook`.
+
 ### Cloud sessions
 
 A Claude Code cloud session installs no plugins. To run `source-to-zk` from the Claude app on
@@ -353,8 +355,8 @@ The plugin follows agent-setup's `portable-plugin` rules; a feature a CLI cannot
 |---|---|---|---|---|
 | Skills (13) | yes, as `/zkfy:<skill>` | yes | yes, as `/skill:<skill>` | yes, as `/<skill>` |
 | `note-update`'s and `note-refresh`'s gates and landing (needs agent-flow's in-place paths; `gh` for a side branch) | yes, gates as dialogs | yes, gates as plain-text replies | yes, gates as plain-text replies | yes, gates as plain-text replies |
-| `vault-knowledge` on PATH | the plugin's `bin/` | a link you make | a link you make | a link you make |
-| Hooks (vault guard, catalog reminder) | yes | yes, after trusting them once in `/hooks` | yes, through `extensions/zkfy.ts` | yes (`hooks.json`); the reminder arrives with the write's approval, since Antigravity's PostToolUse carries nothing back to the agent |
+| `vault-knowledge` on PATH | the plugin's `bin/` | a link you make (agent-setup makes it, and the `zkfy-hook` link the hooks need) | a link you make | a link you make |
+| Hooks (vault guard, catalog reminder) | yes | yes, from `hooks/codex.json`: agent-setup puts them in `~/.codex/hooks.json`, and you trust them once in `/hooks` (they keep that trust through updates) | yes, through `extensions/zkfy.ts` | yes (`hooks.json`); the reminder arrives with the write's approval, since Antigravity's PostToolUse carries nothing back to the agent |
 | MCP server `notion` | yes (`.mcp.json`) | yes (`.mcp.json`) | yes, `extensions/zkfy.ts` registers it | yes (`mcp_config.json`) |
 | Agents (8) | yes | no plugin agents in Codex; skills read the agent file in the session | no subagents; skills read the agent file in the session | yes |
 
@@ -373,13 +375,16 @@ zkfy/
 │   └── marketplace.json         # Marketplace listing (no version of its own)
 ├── .antigravity-plugin/
 │   └── plugin.json              # Antigravity's native manifest: loads the plugin as is
+├── .codex-plugin/
+│   └── plugin.json              # Codex's manifest: skills and the server, no hooks (those come from hooks/codex.json)
 ├── .mcp.json                    # Notion MCP server for Claude Code and Codex
 ├── mcp_config.json              # The same server for Antigravity
 ├── hooks.json                   # The hooks for Antigravity: relative paths, run from the plugin root
 ├── extensions/
 │   └── zkfy.ts                  # Pi: the two hooks around write and edit, and the Notion server
 ├── bin/
-│   └── vault-knowledge          # The knowledge CLI on PATH: bind, unbind, then knowledge.py's commands
+│   ├── vault-knowledge          # The knowledge CLI on PATH: bind, unbind, then knowledge.py's commands
+│   └── zkfy-hook                # guard | reminder: runs the hook scripts by a fixed name, for Codex's ~/.codex/hooks.json
 ├── agents/
 │   ├── video-agent.md            # Video transcript extraction
 │   ├── markdown-file-agent.md    # Content extraction + Markdown conversion
@@ -409,7 +414,8 @@ zkfy/
 │   ├── clip_note.py             # clip-to-zk's file operations
 │   └── note_update.py           # note-update's and note-refresh's mechanical steps: resolve, edited, state, snapshot, repoint, land
 ├── hooks/
-│   ├── hooks.json               # PreToolUse / PostToolUse hooks (Claude Code, Codex)
+│   ├── hooks.json               # PreToolUse / PostToolUse hooks (Claude Code)
+│   ├── codex.json               # The same hooks for ~/.codex/hooks.json: commands `~/.local/bin/zkfy-hook ...`
 │   ├── validate-zk-structure.sh # Vault structure guard
 │   └── signal-index-update.sh   # Catalog maintenance reminder
 └── tests/                       # unittest: knowledge, reorg, clip_note, note_update, the launcher, the hooks, the Pi extension, the portable invariants

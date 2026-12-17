@@ -6,6 +6,13 @@
     "name": "Jason"
   },
   "license": "MIT",
+  "keywords": [
+    "zettelkasten",
+    "knowledge-management",
+    "content-extraction",
+    "diagrams",
+    "automation"
+  ],
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "hooks": []

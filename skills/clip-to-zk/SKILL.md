@@ -192,7 +192,7 @@ Skip Steps 11–12 when `worktree-guard.flow` is not `true` (`<W> = <V>`).
    - Write the commit message outside `<V>` and `<W>` (scratchpad or `mktemp`) per `small-commits` (`docs(<scope>): clip <title>` + `Why:`, `Scope:`, `Verified:` trailers).
    - **Single commit by default** when staged changes are under 300 lines: `git -C "<W>" commit -F "<msg-file>"`. If staged changes exceed 300 lines, split approved backlinks/MOC into a second commit (for a verbatim clip note whose body alone exceeds 300 lines, stop and ask the user — never bypass hooks on your own).
 2. **Verify catalog freshness in `<W>`:** `KNOW build --check` must return `differences: []`.
-3. **Push, open PR & delete `<W>`:** write the PR body (per the `pr` skill) outside `<V>` and `<W>`, then run:
+3. **Push, open PR & delete `<W>`:** write the PR body (per the `matt-pr` skill) outside `<V>` and `<W>`, then run:
    ```bash
    cd "<W>" && agent-flow ship-pr --title "<PR title>" --body-file "<body-file>"
    ```

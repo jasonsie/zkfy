@@ -239,7 +239,7 @@ Skip this phase only when `worktree-guard.flow` is not `true` (`<W> = <V>`).
    - **Single commit by default** when staged changes are under 300 lines: `git -C "<W>" commit -F "<msg-file>"`.
    - **Over 300 lines:** split cleanly by concern (durable `raw/` clip → new note → approved backlinks/MOC) so each commit stays under 300 lines. Never bypass hooks with `--no-verify`.
 2. **Verify catalog freshness in `<W>`:** run `KNOW build --check` — must return `differences: []`.
-3. **Push, open PR & delete `<W>`:** write the PR body (per the `pr` skill) outside `<V>` and `<W>`, then run:
+3. **Push, open PR & delete `<W>`:** write the PR body (per the `matt-pr` skill) outside `<V>` and `<W>`, then run:
    ```bash
    cd "<W>" && agent-flow ship-pr --title "<PR title>" --body-file "<body-file>"
    ```

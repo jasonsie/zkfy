@@ -62,7 +62,7 @@ class PortableTest(unittest.TestCase):
         market = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text())
         self.assertEqual((agy["name"], agy["version"]), (claude["name"], claude["version"]))
         codex = json.loads((ROOT / ".codex-plugin/plugin.json").read_text())
-        for key in ("name", "version", "description", "author", "license"):
+        for key in ("name", "version", "description", "author", "license", "keywords"):
             self.assertEqual(codex[key], claude[key], key)
         self.assertTrue(re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", agy["name"]))
         entries = [e for e in market["plugins"] if e["name"] == claude["name"]]

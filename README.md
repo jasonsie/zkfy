@@ -93,7 +93,9 @@ your-vault/
 
 ### Install the plugin
 
-Install it through each CLI's own plugin manager, at a release tag (`zkfy--v<version>`):
+[agent-setup](https://github.com/jasonsie/agent-setup) installs the plugin in all four CLIs, links its commands into `~/.local/bin` and sets up Codex's hooks.
+
+By hand, install it through each CLI's own plugin manager, at a release tag (`zkfy--v<version>`):
 
 ```bash
 # Claude Code: both marketplaces at their tags, then zkfy; web-clipper comes with it as a dependency
@@ -121,7 +123,7 @@ Claude Code puts the plugins' `bin/` folders on PATH. In the other CLIs, link `b
 from this plugin and `bin/web-clipper` from web-clipper into a folder on your PATH yourself. A link
 in a folder earlier on PATH wins over Claude Code's, so move it to the new release too.
 
-Codex runs the hooks from `~/.codex/hooks.json`, not from the plugin: Codex trusts a plugin's own hooks only for one plugin version. agent-setup merges `hooks/codex.json` into that file and links `bin/zkfy-hook` into `~/.local/bin`; you then trust the two hooks once in `/hooks`, and they keep that trust through updates. By hand: merge `hooks/codex.json` into `~/.codex/hooks.json` and link `bin/zkfy-hook` as `~/.local/bin/zkfy-hook`.
+Codex runs the hooks from `~/.codex/hooks.json`, not from the plugin: Codex trusts a plugin's own hooks only for one plugin version. agent-setup merges `hooks/codex.json` into that file and links `bin/zkfy-hook` into `~/.local/bin`; you then trust the two hooks once in `/hooks`, and they keep that trust through updates. By hand: merge `hooks/codex.json` into `~/.codex/hooks.json` and link `bin/zkfy-hook` as `~/.local/bin/zkfy-hook`. Turning the plugin off in Codex does not turn these two hooks off: take their entries out of `~/.codex/hooks.json` too.
 
 ### Cloud sessions
 
@@ -355,7 +357,7 @@ The plugin follows agent-setup's `portable-plugin` rules; a feature a CLI cannot
 |---|---|---|---|---|
 | Skills (13) | yes, as `/zkfy:<skill>` | yes | yes, as `/skill:<skill>` | yes, as `/<skill>` |
 | `note-update`'s and `note-refresh`'s gates and landing (needs agent-flow's in-place paths; `gh` for a side branch) | yes, gates as dialogs | yes, gates as plain-text replies | yes, gates as plain-text replies | yes, gates as plain-text replies |
-| `vault-knowledge` on PATH | the plugin's `bin/` | a link you make (agent-setup makes it, and the `zkfy-hook` link the hooks need) | a link you make | a link you make |
+| `vault-knowledge` on PATH | the plugin's `bin/` | a link in `~/.local/bin`, as is the `zkfy-hook` its hooks need | a link in `~/.local/bin` | a link in `~/.local/bin` |
 | Hooks (vault guard, catalog reminder) | yes | yes, from `hooks/codex.json`: agent-setup puts them in `~/.codex/hooks.json`, and you trust them once in `/hooks` (they keep that trust through updates) | yes, through `extensions/zkfy.ts` | yes (`hooks.json`); the reminder arrives with the write's approval, since Antigravity's PostToolUse carries nothing back to the agent |
 | MCP server `notion` | yes (`.mcp.json`) | yes (`.mcp.json`) | yes, `extensions/zkfy.ts` registers it | yes (`mcp_config.json`) |
 | Agents (8) | yes | no plugin agents in Codex; skills read the agent file in the session | no subagents; skills read the agent file in the session | yes |

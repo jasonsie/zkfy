@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Write|Edit)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.local/bin/zkfy-hook guard || true"
+          }
+        ],
+        "description": "Respect scoped vault policy without redirecting files; outside a vault, send only a new note (by its frontmatter) inside the session's cwd to ./output/, never an existing file"
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(Write|Edit)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.local/bin/zkfy-hook reminder || true"
+          }
+        ],
+        "description": "Remind about separate generated-only maintenance after eligible note/map edits; exclude source paths"
+      }
+    ]
+  }
+}

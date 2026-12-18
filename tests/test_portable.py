@@ -4,6 +4,9 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 import yaml
@@ -47,7 +50,7 @@ class PortableTest(unittest.TestCase):
         self.assertFalse((ROOT / "commands").exists())
 
     def test_hook_commands_quote_the_path_variable(self):
-        hooks = json.loads((ROOT / "hooks/hooks.json").read_text())
+        hooks = json.loads((ROOT / "hooks/claude.json").read_text())
         for entries in hooks["hooks"].values():
             for entry in entries:
                 for h in entry["hooks"]:
@@ -58,11 +61,35 @@ class PortableTest(unittest.TestCase):
         agy = json.loads((ROOT / ".antigravity-plugin/plugin.json").read_text())
         market = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text())
         self.assertEqual((agy["name"], agy["version"]), (claude["name"], claude["version"]))
+        codex = json.loads((ROOT / ".codex-plugin/plugin.json").read_text())
+        for key in ("name", "version", "description", "author", "license", "keywords"):
+            self.assertEqual(codex[key], claude[key], key)
         self.assertTrue(re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", agy["name"]))
         entries = [e for e in market["plugins"] if e["name"] == claude["name"]]
         self.assertEqual(len(entries), 1)
         self.assertNotIn("version", entries[0], "one version, in plugin.json")
         self.assertEqual(entries[0]["source"], "./")
+
+    def test_codex_manifest_loads_skills_and_the_server_but_no_hooks(self):
+        codex = json.loads((ROOT / ".codex-plugin/plugin.json").read_text())
+        self.assertEqual((codex["skills"], codex["mcpServers"]), ("./skills/", "./.mcp.json"))
+        self.assertEqual(codex["hooks"], [])
+        self.assertFalse((ROOT / "hooks/hooks.json").exists(), "Codex loads that name whatever its manifest says")
+        claude = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())
+        self.assertEqual(claude["hooks"], "./hooks/claude.json")
+
+    def test_codex_hooks_run_the_same_scripts_on_the_same_events_and_matchers(self):
+        claude = json.loads((ROOT / "hooks/claude.json").read_text())["hooks"]
+        codex = json.loads((ROOT / "hooks/codex.json").read_text())["hooks"]
+        self.assertEqual(set(codex), set(claude))
+        verbs = {"validate-zk-structure.sh": "guard", "signal-index-update.sh": "reminder"}
+        for event, entries in claude.items():
+            self.assertEqual(len(codex[event]), len(entries), event)
+            for entry, codex_entry in zip(entries, codex[event]):
+                self.assertEqual(codex_entry["matcher"], entry["matcher"])
+                (script,) = [Path(h["command"].strip('"')).name for h in entry["hooks"]]
+                (command,) = [h["command"] for h in codex_entry["hooks"]]
+                self.assertEqual(command, f"~/.local/bin/zkfy-hook {verbs[script]} || true")
 
     def test_mcp_servers_match_across_formats(self):
         claude = json.loads((ROOT / ".mcp.json").read_text())["mcpServers"]
@@ -72,10 +99,9 @@ class PortableTest(unittest.TestCase):
             self.assertEqual(server["url"], agy[name].get("serverUrl") or agy[name].get("url"))
 
     def test_antigravity_hooks_run_the_scripts_claude_runs_by_relative_path(self):
-        claude = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]
+        claude = json.loads((ROOT / "hooks/claude.json").read_text())["hooks"]
         scripts = {Path(h["command"].strip('"')).name for entries in claude.values() for e in entries for h in e["hooks"]}
-        agy_tools = {"write_to_file", "replace_file_content", "multi_replace_file_content", "run_command",
-                     "view_file", "list_dir", "find_by_name", "grep_search"}
+        agy_tools = {"write_file", "edit_file", "read_file", "run_command"}  # it matches verbatim: a retired name never fires
         seen = set()
         for group, events in json.loads((ROOT / "hooks.json").read_text()).items():
             self.assertTrue(re.fullmatch(r"[a-z0-9-]+", group), group)
@@ -96,7 +122,7 @@ class PortableTest(unittest.TestCase):
 
     def test_pi_extension_runs_the_same_scripts_and_registers_the_same_server(self):
         text = (ROOT / "extensions/zkfy.ts").read_text(encoding="utf-8")
-        claude = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]
+        claude = json.loads((ROOT / "hooks/claude.json").read_text())["hooks"]
         for script in {Path(h["command"].strip('"')).name for entries in claude.values() for e in entries for h in e["hooks"]}:
             self.assertIn(f'"{script}"', text, script)
         servers = json.loads((ROOT / ".mcp.json").read_text())["mcpServers"]

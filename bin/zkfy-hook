@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""zkfy-hook guard | reminder: the plugin's two hooks for Codex, under one fixed name.
+
+~/.codex/hooks.json calls it as ~/.local/bin/zkfy-hook (hooks/codex.json). Codex trusts an entry there by its hash,
+so an entry that names this link keeps its trust when the plugin is updated.
+
+Codex writes files with apply_patch: its event holds a patch, which may touch several files, and no file_path. The
+hook scripts know one file per call, so each file of the patch goes to the script as the Write or Edit it amounts to,
+and the answers are joined into one. Any other event goes to the script as it came. Python 3.9+, stdlib only.
+"""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+SCRIPTS = {"guard": "validate-zk-structure.sh", "reminder": "signal-index-update.sh"}
+HOOKS = Path(__file__).resolve().parent.parent / "hooks"
+SECTION = re.compile(r"^\*\*\* (Add File|Update File|Delete File|Move to): (.+?)\s*$")
+
+
+def ask(verb, event):
+    """What the script says about one event: its hookSpecificOutput, or {} (also when the script fails)."""
+    try:
+        done = subprocess.run([str(HOOKS / SCRIPTS[verb])], input=json.dumps(event), stdout=subprocess.PIPE, text=True)
+        said = json.loads(done.stdout)["hookSpecificOutput"] if done.stdout.strip() else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    return said if isinstance(said, dict) else {}
+
+
+def files(lines):
+    """[(the header's match, kind, path, content)]; only an added file has its whole content in the patch."""
+    found = []
+    for number, line in enumerate(lines):
+        header = SECTION.match(line)
+        if header:
+            found.append(((number, header.span(2)), header[1], header[2], []))
+        elif found and found[-1][1] == "Add File" and line.startswith("+"):
+            found[-1][3].append(line[1:].rstrip("\r"))
+    return [(place, kind, path, "\n".join(content)) for place, kind, path, content in found]
+
+
+def answer(verb, event):
+    """The one hookSpecificOutput for a patch, or {}: the first refusal, else the new paths and every note."""
+    folder = event.get("cwd") or os.getcwd()
+    lines = event["tool_input"]["command"].split("\n")
+    said, notes, moved = {}, [], set()
+    for (number, (start, end)), kind, path, content in files(lines):
+        tool_input = {"file_path": os.path.normpath(os.path.join(folder, path))}
+        if kind == "Add File":
+            tool_input["content"] = content
+        one = ask(verb, {**event, "tool_name": "Write" if kind == "Add File" else "Edit", "tool_input": tool_input})
+        if one.get("permissionDecision") == "deny":
+            return one
+        target = one.get("updatedInput", {}).get("file_path")
+        if target and target not in moved:  # two notes of one name: the second stays where the patch put it
+            lines[number] = lines[number][:start] + os.path.relpath(target, folder) + lines[number][end:]
+            moved.add(target)
+        if one.get("additionalContext") and one["additionalContext"] not in notes:
+            notes.append(one["additionalContext"])
+        said = one or said
+    if not said:
+        return {}
+    joined = {"hookEventName": said["hookEventName"]}
+    if moved:
+        joined.update(permissionDecision="allow", updatedInput={"command": "\n".join(lines)})
+    if notes:
+        joined["additionalContext"] = "\n".join(notes)
+    return joined
+
+
+def main(argv):
+    if len(argv) != 1 or argv[0] not in SCRIPTS:
+        print("usage: zkfy-hook guard|reminder", file=sys.stderr)
+        return 64
+    try:
+        event = json.load(sys.stdin)
+    except ValueError:
+        return 0  # nothing to judge; a hook never stops a call because it could not read it
+    if not isinstance(event, dict):
+        return 0
+    tool_input = event.get("tool_input")
+    patch = event.get("tool_name") == "apply_patch" and isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str)
+    output = answer(argv[0], event) if patch else ask(argv[0], event)
+    if output:
+        print(json.dumps({"hookSpecificOutput": output}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

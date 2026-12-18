@@ -37,7 +37,7 @@ No other note gains a link, except a backlink ticked in a run from the `note-ref
 - `KNOW` = `python3 -B <zkfy-root>/scripts/knowledge.py`, always with an explicit `--vault`.
 
 The edits happen in the primary checkout `<V>`.
-- **In-place paths.** The person sets them once with `/worktree-flow --in-place "<globs>"` (ai-dotfiles
+- **In-place paths.** The person sets them once with `/worktree-flow --in-place "<globs>"` (agent-flow's
   worktree-guard). If the guard refuses an edit with "name this work", they are not set: stop and say so.
 - **No worktree.** Never make one for this run.
 - **Git through `NU` only.** The session runs no git command that changes `<V>`.

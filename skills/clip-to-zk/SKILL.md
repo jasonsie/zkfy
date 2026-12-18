@@ -43,7 +43,7 @@ those as they are.
      2. Derive a short kebab-case `<slug>` (`[a-z0-9-]`, max ~40 chars) from the input without writing any file to `<V>`.
      3. Create the worktree off `origin`'s default branch before any write, as a command of its own:
         ```bash
-        ai-dotfiles worktree new docs/clip-<slug> --repo "<V>"
+        agent-flow worktree new docs/clip-<slug> --repo "<V>"
         ```
         Store the printed path as `<W>`. Every step below targets `<W>`.
    - **Otherwise** (cloud session `/opt/ai-plugins`, or non-worktree vault): set `<W> = <V>` and skip Steps 11–12.
@@ -192,25 +192,25 @@ Skip Steps 11–12 when `worktree-guard.flow` is not `true` (`<W> = <V>`).
    - Write the commit message outside `<V>` and `<W>` (scratchpad or `mktemp`) per `small-commits` (`docs(<scope>): clip <title>` + `Why:`, `Scope:`, `Verified:` trailers).
    - **Single commit by default** when staged changes are under 300 lines: `git -C "<W>" commit -F "<msg-file>"`. If staged changes exceed 300 lines, split approved backlinks/MOC into a second commit (for a verbatim clip note whose body alone exceeds 300 lines, stop and ask the user — never bypass hooks on your own).
 2. **Verify catalog freshness in `<W>`:** `KNOW build --check` must return `differences: []`.
-3. **Push, open PR & delete `<W>`:** write the PR body (per the `pr` skill) outside `<V>` and `<W>`, then run:
+3. **Push, open PR & delete `<W>`:** write the PR body (per the `matt-pr` skill) outside `<V>` and `<W>`, then run:
    ```bash
-   cd "<W>" && ai-dotfiles ship-pr --title "<PR title>" --body-file "<body-file>"
+   cd "<W>" && agent-flow ship-pr --title "<PR title>" --body-file "<body-file>"
    ```
    Store PR number `<n>` and URL. `ship-pr` runs the vault's Verify block, pushes `docs/clip-<slug>`, opens PR `#<n>`, and deletes `<W>`.
 4. **Zero-Leak Check (mandatory):** confirm `<W>` is absent from `git -C "<V>" worktree list` and `git -C "<V>" status --porcelain` matches the Step 1 baseline. If any file leaked into `<V>`, stop and report the exact paths.
-5. **Wait for user approval:** never run `ai-dotfiles approve <n>` automatically. Present PR `#<n>` and pause for refactors (Step 12) or `approve <n>`.
+5. **Wait for user approval:** never run `agent-flow approve <n>` automatically. Present PR `#<n>` and pause for refactors (Step 12) or `approve <n>`.
 
 ### 12. In-PR Refactors (same PR before approval)
 
 When the user requests changes to open PR `#<n>` before approving:
 
-1. `ai-dotfiles worktree pr <n> --repo "<V>"` → `<W_pr>`.
+1. `agent-flow worktree pr <n> --repo "<V>"` → `<W_pr>`.
 2. Apply requested edits strictly inside `<W_pr>` (remember: a clip note's body stays verbatim; edit only frontmatter, `### Links`, backlinks, or map lines).
 3. Validate with `python3 -B <zkfy-root>/scripts/knowledge.py --vault "<W_pr>" lint`.
 4. Stage and commit inside `<W_pr>` (`git -C "<W_pr>" add …` + `git -C "<W_pr>" commit -F "<msg-file>"`).
 5. Push onto the **same PR `#<n>`** and delete `<W_pr>`:
    ```bash
-   cd "<W_pr>" && ai-dotfiles ship-pr
+   cd "<W_pr>" && agent-flow ship-pr
    ```
 6. Re-run the Step 11 Zero-Leak Check (`<W_pr>` absent, `<V>` unchanged) and wait for approval (`approve <n>`).
 

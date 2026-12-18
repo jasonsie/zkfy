@@ -6,9 +6,9 @@
 # .claude/ does not make one. Nothing is written here.
 #
 # Two input shapes on stdin, told apart by the toolCall key:
-#   Claude Code, Codex and Pi's extension (extensions/zkfy.ts): {tool_input: {file_path}}.
+#   Claude Code, Codex (through bin/zkfy-hook) and Pi's extension (extensions/zkfy.ts): {tool_input: {file_path}}.
 #     Output: Claude Code's PostToolUse JSON (hookSpecificOutput.additionalContext) or nothing.
-#   Antigravity: {toolCall: {args: {TargetFile}}}. Output: {}, the only answer its PostToolUse
+#   Antigravity: {toolCall: {args: {Path}}}. Output: {}, the only answer its PostToolUse
 #     takes, so the reminder goes to stderr; validate-zk-structure.sh carries it to the agent on
 #     the preceding PreToolUse instead.
 set -euo pipefail
@@ -18,7 +18,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 
 if printf '%s' "$EVENT" | jq -e '.toolCall' >/dev/null 2>&1; then
   CLI=agy
-  FILE_PATH=$(printf '%s' "$EVENT" | jq -r '.toolCall.args.TargetFile // empty')
+  FILE_PATH=$(printf '%s' "$EVENT" | jq -r '.toolCall.args.Path // empty')
 else
   CLI=claude
   FILE_PATH=$(printf '%s' "$EVENT" | jq -r '.tool_input.file_path // empty')

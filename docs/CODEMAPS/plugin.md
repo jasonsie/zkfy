@@ -99,7 +99,7 @@ All eight declare `model: inherit`; skills delegate by having a general subagent
 | PreToolUse (Write/Edit .md) | `validate-zk-structure.sh` | A configured vault decides (deny for `raw/`); elsewhere, when the session's working directory is no vault, a new note (frontmatter with `Type:` and `Categories:`) inside it goes to `./output/`. The root is the payload's `cwd`, else the git work tree holding the file, never the hook's pwd. Other Markdown, edits, writes over an existing file and paths outside the root are left where they are |
 | PostToolUse (Write .md) | `signal-index-update.sh` | Remind about separate catalog maintenance after note writes (a vault is a folder with a built catalog, `.claude/index.md` or `.claude/index/manifest.json`; a bare `.claude/` is none) |
 
-One script per event, three ways in: `hooks/hooks.json` (Claude Code and Codex, `"${CLAUDE_PLUGIN_ROOT}"` quoted), the root `hooks.json` (Antigravity: relative paths, the plugin root as cwd, `toolCall.args.TargetFile`; its PostToolUse returns nothing to the agent, so the reminder rides on the PreToolUse allow) and `extensions/zkfy.ts` (Pi: `tool_call` and `tool_result` around `write` and `edit`, in Claude Code's shape). Each script tells the two payload shapes apart by the `toolCall` key; `tests/test_hooks.py` and `tests/test_pi_extension.py` cover them.
+One script per event, four ways in: `hooks/claude.json` (Claude Code, `"${CLAUDE_PLUGIN_ROOT}"` quoted), `hooks/codex.json` (Codex, merged into `~/.codex/hooks.json`: `bin/zkfy-hook` hands each file of an `apply_patch` patch to the script in Claude Code's shape), the root `hooks.json` (Antigravity: relative paths, the plugin root as cwd, `toolCall.args.Path`; its PostToolUse returns nothing to the agent, so the reminder rides on the PreToolUse allow) and `extensions/zkfy.ts` (Pi: `tool_call` and `tool_result` around `write` and `edit`, in Claude Code's shape). Each script tells the two payload shapes apart by the `toolCall` key; `tests/test_hooks.py`, `tests/test_zkfy_hook.py` and `tests/test_pi_extension.py` cover them.
 
 ## External Dependencies
 
@@ -135,18 +135,21 @@ All skills default to `.` (cwd). Domain folders are auto-discovered by scanning 
 ```
 zkfy/
   .claude-plugin/plugin.json     # Plugin manifest (the one version)
+  .codex-plugin/plugin.json      # Codex's manifest: skills and the server, no hooks
   .antigravity-plugin/plugin.json # Antigravity's native manifest
   .mcp.json, mcp_config.json     # Notion MCP server: Claude Code and Codex; Antigravity
   hooks.json                     # The hooks for Antigravity (relative paths, plugin root as cwd)
   extensions/zkfy.ts             # Pi: the hooks around write and edit, and the Notion server
   bin/vault-knowledge            # The knowledge CLI on PATH (bind, unbind, knowledge.py commands)
+  bin/zkfy-hook                  # guard | reminder: the two hooks for Codex, by a fixed name
   cloud/
     setup.sh                     # A Claude Code cloud environment's setup script: plugins, clipper CLI, Chromium
     session-start.sh             # The vault's SessionStart hook in the cloud: report, binding, PATH
   agents/                        # 8 agents, model: inherit
   skills/                        # 12 skills; the six entry points among them
   hooks/
-    hooks.json                   # PreToolUse + PostToolUse hooks (Claude Code, Codex)
+    claude.json                  # PreToolUse + PostToolUse hooks (Claude Code)
+    codex.json                   # The same hooks for ~/.codex/hooks.json
     validate-zk-structure.sh     # ZK structure validation
     signal-index-update.sh       # Auto-index signal (vault = built catalog)
   docs/agents/                   # Long-form detail an agent points at

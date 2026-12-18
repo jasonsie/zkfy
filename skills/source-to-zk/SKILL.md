@@ -63,7 +63,7 @@ Create a task list to track pipeline progress. Use TaskCreate to create these ta
 
 7. **Commit, open PR & verify zero leaks** (when worktree flow is active)
    - Subject: "Commit, open PR & verify zero leaks"
-   - Description: "Stage and commit in <W>, ship PR via ai-dotfiles ship-pr, confirm <W> removed and <V> untouched, then wait for user approval or same-PR refactors"
+   - Description: "Stage and commit in <W>, ship PR via agent-flow ship-pr, confirm <W> removed and <V> untouched, then wait for user approval or same-PR refactors"
    - ActiveForm: "Shipping PR and verifying zero leaks"
 
 8. **Report completion**
@@ -88,7 +88,7 @@ Create a task list to track pipeline progress. Use TaskCreate to create these ta
      2. Derive a short kebab-case `<slug>` (`[a-z0-9-]`, max ~40 chars) from the input without writing any file to `<V>`.
      3. Create the worktree off `origin`'s default branch before any write, as a command of its own:
         ```bash
-        ai-dotfiles worktree new docs/note-<slug> --repo "<V>"
+        agent-flow worktree new docs/note-<slug> --repo "<V>"
         ```
         Store the printed path as `<W>`. Every downstream phase, agent `Vault root`, and `web-clipper --vault "<W>"` targets `<W>`.
      4. If the input is a local file sitting untracked in `<V>` (e.g., a user-dropped `raw/` file), copy it into `<W>` at the same vault-relative path so `<W>` is self-contained.
@@ -239,15 +239,15 @@ Skip this phase only when `worktree-guard.flow` is not `true` (`<W> = <V>`).
    - **Single commit by default** when staged changes are under 300 lines: `git -C "<W>" commit -F "<msg-file>"`.
    - **Over 300 lines:** split cleanly by concern (durable `raw/` clip → new note → approved backlinks/MOC) so each commit stays under 300 lines. Never bypass hooks with `--no-verify`.
 2. **Verify catalog freshness in `<W>`:** run `KNOW build --check` — must return `differences: []`.
-3. **Push, open PR & delete `<W>`:** write the PR body (per the `pr` skill) outside `<V>` and `<W>`, then run:
+3. **Push, open PR & delete `<W>`:** write the PR body (per the `matt-pr` skill) outside `<V>` and `<W>`, then run:
    ```bash
-   cd "<W>" && ai-dotfiles ship-pr --title "<PR title>" --body-file "<body-file>"
+   cd "<W>" && agent-flow ship-pr --title "<PR title>" --body-file "<body-file>"
    ```
    Store the PR number `<n>` and URL. `ship-pr` runs the vault's Verify block, pushes `docs/note-<slug>`, opens PR `#<n>`, and deletes `<W>`.
 4. **Zero-Leak Check (mandatory):**
    - Run `git -C "<V>" worktree list` — confirm `<W>` is gone.
    - Run `git -C "<V>" status --porcelain` — confirm it matches the Step 1 baseline exactly (zero new or modified files leaked into `<V>`). If any file leaked, stop and report the leaked paths.
-5. **Wait for user approval:** never run `ai-dotfiles approve <n>` automatically. Present PR `#<n>` and wait for either refactor requests (Phase 5) or `approve <n>`.
+5. **Wait for user approval:** never run `agent-flow approve <n>` automatically. Present PR `#<n>` and wait for either refactor requests (Phase 5) or `approve <n>`.
 
 **Update task**: Mark "Commit, open PR & verify zero leaks" as `completed`
 
@@ -257,7 +257,7 @@ When the user asks to refactor, revise, or change links/MOCs on open PR `#<n>` b
 
 1. Check out the open PR's branch into a fresh worktree:
    ```bash
-   ai-dotfiles worktree pr <n> --repo "<V>"
+   agent-flow worktree pr <n> --repo "<V>"
    ```
    Store the printed path as `<W_pr>`.
 2. Apply the requested edits strictly inside `<W_pr>` (never `<V>`).
@@ -265,7 +265,7 @@ When the user asks to refactor, revise, or change links/MOCs on open PR `#<n>` b
 4. Stage and commit inside `<W_pr>` (`git -C "<W_pr>" add …` + `git -C "<W_pr>" commit -F "<msg-file>"`); the ratchet hook updates `<W_pr>/.claude/*`.
 5. Push onto the **same PR `#<n>`** and delete `<W_pr>`:
    ```bash
-   cd "<W_pr>" && ai-dotfiles ship-pr
+   cd "<W_pr>" && agent-flow ship-pr
    ```
    (`ship-pr` on a `worktree pr` checkout fast-forwards the open PR's branch without opening a new PR and deletes `<W_pr>`.)
 6. Re-run the Phase 4 Zero-Leak Check (`<W_pr>` absent, `<V>` unchanged) and wait for further feedback or `approve <n>`.

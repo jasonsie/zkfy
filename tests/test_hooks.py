@@ -27,7 +27,7 @@ def claude(tool, path, content="x"):
 
 
 def agy(tool, path, workspace, content="x"):
-    return {"toolCall": {"name": tool, "args": {"TargetFile": str(path), "CodeContent": content}},
+    return {"toolCall": {"name": tool, "args": {"Path": str(path), "Content": content}},
             "workspacePaths": [str(workspace)] if workspace else [], "conversationId": "t"}
 
 
@@ -73,7 +73,7 @@ class HookTest(unittest.TestCase):
         self.assertEqual(code, 0)
         return (json.loads(out) if out else None), err
 
-    # Claude Code's shape (Codex and the Pi extension send the same)
+    # Claude Code's shape (bin/zkfy-hook and the Pi extension send the same)
 
     def test_a_note_outside_a_vault_is_redirected_to_output(self):
         out = self.guard(claude("Write", self.plain / "note.md", NOTE), self.plain)["hookSpecificOutput"]
@@ -203,41 +203,41 @@ class HookTest(unittest.TestCase):
     # Antigravity's shape: run from the plugin root, the workspace stands in for the cwd
 
     def test_antigravity_redirects_through_overwrite(self):
-        out = self.guard(agy("write_to_file", self.plain / "note.md", self.plain, NOTE), ROOT)
+        out = self.guard(agy("write_file", self.plain / "note.md", self.plain, NOTE), ROOT)
         self.assertEqual(out["decision"], "allow")
-        self.assertEqual(out["overwrite"], {"TargetFile": str(self.plain / "output/note.md")})
+        self.assertEqual(out["overwrite"], {"Path": str(self.plain / "output/note.md")})
         self.assertIn("output", out["reason"])
 
     def test_antigravity_leaves_ordinary_markdown_and_edits_where_they_are(self):
-        self.assertEqual(self.guard(agy("write_to_file", self.plain / "docs/plan.md", self.plain, "# Plan\n"), ROOT), {"decision": "allow"})
-        edit = {"toolCall": {"name": "replace_file_content", "args": {"TargetFile": str(self.plain / "note.md"), "ReplacementContent": NOTE}},
+        self.assertEqual(self.guard(agy("write_file", self.plain / "docs/plan.md", self.plain, "# Plan\n"), ROOT), {"decision": "allow"})
+        edit = {"toolCall": {"name": "edit_file", "args": {"Path": str(self.plain / "note.md"), "Replacement": NOTE}},
                 "workspacePaths": [str(self.plain)], "conversationId": "t"}
         self.assertEqual(self.guard(edit, ROOT), {"decision": "allow"})
         self.assertFalse((self.plain / "output").exists())
 
     def test_antigravity_never_moves_an_existing_file_or_a_path_outside_the_workspace(self):
         (self.plain / "old.md").write_text("# old\n")
-        self.assertEqual(self.guard(agy("write_to_file", self.plain / "old.md", self.plain, NOTE), ROOT), {"decision": "allow"})
-        self.assertEqual(self.guard(agy("write_to_file", self.tmp / "elsewhere/pr.md", self.plain, NOTE), ROOT), {"decision": "allow"})
+        self.assertEqual(self.guard(agy("write_file", self.plain / "old.md", self.plain, NOTE), ROOT), {"decision": "allow"})
+        self.assertEqual(self.guard(agy("write_file", self.tmp / "elsewhere/pr.md", self.plain, NOTE), ROOT), {"decision": "allow"})
         self.assertFalse((self.plain / "output").exists())
 
     def test_antigravity_allows_other_tools_legacy_vaults_and_unknown_workspaces(self):
         self.assertEqual(self.guard(agy("run_command", self.plain / "note.md", self.plain), ROOT), {"decision": "allow"})
-        self.assertEqual(self.guard(agy("replace_file_content", self.legacy / "cs/n.md", self.legacy), ROOT), {"decision": "allow"})
-        self.assertEqual(self.guard(agy("write_to_file", self.plain / "note.md", None), ROOT), {"decision": "allow"})
+        self.assertEqual(self.guard(agy("edit_file", self.legacy / "cs/n.md", self.legacy), ROOT), {"decision": "allow"})
+        self.assertEqual(self.guard(agy("write_file", self.plain / "note.md", None), ROOT), {"decision": "allow"})
         self.assertFalse((self.plain / "output").exists())
 
     def test_antigravity_configured_vault_denies_raw_and_carries_the_reminder(self):
-        out = self.guard(agy("write_to_file", self.vault / "raw/x.md", self.vault), ROOT)
+        out = self.guard(agy("write_file", self.vault / "raw/x.md", self.vault), ROOT)
         self.assertEqual(out["decision"], "deny")
         self.assertIn("raw/", out["reason"])
-        out = self.guard(agy("write_to_file", self.vault / "111.cs/note.md", self.vault), ROOT)
+        out = self.guard(agy("write_file", self.vault / "111.cs/note.md", self.vault), ROOT)
         self.assertEqual(out["decision"], "allow")
         self.assertNotIn("overwrite", out)
         self.assertIn("vault-index/build", out["reason"])  # PostToolUse returns nothing to the agent there
 
     def test_antigravity_post_tool_use_answers_an_empty_object(self):
-        out, err = self.signal({"toolCall": {"name": "write_to_file", "args": {"TargetFile": str(self.plain / "output/note.md")}}}, ROOT)
+        out, err = self.signal({"toolCall": {"name": "write_file", "args": {"Path": str(self.plain / "output/note.md")}}}, ROOT)
         self.assertEqual(out, {})
         self.assertIn("vault-knowledge build", err)
 

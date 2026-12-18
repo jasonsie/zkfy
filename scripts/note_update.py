@@ -44,7 +44,7 @@ JSON object on stdout; a stop also prints its reason on stderr (and a difference
 Exit codes: 0 ok · 1 usage, git or environment · 2 refused ("error" says why; a land refused after its
 commit says what it left) · 3 resolve found several notes ("candidates"; pick one by its path).
 Python 3.9+: the standard library and zkfy's knowledge.py (scope policy, eligible notes, search); git;
-ai-dotfiles (`commit check`) and gh (a side branch that cannot fast-forward) when landing.
+agent-flow (`commit check`) and gh (a side branch that cannot fast-forward) when landing.
 """
 from __future__ import annotations
 
@@ -832,11 +832,11 @@ IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", 
 
 
 def small_commits_check(root, message_file):
-    """ai-dotfiles' small-commits verdict on committing what is staged with this message: (passed, text),
-    or (None, why) when ai-dotfiles is not installed. A commit run from a script never meets its hook."""
-    exe = shutil.which("ai-dotfiles")
+    """agent-flow's small-commits verdict on committing what is staged with this message: (passed, text),
+    or (None, why) when agent-flow is not installed. A commit run from a script never meets its hook."""
+    exe = shutil.which("agent-flow")
     if not exe:
-        return None, "ai-dotfiles is not installed; the small-commits check was not run"
+        return None, "agent-flow is not installed; the small-commits check was not run"
     p = subprocess.run([exe, "commit", "check", "-F", str(message_file)], cwd=root,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     return p.returncode == 0, p.stdout.strip()

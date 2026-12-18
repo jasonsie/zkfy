@@ -93,23 +93,25 @@ your-vault/
 
 ### Install the plugin
 
-Install it through each CLI's own plugin manager, at a release tag (`zkfy--v<version>`):
+[agent-setup](https://github.com/jasonsie/agent-setup) installs the plugin in all four CLIs, links its commands into `~/.local/bin` and sets up Codex's hooks.
+
+By hand, install it through each CLI's own plugin manager, at a release tag (`zkfy--v<version>`):
 
 ```bash
 # Claude Code: both marketplaces at their tags, then zkfy; web-clipper comes with it as a dependency
 claude plugin marketplace add 'jasonsie/web-clipper#web-clipper--v2.3.0'
-claude plugin marketplace add 'jasonsie/zkfy#zkfy--v1.13.0'
+claude plugin marketplace add 'jasonsie/zkfy#zkfy--v1.14.0'
 claude plugin install zkfy@zkfy-marketplace
 
 # Codex
-codex plugin marketplace add jasonsie/zkfy --ref zkfy--v1.13.0
+codex plugin marketplace add jasonsie/zkfy --ref zkfy--v1.14.0
 codex plugin add zkfy@zkfy-marketplace
 
 # Pi
-pi install git:github.com/jasonsie/zkfy@zkfy--v1.13.0
+pi install git:github.com/jasonsie/zkfy@zkfy--v1.14.0
 
 # Antigravity
-agy plugin install https://github.com/jasonsie/zkfy/tree/zkfy--v1.13.0
+agy plugin install https://github.com/jasonsie/zkfy/tree/zkfy--v1.14.0
 ```
 
 To move Claude Code to a new release, change each marketplace's `ref` under
@@ -120,6 +122,8 @@ the new tags, then `claude plugin update web-clipper@web-clipper-marketplace` an
 Claude Code puts the plugins' `bin/` folders on PATH. In the other CLIs, link `bin/vault-knowledge`
 from this plugin and `bin/web-clipper` from web-clipper into a folder on your PATH yourself. A link
 in a folder earlier on PATH wins over Claude Code's, so move it to the new release too.
+
+Codex runs the hooks from `~/.codex/hooks.json`, not from the plugin: Codex trusts a plugin's own hooks only for one plugin version. agent-setup merges `hooks/codex.json` into that file and links `bin/zkfy-hook` into `~/.local/bin`; you then trust the two hooks once in `/hooks`, and they keep that trust through updates. By hand: merge `hooks/codex.json` into `~/.codex/hooks.json` and link `bin/zkfy-hook` as `~/.local/bin/zkfy-hook`. Turning the plugin off in Codex does not turn these two hooks off: take their entries out of `~/.codex/hooks.json` too.
 
 ### Cloud sessions
 
@@ -226,7 +230,7 @@ Change one existing note and land it on `main` without hand-running git.
 /zkfy:note-update [path | filename | alias] ["instruction"] [--vault <root>]
 ```
 
-Type instructions into the note as `<r:…>` lines, each above the block it is about, or give one in the command. With no note named, it takes the note you edited (those with `<r:` lines first; a pick list when there are several). The agent snapshots the note, edits it in place in your vault, and removes every `<r:` line, so Obsidian shows the final version at the one review gate. With no instruction after your own Obsidian edit, it lands that edit. With neither, it lists the note's structural defects for you to pick fixes from. Links to a heading the change renamed or removed are repointed in the same commit; one map line changes only when you approve it. "Approve" makes one commit (the ratchet hook and the small-commits check run) and pushes it to `main`; on another branch it pushes that branch and merges it into `main`. Stop puts every file back byte for byte. It needs ai-dotfiles' in-place paths for the vault (`/worktree-flow --in-place "<globs>"`), and `gh` only to merge a side branch that cannot fast-forward. Design: `docs/ADR/0008-in-place-note-updates.md`.
+Type instructions into the note as `<r:…>` lines, each above the block it is about, or give one in the command. With no note named, it takes the note you edited (those with `<r:` lines first; a pick list when there are several). The agent snapshots the note, edits it in place in your vault, and removes every `<r:` line, so Obsidian shows the final version at the one review gate. With no instruction after your own Obsidian edit, it lands that edit. With neither, it lists the note's structural defects for you to pick fixes from. Links to a heading the change renamed or removed are repointed in the same commit; one map line changes only when you approve it. "Approve" makes one commit (the ratchet hook and the small-commits check run) and pushes it to `main`; on another branch it pushes that branch and merges it into `main`. Stop puts every file back byte for byte. It needs agent-flow's in-place paths for the vault (`/worktree-flow --in-place "<globs>"`), and `gh` only to merge a side branch that cannot fast-forward. Design: `docs/ADR/0008-in-place-note-updates.md`.
 
 #### `note-refresh` — Refresh a note after your hand edit
 
@@ -347,18 +351,18 @@ Examples:
 
 ## Support by CLI
 
-The plugin follows ai-dotfiles' `portable-plugin` rules; a feature a CLI cannot load as shipped is a gap, named here until a release fills it.
+The plugin follows agent-setup's `portable-plugin` rules; a feature a CLI cannot load as shipped is a gap, named here until a release fills it.
 
 | | Claude Code | Codex | Pi | Antigravity |
 |---|---|---|---|---|
 | Skills (13) | yes, as `/zkfy:<skill>` | yes | yes, as `/skill:<skill>` | yes, as `/<skill>` |
-| `note-update`'s and `note-refresh`'s gates and landing (needs ai-dotfiles' in-place paths; `gh` for a side branch) | yes, gates as dialogs | yes, gates as plain-text replies | yes, gates as plain-text replies | yes, gates as plain-text replies |
-| `vault-knowledge` on PATH | the plugin's `bin/` | a link you make | a link you make | a link you make |
-| Hooks (vault guard, catalog reminder) | yes | yes, after trusting them once in `/hooks` | yes, through `extensions/zkfy.ts` | yes (`hooks.json`); the reminder arrives with the write's approval, since Antigravity's PostToolUse carries nothing back to the agent |
+| `note-update`'s and `note-refresh`'s gates and landing (needs agent-flow's in-place paths; `gh` for a side branch) | yes, gates as dialogs | yes, gates as plain-text replies | yes, gates as plain-text replies | yes, gates as plain-text replies |
+| `vault-knowledge` on PATH | the plugin's `bin/` | a link in `~/.local/bin`, as is the `zkfy-hook` its hooks need | a link in `~/.local/bin` | a link in `~/.local/bin` |
+| Hooks (vault guard, catalog reminder) | yes | yes, from `hooks/codex.json`: agent-setup puts them in `~/.codex/hooks.json`, and you trust them once in `/hooks` (they keep that trust through updates) | yes, through `extensions/zkfy.ts` | yes (`hooks.json`); the reminder arrives with the write's approval, since Antigravity's PostToolUse carries nothing back to the agent |
 | MCP server `notion` | yes (`.mcp.json`) | yes (`.mcp.json`) | yes, `extensions/zkfy.ts` registers it | yes (`mcp_config.json`) |
 | Agents (8) | yes | no plugin agents in Codex; skills read the agent file in the session | no subagents; skills read the agent file in the session | yes |
 
-`agy plugin validate --strict` reports three warnings by design: `.mcp.json`, `hooks/hooks.json` and `AGENTS.md` are the files Claude Code, Codex and the maintainers read, not Antigravity's.
+`agy plugin validate --strict` reports two warnings by design: `.mcp.json` and `AGENTS.md` are the files Claude Code, Codex and the maintainers read, not Antigravity's.
 
 A Claude Code cloud session is a fifth surface: it loads the plugin from `/opt/ai-plugins` through `CLAUDE_CODE_PLUGIN_DIRS` after `cloud/setup.sh` provisioned the environment; see [docs/cloud-session.md](docs/cloud-session.md).
 
@@ -373,13 +377,16 @@ zkfy/
 │   └── marketplace.json         # Marketplace listing (no version of its own)
 ├── .antigravity-plugin/
 │   └── plugin.json              # Antigravity's native manifest: loads the plugin as is
+├── .codex-plugin/
+│   └── plugin.json              # Codex's manifest: skills and the server, no hooks (those come from hooks/codex.json)
 ├── .mcp.json                    # Notion MCP server for Claude Code and Codex
 ├── mcp_config.json              # The same server for Antigravity
 ├── hooks.json                   # The hooks for Antigravity: relative paths, run from the plugin root
 ├── extensions/
 │   └── zkfy.ts                  # Pi: the two hooks around write and edit, and the Notion server
 ├── bin/
-│   └── vault-knowledge          # The knowledge CLI on PATH: bind, unbind, then knowledge.py's commands
+│   ├── vault-knowledge          # The knowledge CLI on PATH: bind, unbind, then knowledge.py's commands
+│   └── zkfy-hook                # guard | reminder: runs the hook scripts by a fixed name, for Codex's ~/.codex/hooks.json
 ├── agents/
 │   ├── video-agent.md            # Video transcript extraction
 │   ├── markdown-file-agent.md    # Content extraction + Markdown conversion
@@ -409,7 +416,8 @@ zkfy/
 │   ├── clip_note.py             # clip-to-zk's file operations
 │   └── note_update.py           # note-update's and note-refresh's mechanical steps: resolve, edited, state, snapshot, repoint, land
 ├── hooks/
-│   ├── hooks.json               # PreToolUse / PostToolUse hooks (Claude Code, Codex)
+│   ├── claude.json              # PreToolUse / PostToolUse hooks (Claude Code; named in .claude-plugin/plugin.json)
+│   ├── codex.json               # The same hooks for ~/.codex/hooks.json: commands `~/.local/bin/zkfy-hook ...`
 │   ├── validate-zk-structure.sh # Vault structure guard
 │   └── signal-index-update.sh   # Catalog maintenance reminder
 └── tests/                       # unittest: knowledge, reorg, clip_note, note_update, the launcher, the hooks, the Pi extension, the portable invariants
@@ -444,9 +452,9 @@ Each agent has a single, clear purpose and standardized terminal output formatti
 # Unit tests: knowledge, reorg, clip_note, the launcher, the hooks in every CLI's shape, the Pi extension (needs node), the portable-plugin invariants
 python3 -B -m unittest discover -s tests -p 'test_*.py'
 
-# The portable-plugin check (ai-dotfiles' skill): no error in either validator
+# The portable-plugin check (agent-setup's skill): no error in either validator
 claude plugin validate .
-agy plugin validate --strict .      # three warnings by design, see Support by CLI
+agy plugin validate --strict .      # two warnings by design, see Support by CLI
 
 # In a vault, end to end
 /zkfy:source-to-zk <test-source>

@@ -7,14 +7,14 @@
 # a file that exists, and every path outside the root stay where they are.
 #
 # Two input shapes on stdin, told apart by the toolCall key:
-#   Claude Code, Codex and Pi's extension (extensions/zkfy.ts):
+#   Claude Code, Codex (through bin/zkfy-hook) and Pi's extension (extensions/zkfy.ts):
 #     {tool_name: Write|Edit, cwd, tool_input: {file_path, content}}; the root is the payload's
 #     cwd (the session's, so a git worktree resolves to itself), else the git work tree holding
 #     the file, never the hook's own pwd. With neither, nothing is redirected.
 #     Output: nothing to allow, else Claude Code's hookSpecificOutput (a deny, an updatedInput,
 #     an additionalContext), which Codex shares and the Pi extension translates.
 #   Antigravity (the root hooks.json):
-#     {toolCall: {name, args: {TargetFile, CodeContent}}, workspacePaths}; the cwd is the plugin root, so the
+#     {toolCall: {name, args: {Path, Content}}, workspacePaths}; the cwd is the plugin root, so the
 #     first workspace stands in for the working directory.
 #     Output: {decision: allow|deny, reason?, overwrite?}. Antigravity's PostToolUse returns
 #     nothing to the agent, so the catalog reminder of signal-index-update.sh rides on the
@@ -26,9 +26,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 if printf '%s' "$input" | jq -e '.toolCall' >/dev/null 2>&1; then
   cli=agy
   tool=$(printf '%s' "$input" | jq -r '.toolCall.name // empty')
-  file_path=$(printf '%s' "$input" | jq -r '.toolCall.args.TargetFile // empty')
+  file_path=$(printf '%s' "$input" | jq -r '.toolCall.args.Path // empty')
   workspace=$(printf '%s' "$input" | jq -r '.workspacePaths[0] // empty')
-  edit_tools='^(write_to_file|replace_file_content|multi_replace_file_content)$'
+  edit_tools='^(write_file|edit_file)$'
 else
   cli=claude
   tool=$(printf '%s' "$input" | jq -r '.tool_name // .tool // empty')
@@ -41,7 +41,7 @@ required_folders=("cs" "web" "ai" "principle" "devops" "math" "000.Index" "row")
 
 writes_a_note() {  # whether the call writes a whole file whose frontmatter is a note's; an edit carries none
   printf '%s' "$input" | jq -e '
-    (.toolCall.args.CodeContent // .tool_input.content // "") | tostring
+    (.toolCall.args.Content // .tool_input.content // "") | tostring
     | split("\n") | map(rtrimstr("\r"))
     | if .[0] == "---" then .[1:] | .[:(index("---") // 0)] else [] end
     | any(startswith("Type:")) and any(startswith("Categories:"))' >/dev/null 2>&1
@@ -79,7 +79,7 @@ deny() {  # $1: the reason
 redirect() {  # $1: the new path
   local text="zkfy: no vault structure in $workspace (required folders: ${required_folders[*]}); the note goes to $1"
   if [[ "$cli" == agy ]]; then
-    jq -n -c --arg path "$1" --arg reason "$text" '{decision: "allow", reason: $reason, overwrite: {TargetFile: $path}}'
+    jq -n -c --arg path "$1" --arg reason "$text" '{decision: "allow", reason: $reason, overwrite: {Path: $path}}'
   else
     printf '%s' "$input" | jq -c --arg path "$1" --arg text "$text" \
       '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: (.tool_input | .file_path = $path), additionalContext: $text}}'
@@ -113,7 +113,7 @@ if [[ -z "$workspace" && "$file_path" == /* ]]; then  # no cwd sent: the repo th
 fi
 [[ -n "$workspace" && -d "$workspace" ]] || allow
 # Never move what is already placed: an edit, a write over a file that exists, a path outside the root
-[[ "$tool" =~ ^(Write|write_to_file)$ ]] || allow
+[[ "$tool" =~ ^(Write|write_file)$ ]] || allow
 [[ "$file_path" == /* ]] || file_path="$workspace/$file_path"  # relative to the session, not to this hook's pwd
 [[ ! -e "$file_path" ]] || allow
 [[ "$(real_path "$file_path")" == "$(real_path "$workspace")"/* ]] || allow

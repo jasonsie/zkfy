@@ -2,7 +2,7 @@
 """vault-knowledge: the zkfy knowledge CLI, bound to one vault on this machine.
 
 Runs this plugin's scripts/knowledge.py, found through this file's resolved path so the command
-works through the symlink ai-dotfiles puts in ~/.local/bin, against the vault named in the
+works through the symlink agent-setup puts in ~/.local/bin, against the vault named in the
 binding, ~/.config/zkfy/knowledge.json ($ZKFY_KNOWLEDGE_CONFIG overrides the path). Two
 subcommands belong to the launcher:
 

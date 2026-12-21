@@ -499,7 +499,7 @@ When modifying agents:
 
 ## License
 
-[Your License Here]
+MIT, see [LICENSE](LICENSE).
 
 ## Contributing
 

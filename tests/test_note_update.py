@@ -288,7 +288,7 @@ class NoteUpdateTest(unittest.TestCase):
 
     def test_state_lists_only_this_notes_defects_in_case_c(self):
         result = self.ok("state", "111.cs/CS-Defective.md")
-        self.assertEqual((result["case"], result["next_step"]), ("C", "fixes"))
+        self.assertEqual((result["case"], result["next_step"]), ("C", "ask"))
         self.assertEqual({(d["rule"], d["detail"]) for d in result["defects"]},
                          {("field", "Date"), ("heading", "Links")})
         self.assertTrue(all(d["fix"] and d["pickable"] for d in result["defects"]))
@@ -299,10 +299,19 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertEqual((defect["rule"], defect["pickable"]), ("filename", False))
         self.assertIn("vault-reorg", defect["why"])
 
-    def test_state_says_a_note_without_defects_needs_an_instruction(self):
+    def test_state_asks_what_to_do_with_a_note_nothing_was_asked_of(self):
         result = self.ok("state", "111.cs/CS-Old-Note.md")
-        self.assertEqual((result["case"], result["defects"], result["next_step"]), ("C", [], "stop"))
-        self.assertIn("no structural defects", result["reason"])
+        self.assertEqual((result["case"], result["defects"], result["next_step"]), ("C", [], "ask"))
+
+    def test_the_tools_a_run_was_asked_for_outlive_the_session(self):
+        self.refused("snapshot", NOTE, "--tools", "links,spelling", why="spelling")
+        self.ok("snapshot", NOTE, "--tools", "metadata,links")
+        state = self.ok("state", NOTE)
+        self.assertEqual((state["snapshot"]["tools"], state["next_step"]), (["links", "metadata"], "edit"))
+        self.ok("edit-check", NOTE)
+        self.assertEqual(self.ok("state", NOTE)["next_step"], "review")
+        self.ok("restore", NOTE)
+        self.assertEqual(self.ok("snapshot", NOTE, "--tools", "all")["tools"], ["links", "lint", "diagram", "metadata"])
 
     # --- plan ---
 
@@ -354,7 +363,6 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertEqual(self.ok("plan", NOTE)["broken_by_edit"],
                          [{"from": "111.cs/CS-Links-In.md", "link": "Tools-Agent-Trust-Pyramid#Abstract"}])
 
-
     # --- edited: the notes a refresh can start from ---
 
     def test_edited_lists_nothing_when_no_note_is_edited(self):
@@ -397,7 +405,7 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertEqual(entry["broken_by_edit"],
                          [{"from": "111.cs/CS-Links-In.md", "link": "Tools-Agent-Trust-Pyramid#Abstract"}])
 
-    # --- snapshot, track, restore ---
+    # --- snapshot, restore ---
 
     def test_snapshot_refuses_a_second_time_and_keeps_the_first(self):
         result = self.ok("snapshot", NOTE)
@@ -441,24 +449,13 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertEqual((self.vault / NOTE).read_bytes(), before)
         self.assertEqual(self.refs(), "")
 
-    def test_track_keeps_another_file_and_restore_puts_it_back(self):
-        self.ok("snapshot", NOTE)
-        harness = "111.cs/CS-Harness.md"
-        self.assertEqual(self.ok("track", NOTE, harness)["tracked"], [harness])
-        self.assertEqual(self.ok("track", NOTE, harness)["tracked"], [])
-        self.put(self.vault, harness, page("atom", "Changed in the run.", aliases="[Harness]"))
-        self.assertEqual(self.ok("state", NOTE)["snapshot"]["files"], sorted([NOTE, harness]))
-        self.ok("restore", NOTE)
-        self.assertEqual(self.read(harness), FILES[harness])
-
-    def test_repoint_and_map_line_refuse_without_a_snapshot(self):
+    def test_a_step_refuses_without_a_snapshot(self):
         self.put(self.vault, THEMES_NOTE, THEMES.replace("### Short Theme", "### Brief Theme"))
         before = self.read(MANY)
         self.refused("repoint", THEMES_NOTE, "--rename", "Short Theme", "Brief Theme", why="no run is under way")
-        self.refused("map-line", NOTE, "--map", MAP, "--line", "4", "--text", "[[Tools-Agent-Trust-Pyramid]] x",
-                     why="no run is under way")
+        self.refused("propose", NOTE, "--file", self.lines_file(self.BACKLINK), why="no run is under way")
         self.refused("edit-check", NOTE, why="no run is under way")
-        self.refused("commits", NOTE, why="no run is under way")
+        self.refused("review", NOTE, why="no run is under way")
         self.refused("land", NOTE, "--message-file", self.message(), why="no run is under way")
         self.assertEqual(self.read(MANY), before)
         self.assertEqual(self.refs(), "")
@@ -530,7 +527,7 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertEqual(len(check["problems"]), 1)
         self.assertIn("ADR-0004", check["problems"][0])
 
-    # --- links, repoint, map line, commit split ---
+    # --- links, repoint ---
 
     def rename_theme(self, new="Brief Theme"):
         self.put(self.vault, THEMES_NOTE, THEMES.replace("### Short Theme", f"### {new}"))
@@ -587,76 +584,135 @@ class NoteUpdateTest(unittest.TestCase):
         self.refused("repoint", THEMES_NOTE, "--rename", "Short Theme", "No Such Heading", why="not a heading")
         self.assertEqual(self.read(MANY), MANY_LINKS)
 
-    def test_map_line_changes_exactly_one_line_and_adds_no_link(self):
-        self.ok("snapshot", NOTE)
-        line = "- [[Tools-Agent-Trust-Pyramid]] — trust in agent output"
-        result = self.ok("map-line", NOTE, "--map", MAP, "--line", "4", "--text", line)
-        self.assertEqual((result["old"], result["new"]), ("[[Tools-Agent-Trust-Pyramid]]", line))
-        self.assertEqual(self.git(self.vault, "diff", "--numstat", "--", MAP).split()[:2], ["1", "1"])
-        self.assertIn(line + "\n", self.read(MAP))
+    # --- lines for other notes, and what the gate shows ---
 
-    def test_map_line_refuses_a_new_link_a_lost_link_or_a_non_map(self):
-        self.ok("snapshot", NOTE)
-        for args, why in ((["--map", MAP, "--line", "4", "--text", "[[Tools-Agent-Trust-Pyramid]] [[CS-Harness]]"], "new link"),
-                          (["--map", MAP, "--line", "4", "--text", "trust pyramid"], "must still link"),
-                          (["--map", MAP, "--line", "2", "--text", "x"], "does not link"),
-                          (["--map", "111.cs/CS-Links-In.md", "--line", "8", "--text", "x"], "not a map")):
+    HARNESS = "111.cs/CS-Harness.md"
+    BACKLINK = {"path": HARNESS, "kind": "backlink", "heading": "### Links",
+                "text": "- [[Tools-Agent-Trust-Pyramid]] trust in what the harness runs"}
+    MAP_LINE = {"path": MAP, "kind": "map", "replace": "[[Tools-Agent-Trust-Pyramid]]",
+                "text": "[[Tools-Agent-Trust-Pyramid|Trust pyramid]] as instructed"}
+
+    def lines_file(self, *lines):
+        path = self.base / "lines.json"
+        path.write_text(json.dumps(lines), encoding="utf-8")
+        return str(path)
+
+    def test_propose_stores_lines_for_other_notes_and_writes_none(self):
+        self.prepared_run()
+        before = self.fingerprint()
+        shown = self.ok("propose", NOTE, "--file", self.lines_file(self.BACKLINK, self.MAP_LINE))["proposals"]
+        self.assertEqual([(p["id"], p["path"], p["anchor"]) for p in shown], [(1, self.HARNESS, "ready"), (2, MAP, "ready")])
+        self.assertEqual(self.fingerprint(), before)
+        self.assertEqual(self.ok("state", NOTE)["proposals"], shown)
+
+    def test_propose_refuses_a_line_that_is_not_its_to_change(self):
+        self.prepared_run()
+        for line, why in (({**self.BACKLINK, "path": NOTE}, "edit it in place"),
+                          ({**self.MAP_LINE, "text": "Trust pyramid"}, "keeps the links"),
+                          ({**self.MAP_LINE, "text": self.MAP_LINE["text"] + ", [[CS-Harness]]"}, "keeps the links"),
+                          ({**self.MAP_LINE, "kind": "backlink"}, "only a map line")):
             with self.subTest(why=why):
-                self.refused("map-line", NOTE, *args, why=why)
-        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
+                self.refused("propose", NOTE, "--file", self.lines_file(line), why=why)
+        self.assertEqual(self.ok("state", NOTE)["proposals"], [])
 
-    def test_commits_keeps_a_small_change_in_one_commit(self):
+    def test_review_tells_the_users_typing_from_the_runs_changes(self):
+        self.put(self.vault, NOTE, self.read(NOTE).replace("trust pyramid.", "trust pyramid, typed by hand."))
+        self.ok("snapshot", NOTE, "--tools", "metadata")
+        self.put(self.vault, NOTE, self.read(NOTE).replace("Categories: [Tools]", "Categories: [Agents]"))
+        self.ok("edit-check", NOTE)
+        self.ok("propose", NOTE, "--file", self.lines_file(self.BACKLINK, self.MAP_LINE))
+        review = self.ok("review", NOTE)
+        self.assertIn("+信任金字塔 trust pyramid, typed by hand.", review["typed"])
+        self.assertNotIn("Agents", review["typed"])
+        self.assertIn("+Categories: [Agents]", review["changes"])
+        self.assertNotIn("+信任金字塔", review["changes"])
+        self.assertEqual((review["tools"], review["profile"], review["base"]), (["metadata"], "thesis", "main"))
+        self.assertEqual((review["files"], review["problems"], review["changed_since_agent"]), ({}, [], ""))
+        self.assertEqual((review["lines"], review["over_limit"]), (4 + 1 + 2, False))
+        self.assertEqual([p["anchor"] for p in review["proposals"]], ["ready", "ready"])
+
+    def test_review_shows_the_links_it_repointed_in_other_notes(self):
         self.ok("snapshot", THEMES_NOTE)
         self.rename_theme()
         self.ok("repoint", THEMES_NOTE, "--rename", "Short Theme", "Brief Theme")
-        result = self.ok("commits", THEMES_NOTE)
-        self.assertEqual((result["lines"]["note"], result["lines"]["links"], result["lines"]["map"], result["over_limit"]),
-                         (4, 64, 2, False))
-        self.assertEqual(result["lines"]["total"], 70)
-        self.assertEqual(result["files"], {"links": [MANY], "map": [TOOLS_MAP], "backlinks": []})
+        self.ok("edit-check", THEMES_NOTE)
+        review = self.ok("review", THEMES_NOTE)
+        self.assertEqual(sorted(review["files"]), [TOOLS_MAP, MANY])
+        self.assertIn("+- [[Tools-Thesis-Themes#Brief Theme]] themes", review["files"][TOOLS_MAP])
+        self.assertEqual((review["lines"], review["lint"], review["problems"]), (4 + 64 + 2, [], []))
 
-    def add_backlink(self, note, path, line):
-        self.ok("track", note, path)
-        self.put(self.vault, path, self.read(path).replace("### Links\n", f"### Links\n{line}\n"))
-
-    def test_commits_puts_a_new_link_to_the_note_in_its_own_backlinks_group(self):
+    def test_review_names_everything_a_landing_would_stop_at(self):
+        self.with_markers()
         self.ok("snapshot", NOTE)
-        self.add_backlink(NOTE, "111.cs/CS-Harness.md", "- [[Tools-Agent-Trust-Pyramid]] trust in what the harness runs")
-        result = self.ok("commits", NOTE)
-        self.assertEqual(result["files"], {"links": [], "map": [], "backlinks": ["111.cs/CS-Harness.md"]})
-        self.assertEqual((result["lines"]["backlinks"], result["lines"]["links"], result["over_limit"]), (1, 0, False))
+        self.put(self.vault, NOTE, self.read(NOTE).replace("### Abstract", "### Overview") + "- [[CS-Nowhere]]\n")
+        self.side_branch()
+        review = self.ok("review", NOTE)
+        said = " ".join(review["problems"])
+        for why in ("marker line(s) are left", "edit-check", "link-anchor", "docs/update-trust, not main"):
+            self.assertIn(why, said)
+        self.assertEqual({(i["path"], i["new"]) for i in review["lint"]},
+                         {(NOTE, True), ("111.cs/CS-Links-In.md", True), (NOTE, False)}, "the note's old defect is not new")
+        self.ok("edit-check", NOTE)
+        self.put(self.vault, NOTE, self.read(NOTE) + "A late line.\n")
+        self.assertIn("+A late line.", self.ok("review", NOTE)["changed_since_agent"])
 
-    def test_commits_groups_a_file_with_a_repoint_and_a_new_link_with_the_links(self):
-        self.ok("snapshot", THEMES_NOTE)
-        self.rename_theme()
-        self.ok("repoint", THEMES_NOTE, "--rename", "Short Theme", "Brief Theme")
-        self.add_backlink(THEMES_NOTE, MANY, "- [[Tools-Thesis-Themes]] the whole argument")
-        result = self.ok("commits", THEMES_NOTE)
-        self.assertEqual(result["files"], {"links": [MANY], "map": [TOOLS_MAP], "backlinks": []})  # one file, one commit
-        self.assertEqual((result["lines"]["links"], result["lines"]["backlinks"]), (65, 0))
-
-    def test_commits_groups_a_link_gained_where_another_was_lost_with_the_links(self):
-        path = "111.cs/CS-Links-In.md"
-        self.ok("snapshot", NOTE)
-        self.ok("track", NOTE, path)
-        self.put(self.vault, path, self.read(path).replace(" and [[Tools-Agent-Trust-Pyramid]].", "."))
-        self.add_backlink(NOTE, path, "- [[Tools-Agent-Trust-Pyramid|the pyramid]] where trust is earned")
-        result = self.ok("commits", NOTE)
-        self.assertEqual(result["files"], {"links": [path], "map": [], "backlinks": []})  # a lost link: not a clean backlink
-
-    def test_commits_flags_a_change_over_300_lines(self):
-        body = "".join(f"字 line {i}\n" for i in range(260))
-        self.ok("snapshot", THEMES_NOTE)
-        self.put(self.vault, THEMES_NOTE, THEMES.replace("### Short Theme", "### Brief Theme")
-                 .replace("### Links\n", body + "### Links\n"))
-        self.ok("repoint", THEMES_NOTE, "--rename", "Short Theme", "Brief Theme")
-        self.ok("map-line", THEMES_NOTE, "--map", TOOLS_MAP, "--line", "4",
-                "--text", "- [[Tools-Thesis-Themes#Brief Theme]] themes, the brief one")
-        result = self.ok("commits", THEMES_NOTE)
-        self.assertTrue(result["over_limit"])
-        self.assertGreater(result["lines"]["total"], 300)
+    def test_review_flags_a_change_over_300_lines(self):
+        self.edited(THEMES_NOTE, "### Links\n", "".join(f"字 line {i}\n" for i in range(301)) + "### Links\n")
+        review = self.ok("review", THEMES_NOTE)
+        self.assertEqual((review["lines"], review["limit"], review["over_limit"]), (301, 300, True))
 
     # --- land ---
+
+    def test_land_puts_the_ticked_lines_in_the_notes_one_commit(self):
+        self.prepared_run()
+        self.ok("propose", NOTE, "--file", self.lines_file(self.BACKLINK, self.MAP_LINE))
+        before = self.git(self.vault, "rev-parse", "HEAD")
+        (commit,) = self.ok("land", NOTE, "--message-file", self.message(), "--edits", "2")["commits"]
+        self.assertEqual((self.new_commits(before), self.origin_main()), ("1", commit))
+        files = [f for f in self.git(self.vault, "show", "--name-only", "--format=", commit).splitlines() if ".claude" not in f]
+        self.assertEqual(files, [MAP, NOTE])
+        self.assertIn(self.MAP_LINE["text"], self.read(MAP))
+        self.assertEqual(self.read(self.HARNESS), FILES[self.HARNESS], "a line nobody ticked is not written")
+        self.assertEqual((self.git(self.vault, "status", "--porcelain"), self.refs()), ("", ""))
+
+    def test_a_refused_commit_takes_the_ticked_lines_out_again(self):
+        self.prepared_run()
+        self.ok("propose", NOTE, "--file", self.lines_file(self.BACKLINK))
+        before = self.fingerprint()
+        hook = self.vault / ".git/hooks/pre-commit"
+        works = hook.read_text()
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        land = ("land", NOTE, "--message-file", self.message(), "--edits", "all")
+        self.refused(*land, why="commit")
+        self.assertEqual((self.fingerprint(), self.read(self.HARNESS)), (before, FILES[self.HARNESS]))
+        hook.write_text(works)
+        self.ok(*land)
+        self.assertIn(self.BACKLINK["text"], self.read(self.HARNESS))
+
+    def test_a_ticked_line_can_go_where_the_run_repointed_a_link(self):
+        self.ok("snapshot", THEMES_NOTE)
+        self.rename_theme()
+        self.ok("repoint", THEMES_NOTE, "--rename", "Short Theme", "Brief Theme")
+        self.ok("edit-check", THEMES_NOTE)
+        self.ok("propose", THEMES_NOTE, "--file", self.lines_file(
+            {"path": TOOLS_MAP, "kind": "map", "replace": "- [[Tools-Thesis-Themes#Brief Theme]] themes",
+             "text": "- [[Tools-Thesis-Themes#Brief Theme]] themes, the brief one"}))
+        self.ok("land", THEMES_NOTE, "--message-file", self.message(), "--edits", "all")
+        self.assertIn("themes, the brief one", self.git(self.origin, "show", f"main:{TOOLS_MAP}"))
+        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
+
+    def test_a_ticked_line_does_not_take_the_users_own_edit_along(self):
+        self.prepared_run()
+        self.ok("propose", NOTE, "--file", self.lines_file(self.BACKLINK))
+        self.put(self.vault, self.HARNESS, page("atom", "Typed meanwhile.", aliases="[Harness]"))
+        before = self.fingerprint()
+        self.refused("land", NOTE, "--message-file", self.message(), "--edits", "all", why="uncommitted changes")
+        self.assertEqual(self.fingerprint(), before)
+
+    def test_land_refuses_a_run_nobody_has_checked(self):
+        self.put(self.vault, NOTE, page("thesis", "My edit."))
+        self.ok("snapshot", NOTE)
+        self.refused("land", NOTE, "--message-file", self.message(), why="edit-check")
 
     def prepared_run(self):
         """A note with an instruction, snapshotted, carried out by the agent and checked: ready to land."""
@@ -715,11 +771,13 @@ class NoteUpdateTest(unittest.TestCase):
 
     def test_land_refuses_on_a_detached_head_and_when_nothing_changed(self):
         self.ok("snapshot", NOTE)
+        self.ok("edit-check", NOTE)
         before = self.fingerprint()
         self.refused("land", NOTE, "--message-file", self.message(), why="nothing to land")
         self.assertEqual(self.fingerprint(), before)
         self.git(self.vault, "checkout", "-q", "--detach")
         self.put(self.vault, NOTE, self.read(NOTE) + "A line.\n")
+        self.ok("edit-check", NOTE)
         self.refused("land", NOTE, "--message-file", self.message(), why="detached HEAD")
 
     def test_a_large_update_needs_the_users_go(self):
@@ -810,33 +868,6 @@ class NoteUpdateTest(unittest.TestCase):
         self.prepared_run()
         before = self.fingerprint()
         self.refused("land", NOTE, "--message-file", self.message(), why="docs/update-trust, not main")
-        self.assertEqual(self.fingerprint(), before)
-
-    def test_land_commits_backlinks_second(self):
-        backlink = "111.cs/CS-Harness.md"
-        self.prepared_run()
-        self.add_backlink(NOTE, backlink, "- [[Tools-Agent-Trust-Pyramid]] trust in what the harness runs")
-        before = self.git(self.vault, "rev-parse", "HEAD")
-        result = self.ok("land", NOTE, "--message-file", self.message(), "--backlinks", backlink,
-                         "--backlinks-message-file", self.message("docs(links): link 1 note to the pyramid"))
-        self.assertEqual(len(result["commits"]), 2)
-        self.assertEqual(self.new_commits(before), "2")
-        first = self.git(self.vault, "show", "--name-only", "--format=", "HEAD~1").splitlines()
-        second = self.git(self.vault, "show", "--name-only", "--format=", "HEAD").splitlines()
-        self.assertIn(NOTE, first)
-        self.assertNotIn(backlink, first)
-        self.assertIn(backlink, second)
-        self.assertNotIn(NOTE, second)
-        self.assertEqual(self.origin_main(), self.git(self.vault, "rev-parse", "HEAD"))
-        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
-
-    def test_land_refuses_backlinks_that_were_not_tracked_or_lack_a_message(self):
-        self.prepared_run()
-        before = self.fingerprint()
-        self.refused("land", NOTE, "--message-file", self.message(), "--backlinks", "111.cs/CS-Harness.md",
-                     why="needs --backlinks-message-file")
-        self.refused("land", NOTE, "--message-file", self.message(), "--backlinks", "111.cs/CS-Harness.md",
-                     "--backlinks-message-file", self.message(), why="not kept in the run's snapshot")
         self.assertEqual(self.fingerprint(), before)
 
 

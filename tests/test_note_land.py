@@ -12,6 +12,7 @@ import unittest
 SCRIPT = Path(__file__).parents[1] / "scripts" / "note_land.py"
 NOTE, SOURCE = "111.cs/CS-New-Note.md", "raw/New Source.md"
 OTHER = "555.tools/Tools-Other-Note.md"
+HARNESS, MAP = "111.cs/CS-Harness.md", "000.Index/CS Map.md"
 SCOPE = {"version": 1, "domains": {"cs": "111.cs", "tools": "555.tools"}, "maps": ["000.Index"]}
 
 
@@ -22,8 +23,8 @@ def page(body="Body."):
 
 FILES = {
     "docs/knowledge/scope.json": json.dumps(SCOPE),
-    "111.cs/CS-Harness.md": page(),
-    "000.Index/CS Map.md": "---\nType: structure\n---\n- [[CS-Harness]]\n",
+    HARNESS: page(),
+    MAP: "---\nType: structure\n---\n- [[CS-Harness]]\n",
     ".claude/index.md": "catalog\n",
 }
 
@@ -139,6 +140,74 @@ class NoteLandTest(unittest.TestCase):
         runs = {r["slug"]: r for r in self.ok("pending")["runs"]}
         self.assertEqual(sorted(runs), ["new-note", "other"])
         self.assertEqual(runs["other"]["files"], {OTHER: "same", "raw/Other.md": "missing"})
+
+    # --- proposals and the gate's data ---
+
+    def propose(self, slug, *proposals):
+        path = self.base / "proposals.json"
+        path.write_text(json.dumps(list(proposals)), encoding="utf-8")
+        return str(path)
+
+    def test_propose_stores_edits_and_writes_none(self):
+        self.draft()
+        links = {"path": HARNESS, "kind": "backlink", "heading": "### Links", "text": "- [[CS-New-Note]]"}
+        line = {"path": MAP, "kind": "map", "after": "- [[CS-Harness]]", "text": "- [[CS-New-Note]]"}
+        lost = {**line, "after": "- [[CS-Gone]]"}
+        there = {**line, "text": "- [[CS-Harness]]"}
+        found = self.ok("propose", "new-note", "--file", self.propose("new-note", links, line, lost, there))
+        self.assertEqual([(p["id"], p["anchor"]) for p in found["proposals"][:2]], [(1, "ready"), (2, "ready")])
+        self.assertIn("0 times, not once", found["proposals"][2]["anchor"])
+        self.assertEqual(found["proposals"][3]["anchor"], "present")
+        self.assertEqual(self.git(self.vault, "status", "--porcelain", "--", HARNESS, MAP), "")
+        self.assertEqual(len(self.ok("plan", "new-note")["runs"][0]["proposals"]), 4)
+
+    def test_propose_refuses_a_malformed_proposal(self):
+        self.draft()
+        good = {"path": MAP, "kind": "map", "after": "- [[CS-Harness]]", "text": "- [[CS-New-Note]]"}
+        for bad, why in (({**good, "kind": "note"}, "needs a kind"), ({**good, "text": "a\nb"}, "one-line"),
+                         ({**good, "heading": "### Links"}, "either"), ({**good, "path": NOTE}, "not a file git tracks")):
+            self.refused("propose", "new-note", "--file", self.propose("new-note", bad), why=why)
+        self.assertEqual(self.ok("plan", "new-note")["runs"][0]["proposals"], [])
+
+    def test_plan_counts_the_commit_against_the_limit(self):
+        self.draft()
+        run = self.ok("plan", "new-note")["runs"][0]
+        self.assertEqual((run["files"][NOTE], run["files"][SOURCE]),
+                         ({"state": "same", "lines": 10}, {"state": "same", "lines": 1}))
+        self.assertEqual((run["lines"], run["over_limit"], len(run["note_sha256"])), (11, False, 64))
+        self.put(SOURCE, "line\n" * 300)
+        run = self.ok("plan", "new-note")["runs"][0]
+        self.assertEqual((run["files"][SOURCE]["state"], run["lines"], run["over_limit"]), ("changed", 310, True))
+
+    # --- discard ---
+
+    def test_discard_deletes_only_the_runs_own_files(self):
+        self.draft()
+        self.draft("other", OTHER, "raw/Other.md")
+        gone = self.ok("discard", "new-note")
+        self.assertEqual((gone["deleted"], gone["closed"]), ([NOTE, SOURCE], True))
+        self.assertEqual(self.git(self.vault, "status", "--porcelain", "-uall"), f"?? {OTHER}\n?? raw/Other.md")
+        self.assertEqual([r["slug"] for r in self.ok("pending")["runs"]], ["other"])
+
+    def test_discard_can_drop_or_keep_a_part(self):
+        self.draft()
+        part = self.ok("discard", "new-note", "--only", SOURCE)
+        self.assertEqual((part["deleted"], part["left"], part["closed"]), ([SOURCE], [NOTE], False))
+        self.assertEqual(self.run_of("new-note")["files"], {NOTE: "same"})
+        self.draft("other", OTHER, "raw/Other.md")
+        kept = self.ok("discard", "other", "--keep", "raw/Other.md")
+        self.assertEqual((kept["deleted"], kept["left"], kept["closed"]), ([OTHER], ["raw/Other.md"], True))
+        self.assertTrue((self.vault / "raw/Other.md").is_file())
+        self.assertEqual(kept["empty_folders"], ["555.tools"])
+        self.refused("discard", "new-note", "--keep", "raw/Other.md", why="not in the run's record")
+
+    def test_discard_asks_before_dropping_a_later_change(self):
+        self.draft()
+        self.put(NOTE, page("Typed in the editor."))
+        stop = self.refused("discard", "new-note", why="changed after it was last tracked")
+        self.assertIn("+Typed in the editor.", stop["difference"])
+        self.assertTrue((self.vault / SOURCE).is_file())
+        self.assertEqual(self.ok("discard", "new-note", "--force")["deleted"], [NOTE, SOURCE])
 
 
 if __name__ == "__main__":

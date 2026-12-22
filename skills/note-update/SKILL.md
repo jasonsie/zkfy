@@ -1,40 +1,42 @@
 ---
 name: note-update
-description: "Land an update to one vault note on main, edited in place so Obsidian shows the result before you approve: the `<r:…>` instruction lines you typed into the note, an instruction you give, fixes you pick from its structural defects, or your own Obsidian edit as it stands; broken heading links repointed and one approved map line; then one review gate, one commit and a push."
+description: "Update one vault note and land it on main with one stop: carries out the `<r:…>` lines you typed into the note or an instruction you give, runs the tools you name (links, lint, diagram, metadata, or all to refresh the note), or lands your own Obsidian edit as it stands. Edited in place so Obsidian shows the result, then one review gate with the lines it would add to other notes as tick boxes, one commit and a push."
 disable-model-invocation: true
-argument-hint: "[note: path, filename or alias] [instruction] [--vault <root>]"
+argument-hint: "[note: path, filename or alias] [links | lint | diagram | metadata | all] [instruction] [--vault <root>]"
 ---
 
 # Note update
 
 One run lands one **target note**'s update on the vault's base branch. The agent edits the note **in
-place** in the primary checkout, so the user reads the final version in Obsidian. One **review gate**
-follows, then one commit, pushed. Design: `<zkfy-root>/docs/ADR/0008-in-place-note-updates.md`.
+place** in the primary checkout, so the user reads the final version in Obsidian. The run stops once, at the
+**review gate**; then comes one commit, pushed. Design: `<zkfy-root>/docs/ADR/0008-in-place-note-updates.md`
+and `<zkfy-root>/docs/ADR/0012-one-stop-updates-with-named-tools.md`.
 
-The **instruction** is made of three things:
-- the note's `<r:…>` **marker lines**, each about the block right below it;
-- the user's own uncommitted edits in the note;
-- any instruction given in the arguments.
+What the user can ask for, alone or together:
 
-The cases:
+- **An instruction:** the note's `<r:…>` **marker lines**, each about the block right below it, or words in
+  the arguments.
+- **Tools, by name.** Each is defined once, in its own file. `all` (or "refresh") names the four.
 
-- **case A:** markers in the note, or an instruction: the agent carries them out and removes every marker;
-- **case B:** the user edited the note by hand, with no markers and no instruction: the run lands the edit;
-- **case C:** neither: the run lists the note's structural defects, the user picks fixes (or types an
-  instruction), and it goes on as case A.
+  | Tool | What it does | File |
+  |---|---|---|
+  | `links` | finds related notes; sets the note's `### Links`; proposes lines for other notes | `<zkfy-root>/tools/links.md` |
+  | `lint` | fixes the note's structural defects | `<zkfy-root>/tools/lint.md` |
+  | `diagram` | redraws the diagram | `<zkfy-root>/tools/diagram.md` |
+  | `metadata` | sets tags, aliases and categories | `<zkfy-root>/tools/metadata.md` |
 
-Two other files may change:
-- **Inbound links** to a heading the update renamed or removed are repointed in the same commit.
-- **One map line** changes, only when the user approves it.
+- **Nothing more than their own edit:** the user changed the note by hand, and the run lands it as typed.
 
-No other note gains a link, except a backlink ticked in a run from the `note-refresh` skill.
+Two checks run every time, named or not: links to a heading the update renamed or removed are repointed, and
+no new lint issue may land. No other note changes, except by such a repoint or by a line the user ticked at
+the gate.
 
 `<zkfy-root>` is this plugin's root: two levels above the folder this file was loaded from. Resolve every
-`<zkfy-root>/…` path to an absolute path before you run it.
+`<zkfy-root>/…` path to an absolute path before you run it or hand it to a subagent.
 
 - `NU` = `python3 -B <zkfy-root>/scripts/note_update.py --vault "<V>"`. It prints one JSON object.
   Exit 0 is done, 1 is an error, 2 is a refusal, 3 is resolve's several matches; `error` says why.
-- `KNOW` = `python3 -B <zkfy-root>/scripts/knowledge.py`, always with an explicit `--vault`.
+- `KNOW` = `python3 -B <zkfy-root>/scripts/knowledge.py --vault "<V>"`.
 
 The edits happen in the primary checkout `<V>`.
 - **In-place paths.** The person sets them once with `/worktree-flow --in-place "<globs>"` (agent-flow's
@@ -42,12 +44,6 @@ The edits happen in the primary checkout `<V>`.
 - **No worktree.** Never make one for this run.
 - **Git through `NU` only.** The session runs no git command that changes `<V>`. `NU` commits and pushes
   through `agent-flow land` (`<zkfy-root>/docs/ADR/0010-landing-through-agent-flow.md`).
-
-**Gate.**
-- **With a question dialog** (AskUserQuestion): ask with Approve (Recommended) and Stop. The dialog's
-  free-text answer is a revision.
-- **Without one:** print the gate and wait. Only the reply "approve" passes; "stop" stops; anything else
-  is a revision.
 
 **Stop.** An `NU` exit of 1 or 2 ends the run, unless a step below says what to do with it.
 - Report the step's name, the last error line and one proposed fix.
@@ -68,7 +64,7 @@ Done when `<V>/docs/knowledge/scope.json` exists.
 - **A note in the arguments:** run `NU resolve "<note>"`. `<N>` is its `note`; report its `profile` and
   `matched_by`.
   - Exit 3: ask which of the `candidates`. A dialog holds four; name the others in the question.
-  - Exit 2: stop, listing any `suggestions`.
+  - Exit 2: stop, listing any `suggestions`. A note the user deleted is the `note-delete` skill's.
 - **No note named:** `NU edited` lists the notes with uncommitted edits, those with markers first.
   - One entry: that is `<N>`, with no question.
   - Several: ask which, as a pick list naming each one's `markers`.
@@ -78,172 +74,168 @@ Done when `<N>` is one eligible note path.
 
 ### 3. State
 
-Run `NU state "<N>"`, adding `--instruction-given` when the user gave an instruction. Keep its `case`.
-Go on at `next_step`:
+Run `NU state "<N>"`, adding `--instruction-given` when the user gave an instruction or named a tool. Go on
+at `next_step`:
 
 | `next_step` | Go to |
 |---|---|
-| `fixes` | step 3a |
+| `ask` | nothing was asked of a clean note: ask now (below), then step 4 |
 | `snapshot` | step 4 |
-| `edit` | step 6: a run is under way and markers or the instruction are left |
+| `edit` | step 6: a run is under way, and markers, an instruction or its `tools` are left |
 | `review` | step 7: a run is under way and its edit is done |
-| `land` | step 8.3: the user approved, and the landing stopped after its commit |
-| `stop` | stop with `reason`; when it says the note has no defects to fix, ask for an instruction (step 3a) |
+| `land` | step 8: the user approved, and the landing stopped after its commit |
 
-- A run under way is found from its snapshot ref, never from stored state.
-- When `snapshot.changed_since_agent` is true, the user typed in the note after the agent's last edit.
-  Show that at the review gate.
+A run under way is found from its snapshot ref, never from stored state. It keeps its `tools` and
+`proposals`, so a later session goes on with them.
 
-### 3a. Pick fixes (case C)
-
-`defects` lists the note's own structural defects, each with its `rule`, `detail` and `fix`. Ask which to
-make:
-- **The options:** in a dialog, `multiSelect`, one option per `pickable` defect, its `fix` in plain words.
-  Name any beyond four in the question. The dialog's own free-text answer is the user's instruction instead.
-- **Not pickable:** a defect that is not `pickable` is named with its `why`, never offered.
-- **A picked `field` fix:** adds that key; step 6 passes it to `edit-check`.
-
-The picks, or the user's words, are the instruction from here on: go on as case A. An answer that picks
-nothing and gives no instruction stops the run.
+**Ask** what should change: in a dialog, `multiSelect` with the four tools, `lint` naming the number of
+pickable `defects`; the free-text answer is an instruction. No answer stops the run.
 
 ### 4. Check before writing
 
 Run `NU plan "<N>"`. Read `<V>/<N>`, and `<V>/docs/workflows/vault-authoring.md` when the vault has it.
-Stop, with the reason and before any write, when the change would:
+Stop, with the reason and before any write, when:
 
-- touch a clip note (`profile` clip) outside its frontmatter and `### Links`: its body stays verbatim
-  (`<zkfy-root>/docs/ADR/0004-clip-mode-verbatim-notes.md`);
-- rename, move or merge the note (the `vault-reorg` skill), or rebuild it from its source (`zk-note`).
+- the change would touch a clip note (`profile` clip) outside its frontmatter and `### Links`: its body
+  stays verbatim (`<zkfy-root>/docs/ADR/0004-clip-mode-verbatim-notes.md`);
+- the change would rename, move or merge the note (the `vault-reorg` skill), or rebuild it from its source;
+- `landing.problems` is not empty: the vault is off its base branch, that branch holds commits origin lacks,
+  other changes are staged, `<N>` is outside the in-place paths, or agent-flow cannot land. The user fixes
+  these first.
 
 `broken_by_edit` lists links the user's own edit already breaks: step 6 repoints them with the rest.
 
-`landing.problems` lists what would stop the landing: the vault is off its base branch, that branch holds
-commits origin lacks, other changes are staged, `<N>` is outside the in-place paths, or agent-flow cannot
-land. Show them and stop before any write; the user fixes them first.
-
 ### 5. Snapshot
 
-Run `NU snapshot "<N>"`. It keeps the note as it is now, the user's hand edit and markers included, so a
-Stop can put it back byte for byte. Nothing is written to `<V>` before it.
+Run `NU snapshot "<N>"`, adding `--tools <name>,<name>` for the tools the user named. It keeps the note as it
+is now, the user's hand edit and markers included, so that Stop can put it back byte for byte. Nothing is
+written to `<V>` before it.
 
 Done when it returns a `ref`.
 
-### 6. Edit in place (case A; case B goes on at step 7)
+### 6. Edit in place
 
-The main session edits `<V>/<N>` with the file-edit tool; a subagent never writes in `<V>`.
+The main session edits `<V>/<N>` with the file-edit tool; a subagent never writes in `<V>`. There is no
+question in this step: the gate shows everything.
 
-- **Instruction:** carry out each marker on the block below it, then delete the marker line. Carry out the
-  instruction and the picked fixes. Keep the user's own edits.
-- **Profile:** keep it, unless the instruction converts it. A conversion follows the target profile's
-  skeleton in `<zkfy-root>/agents/obsidian-formatter-agent.md` (step 4a atom, 4b thesis).
-- **Scope:** touch only what the instruction asks for. Every other section stays byte-identical.
-- **Frontmatter:** keep every key in its order, plus the filename, `Src` and `Link`. Strip nothing and
-  backfill nothing. A planned conversion sets `Mode`, and a picked case-C `field` fix adds its key.
-- **Headings:** 2–4 words; the vault's authoring rules apply.
+1. **Instruction.** Carry out each marker on the block below it, then delete the marker line. Carry out the
+   words in the arguments.
+2. **Tools.** Run each named tool as its file says, on the note as step 1 left it: metadata first, then
+   links, diagram and lint. Independent ones run side by side. A tool the profile does not allow is skipped
+   and named at the gate.
+3. **Limits**, for both:
+   - Keep the user's own edits. Touch only what the instruction or a tool calls for; every other section
+     stays byte-identical.
+   - Keep the profile, unless the instruction converts it. A conversion follows the target profile's
+     skeleton in `<zkfy-root>/agents/obsidian-formatter-agent.md` (step 4a atom, 4b thesis) and sets `Mode`.
+   - Keep every frontmatter key in its order, plus the filename, `Src` and `Link`. Only the lint tool adds a
+     missing key.
+   - Headings: 2–4 words; the vault's authoring rules apply.
+4. **Repoint broken links.** Run `NU links "<N>"`. For each `new` entry:
+   - Decide the heading's fate: renamed → its new heading; removed → the nearest heading that stays, or `""`
+     for the note itself.
+   - Run `NU repoint "<N>" --rename "<OLD>" "<NEW>"`, repeating `--rename`. It keeps every file it writes in
+     the snapshot.
+   - A link it lists as `left` (the note's own link to a removed heading) gets another heading by an edit of
+     `<N>`.
+   - A `block` or `frontmatter` entry stops the run: those are not repointed here.
+   - Rerun `NU links`.
+5. **Lines for other notes.** When the links tool proposed any, write them to a JSON file outside the vault
+   and run `NU propose "<N>" --file <json>`. Nothing is written to those notes. A refusal names the proposal
+   and what is wrong with it. Each one stored comes back with an `anchor`: `ready`, `present` (the line is
+   there already), or why its place was not found. Fix those and propose again: the list is replaced whole.
+6. **Check the edit, last.** Run `NU edit-check "<N>"`, adding `--adds <key>` for each key the lint tool
+   added, and `--tools <name>,<name>` for tools the user named after the snapshot. Run it even when the agent
+   changed nothing: it records the note as the agent left it, and from then on a later session goes straight
+   to the gate. If its `problems` holds anything other than a `profile` change the instruction asked for, fix
+   `<V>/<N>` and rerun it.
 
-**Check the edit.** Run `NU edit-check "<N>"`, adding `--adds <key>` for each frontmatter key a picked fix
-adds. It records the note as the agent left it. If its `problems` holds anything other than a `profile`
-change the instruction asked for, fix `<V>/<N>` and rerun it.
-
-**Fix the links.** Run `NU links "<N>"`. Its `broken` entries come from the ratchet's own issues; a `new`
-one would make the commit refused.
-1. Decide each `new` heading's fate: renamed → its new heading; removed → the nearest heading that stays,
-   or `""` for the note itself.
-2. Run `NU repoint "<N>" --rename "<OLD>" "<NEW>"`, repeating `--rename`. It keeps every file it writes in
-   the snapshot.
-3. A link it lists as `left` (the note's own link to a removed heading) gets another heading by an edit of
-   `<N>`; then run `edit-check` again.
-4. Rerun `NU links`.
-
-A `block` or `frontmatter` entry stops the run: those are not repointed here.
-
-Done when `edit-check`'s `problems` is clear and `NU links` lists no `new` entry.
+Done when `NU links` lists no `new` entry and `edit-check`, run after the last write, has no such problem.
 
 ### 7. Review gate
 
-The user reads `<V>/<N>` in Obsidian. Show, in one gate:
+The user reads `<V>/<N>` in Obsidian. Run `NU review "<N>"` and show, in one gate:
 
-- **Summary:** what changed, section by section (`edit-check`'s sections that are not `same`), and its
-  `budget.warnings`.
-- **Diff:** `git -C "<V>" diff -- "<N>"`, the whole change against HEAD, the user's hand edit included.
-- **Links:** `repoint`'s count and files.
-- **Map line**, when the change alters the note's title, aliases or summary and a `plan` `inbound` entry is a
-  map: the new text for that entry's `line`. Not applied before "approve".
-- **Other files:** `NU commits "<N>"`'s `files`; nothing else is committed. When its `over_limit` is true,
-  the commit is over the small-commits limit: say so, and that approving allows it.
-- **Structural lint:** the entries whose `path` is `<N>` in `KNOW --vault "<V>" lint`. Mark as **new** each
-  one missing from `KNOW --vault "<V>" lint --snapshot head`; the ratchet hook refuses a commit with a new
-  issue.
-- **Landing:** "commit and push to `<base>`", with no branch and no pull request; `<base>` is
-  `NU plan "<N>"`'s `landing.base`.
+- **Summary:** what changed, section by section, and any `budget.warnings`.
+- **Two differences**, leaving out an empty one: **your edit** (`typed`), what the user had typed before the
+  run, and **this run** (`changes`). `changed_since_agent` not empty: the user typed during the run, and it
+  lands too. Show it as a third.
+- **Tools:** what each one did, or why it was skipped. Then one line naming those that did not run, which
+  the user can still ask for here.
+- **Repointed links:** the files in `files`, with the number of links in each. The whole file lands, so show
+  a file's `typed` difference when it has one: the user's own uncommitted edit there.
+- **Lines for other notes:** each of `proposals`, numbered by `id`: the file, and the line it adds or, for
+  a map, the line it replaces and the new one. One whose `anchor` is not `ready` is shown as not applicable.
+- **Rule breaks:** each of `edit_problems`, the ones the last `edit-check` found. They do not stop the
+  landing, so the user decides: a profile change they asked for is fine, anything else needs a fix first.
+- **Lint:** the note's remaining issues, in a line each. A `new` one has to be fixed first.
+- **Size:** `lines` against `limit`. When `over_limit` is true, say that the commit is over the
+  small-commits limit and that approving allows it.
+- **Landing:** "one commit, pushed to `<base>`". When `problems` is not empty, list them: the landing will
+  stop until each is fixed.
 - **Commit message**, per the `small-commits` rules:
 
   ```text
   docs(<folder scope>): <what the update achieves>
 
   Why: <the update's reason, in the user's terms>
-  Scope: <N>
-  Verified: structural lint, <k> issues on <N>, none new; ratchet hook and catalog check at commit
+  Scope: <N>, <k> links repointed, <m> lines in other notes
+  Verified: structural lint, no new issue; ratchet hook and catalog check at commit
   Large-commit: <the reason, only when over_limit>
   Co-Authored-By: <the CLI's own co-author line, if it adds one>
   ```
 
-  - The folder scope is the note's top folder without its number prefix (`111.cs` → `cs`).
-  - The trailers, with any co-author line, form the message's last paragraph: the small-commits check
-    reads only that one.
+  The folder scope is the note's top folder without its number prefix (`111.cs` → `cs`). Leave out a count
+  that is zero. The trailers form the message's last paragraph.
 
-The options: Approve (Recommended), plus Approve with the map line when one is proposed, and Stop.
+Ask:
 
-- **Approve:** step 8.
-- **A revision** (free text): edit `<V>/<N>` again as step 6 says, rerun `edit-check` and the links, and show
-  this gate again.
-- **Stop:** `NU restore "<N>"` puts back every file the run wrote and drops the snapshot.
-  - Exit 2 with a `difference`: the user typed in the note after the agent's last edit. Show it and ask:
-    keep it (end the run; the snapshot stays for a later run), or put the snapshot back anyway
+- **With a question dialog** (AskUserQuestion): Approve (Recommended), Approve without the other notes'
+  lines (when there are any), Stop. With proposals, a second `multiSelect` question lists them to tick. The
+  free-text answer is a revision.
+- **Without one:** print the gate and wait. "approve" passes with every ready line; "approve 1,3" with
+  those; "stop" stops; anything else is a revision.
+
+Then:
+
+- **A revision:** run `NU state "<N>"` first, before any edit: it records what the user typed since the
+  agent's last edit, which cannot be told apart later. Then do step 6 again for what the user said, a tool
+  they named included, and show this gate again.
+- **Stop:** `NU restore "<N>"` puts back every file the run wrote and drops the snapshot. The user's own
+  edit is back as they typed it.
+  - Exit 2 with a `difference`: the user typed in one of those files during the run. Show it and ask: keep
+    it (end the run; the snapshot stays for a later run), or put the snapshot back anyway
     (`restore --force`).
 
 ### 8. Land
 
-"Approve" runs this whole step with no further questions.
+"Approve" runs this whole step with no further questions. Write the message to a file outside the vault, then:
 
-1. With the map line approved: `NU map-line "<N>" --map "<map>" --line <line> --text "<new text>"`.
-2. Write the message to a file outside the vault (the scratchpad, or `mktemp`).
-3. Run `NU land "<N>" --message-file <file>`, adding `--allow-large "<reason>"` when the gate showed
-   `over_limit`.
-   - **It refuses before committing** when a marker is left, when the note changed after the agent's last
-     edit, or for any of `landing.problems` (step 4). For a change after the agent's edit, show the
-     `difference` at the review gate again.
-   - **Otherwise, in order:**
-     1. It brings `<base>` level with origin. It stops here, with nothing written, when origin changed `<N>`
-        too.
-     2. It commits the note and the run's other files. The vault's ratchet hook checks them and adds its
-        catalogs.
-     3. It verifies the catalogs in the commit and pushes it to `<base>`.
-     4. It drops the snapshot.
-   - **Exit 2 with `commits` in the result:** those commits exist and were not pushed. Report them and the
-     error; never undo them. Once the cause is fixed, the same command goes on from there. When the error
-     is `rebase: …`, origin gained a note meanwhile and both changed the catalogs: running it again does not
-     help. Say so, and that `<base>` has to be rebased and the catalogs rebuilt by hand; do not try it
-     yourself.
+```bash
+NU land "<N>" --approved <fingerprint> --message-file <file> --edits <all | none | 1,3> [--allow-large "<reason>"]
+```
+
+`<fingerprint>` is the one of the `review` the user approved. `--allow-large` when the gate showed
+`over_limit`. It brings `<base>` level with origin, checks the fingerprint, writes the ticked
+lines, commits everything as one commit with the catalogs the vault's hook rebuilds, checks those, pushes,
+and drops the snapshot.
+
+Refusals:
+
+- **Before the commit** (`commits` absent): nothing was committed, and the ticked lines are out again.
+  - "not what was approved any more": a file changed after the gate. Show the `difference`, then step 7
+    again. Never land with a newer fingerprint the user has not seen.
+  - A proposal's place is gone, or its file has the user's own uncommitted edits: leave it out, or ask.
+  - Origin changed `<N>` too, or one of the reasons `problems` lists: name it, and land again once it is
+    fixed.
+- **After it** (`commits` in the result): that commit exists and was not pushed. Report it and the error;
+  never undo it. Once the cause is fixed, the same command goes on from there. When the error is
+  `rebase: …`, origin gained a note meanwhile and both changed the catalogs: running it again does not help.
+  Say so, and that `<base>` has to be rebased and the catalogs rebuilt by hand; do not try it yourself.
 
 ### 9. Report
 
-- The note and its profile, and the case.
-- The links repointed and the map line.
-- The commit(s) on `<base>`, and whether the vault is level with origin (`level`).
-
-## Runs from note-refresh
-
-The `note-refresh` skill hands a run over after its refresh gate
-(`<zkfy-root>/docs/ADR/0006-refresh-after-a-hand-edit.md`; ADR-0008 amends its landing). It is a case A
-run on a hand-edited note. It enters at step 5, and the steps above hold with these differences:
-
-- **Step 6:**
-  - Apply the ticked refreshes to `<N>`, and repoint with the fates the refresh gate approved.
-  - For each ticked backlink: first run `NU track "<N>" <path> …`, then append the backlink line to that
-    note's `### Links` with the file-edit tool.
-  - A ticked map line is applied at step 8.1.
-- **Step 7:** the other files are `repoint`'s, the ticked backlinks' files and the ticked map.
-- **Step 8:** with ticked backlinks, also write `docs(links): link <n> notes to <note stem>` to a second
-  file, and pass `--backlinks <paths> --backlinks-message-file <file>`. The backlinks land as a second
-  commit.
+- The note and its profile; the tools that ran, and what each changed.
+- The links repointed and the lines written to other notes.
+- Anything a tool left to the user: a defect it could not fix, a domain that does not match the folder.
+- The commit on `<base>`, and whether the vault is level with origin (`level`).

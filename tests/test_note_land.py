@@ -192,7 +192,9 @@ class NoteLandTest(unittest.TestCase):
         self.draft()
         good = {"path": MAP, "kind": "map", "after": "- [[CS-Harness]]", "text": "- [[CS-New-Note]]"}
         for bad, why in (({**good, "kind": "note"}, "needs a kind"), ({**good, "text": "a\nb"}, "one-line"),
-                         ({**good, "heading": "### Links"}, "either"), ({**good, "path": NOTE}, "not a file git tracks")):
+                         ({**good, "heading": "### Links"}, "either"), ({**good, "path": NOTE}, "not a file git tracks"),
+                         ({"path": MAP, "kind": "map", "replace": "- [[CS-Harness]]", "text": "- [[CS-Harness]] the loop"},
+                          "adds a line")):
             self.refused("propose", "new-note", "--file", self.propose("new-note", bad), why=why)
         self.assertEqual(self.ok("plan", "new-note")["runs"][0]["proposals"], [])
 

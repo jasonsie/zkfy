@@ -46,6 +46,16 @@ class PortableTest(unittest.TestCase):
         for f in list(ROOT.glob("skills/**/*.md")) + list(ROOT.glob("agents/*.md")):
             self.assertNotIn("CLAUDE_PLUGIN_ROOT", f.read_text(encoding="utf-8"), f)
 
+    def test_the_shared_tools_are_there_and_name_real_files(self):
+        tools = sorted(ROOT.glob("tools/*.md"))
+        self.assertEqual([f.stem for f in tools], ["diagram", "links", "lint", "metadata"])
+        for f in tools:
+            text = f.read_text(encoding="utf-8")
+            self.assertNotIn("CLAUDE_PLUGIN_ROOT", text, f)
+            self.assertLess(len(text.encode("utf-8")), LIMIT)
+            for name in re.findall(r"<zkfy-root>/([\w./-]+\w)", text):
+                self.assertTrue((ROOT / name).exists(), f"{f.name}: {name}")
+
     def test_no_commands_folder(self):
         self.assertFalse((ROOT / "commands").exists())
 

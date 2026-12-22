@@ -8,192 +8,80 @@ primary checkout, reviewed in the user's editor, then committed and pushed to th
                                      in place, those holding `<r:` instruction markers first: each with its
                                      profile, status, marker count, the sections that differ from HEAD and
                                      the links the edit breaks
-  state NOTE [--instruction-given]   the case: A (an instruction, or `<r:` markers in the note), B (a hand
-                                     edit with no markers), C (neither, with the note's own structural
-                                     defects to pick fixes from); the snapshot, if a run is under way; and
-                                     `next_step`
+  state NOTE [--instruction-given]   the case: A (an instruction, a named tool, or `<r:` markers in the
+                                     note), B (a hand edit with no markers), C (nothing was asked yet, with
+                                     the note's own structural defects); the snapshot, if a run is under
+                                     way, with its tools and proposals; and `next_step`
   plan NOTE                          the profile, size-budget warnings, the inbound links (line, text, the
                                      heading each targets), the links the uncommitted edit breaks, and
                                      `landing`: the base branch and the problems a landing would stop at
-  snapshot NOTE                      keep the note's bytes as they are now, before any edit, under
-                                     refs/note-update/<id> (a tree, so git never prunes it)
-  track NOTE PATH ...                add other files to the snapshot before the run writes them
+  snapshot NOTE [--tools T,...]      keep the note's bytes as they are now, before any edit, under
+                                     refs/note-update/<id> (a tree, so git never prunes it), and the tools
+                                     the user asked for: links, lint, diagram, metadata, or all
   edit-check NOTE [--adds KEY ...]   the note now against its snapshot: each section same, changed, added or
-                                     removed; frontmatter keys; Src and Link; a clip body; markers left; the
-                                     budget after. Records the note as the agent left it. `problems` lists
-                                     rule breaks
+  [--tools T,...]                    removed; frontmatter keys; Src and Link; a clip body; markers left; the
+                                     budget after. Records the note as the agent left it, and tools the user
+                                     named since the snapshot. `problems` lists rule breaks
   links NOTE                         the inbound links the update breaks, from the ratchet's own issues;
                                      `new` marks one HEAD does not break
   repoint NOTE --rename OLD NEW ...  rewrite the anchor of each broken link to heading OLD as NEW, the
                                      note's own links included (an empty NEW links the note itself,
                                      except from the note); every file it writes is tracked first
-  map-line NOTE --map M --line L --text T
-                                     replace line L of map M, which links NOTE, with T: one line, no new link
-  commits NOTE                       the run's changed lines (note, links, map, backlinks) against HEAD and
-                                     whether one commit stays under the 300-line limit
+  propose NOTE --file JSON           replace the lines the run would add to other notes: a list of {path, kind
+                                     (backlink or map), text (one line)} with heading (append to that
+                                     section), after (insert below that exact line) or, on a map, replace
+                                     (that exact line, whose links the new one keeps). Each line links the
+                                     note, and every link in it resolves. Nothing is written
+  review NOTE                        what the review gate shows: the user's own edit (`typed`) and the run's
+                                     (`changes`) as two differences, here and in each other file it changed;
+                                     the proposed lines, the lint, the commit's size, `problems` (every
+                                     reason a landing would stop), `edit_problems` (the rule breaks the last
+                                     edit-check found, which do not stop it) and the `fingerprint` of it all
   restore NOTE [--force]             put back every file the snapshot holds, byte for byte, and drop it;
-                                     refuses when the note changed after the agent's last edit, unless --force
-  land NOTE --message-file F [--backlinks PATH ... --backlinks-message-file G] [--allow-large REASON]
-                                     bring the base branch level with origin, commit the run's files (the
-                                     note, the files it tracked; backlinks as a second commit), push the
-                                     commits straight to the base branch, and drop the snapshot. After a
-                                     stop with `commits`, the same command goes on
+                                     refuses when the user typed in one during the run, unless --force
+  land NOTE --approved FINGERPRINT --message-file F [--edits IDS] [--allow-large REASON]
+                                     after the user's approve: bring the base branch level with origin,
+                                     refuse when the change is no longer the one approved, add
+                                     the ticked lines (IDS: all, none, or 1,3), commit them with the note and
+                                     the files the run changed as one commit, push it straight to the base
+                                     branch, and drop the snapshot. A refused commit takes the ticked lines
+                                     out again. After a stop with `commits`, the same command goes on
 
 --vault is the primary checkout, never inferred from the current folder. Each subcommand prints one
 JSON object on stdout; a stop also prints its reason on stderr (and a difference, when it has one).
 
 Exit codes: 0 ok · 1 usage, git or environment · 2 refused ("error" says why; a land refused after its
 commit says what it left) · 3 resolve found several notes ("candidates"; pick one by its path).
-Python 3.9+: the standard library and zkfy's knowledge.py (scope policy, eligible notes, search); git;
+Python 3.9+: the standard library, checkout.py, proposals.py and knowledge.py (scope policy, eligible notes, search); git;
 agent-flow (`agent-flow land`, through landing.py) when landing.
 """
 from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
-import difflib
 import hashlib
-import importlib.util
 import json
-import os
 from pathlib import Path, PurePosixPath
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
 from urllib.parse import quote, unquote
 
-
-def _load_knowledge():
-    path = Path(__file__).with_name("knowledge.py")
-    spec = importlib.util.spec_from_file_location("knowledge", path)
-    assert spec and spec.loader, path
-    module = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault(spec.name, module)
-    spec.loader.exec_module(module)
-    return module
-
-
-K = sys.modules.get("knowledge") or _load_knowledge()
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import landing  # noqa: E402  (same folder; it takes the knowledge module loaded above)
+from checkout import (  # noqa: E402  (same folder: git, paths, atomic writes, the snapshot's storage)
+    COMMIT_LINE_LIMIT, GitError, blob, changed_lines, difference, git, head_bytes, keep_bytes, kept, note_path, out,
+    primary, profile_of, read_tree, refusal, sha256, status_of, write_atomic, write_tree)
+import knowledge as K  # noqa: E402  (same folder)
+import landing  # noqa: E402  (same folder: the landing's git steps, which agent-flow does)
+import proposals  # noqa: E402  (same folder: the lines a run would add to other notes)
 
 Refused = landing.Refused
 
-COMMIT_LINE_LIMIT = 300  # the small-commits hook's limit on one commit's changed lines
 MARKER = re.compile(rb"^[ \t]*<r:", re.M)  # a line the user typed as an instruction to the run
+TOOLS = ("links", "lint", "diagram", "metadata")  # what a run does to a note only when the user names it
 SNAPSHOT = "refs/note-update"  # refs/note-update/<id>: a tree holding the run's manifest and kept blobs
 
 
-class GitError(Exception):
-    pass
-
-
-def git(root, *args, data=None, check=True):
-    p = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", "--literal-pathspecs", *args],
-                       input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    if check and p.returncode:
-        raise GitError(f"git {args[0]}: " + (p.stderr.decode(errors="replace").strip() or f"exit {p.returncode}"))
-    return p
-
-
-def out(root, *args):
-    return git(root, *args).stdout.decode().strip()
-
-
-def blob(root, rev, note):
-    """The blob id of `note` at `rev`, or '' when `rev` has no such file."""
-    p = git(root, "rev-parse", "--verify", "--quiet", f"{rev}:{note}", check=False)
-    return p.stdout.decode().strip() if p.returncode == 0 else ""
-
-
-def file_blob(root, note):
-    """The blob id git would store for the working copy of `note` (clean filters applied)."""
-    return out(root, "hash-object", f"--path={note}", "--", str(K.safe_path(root, note)))
-
-
-def sha256(data):
-    return hashlib.sha256(data).hexdigest()
-
-
-def write_atomic(path, data, mode_from=None):
-    """Replace the file at `path` with `data` in one rename, keeping its permissions."""
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".note-update-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(data)
-        shutil.copymode(mode_from or path, tmp)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
-
-
 # --- the vault and the note -----------------------------------------------------------------------
-
-def primary(value):
-    """The primary checkout: a git repo's main working tree holding the scope policy."""
-    root = Path(value).expanduser().resolve(strict=True)
-    if not (root / K.POLICY).is_file():
-        raise K.KnowledgeError(f"{root} has no {K.POLICY}; --vault must be the vault root")
-    top = Path(out(root, "rev-parse", "--show-toplevel")).resolve()
-    common = Path(out(root, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
-    if top != root or common != (root / ".git").resolve():
-        raise K.KnowledgeError(f"{root} is not the primary checkout; pass the vault's main folder, not a worktree")
-    return root
-
-
-def vault_relative(root, value):
-    """`value` as a vault-relative POSIX path: given relative, or absolute inside the vault."""
-    raw = os.path.expanduser(value)
-    if os.path.isabs(raw):
-        p = Path(os.path.abspath(raw))
-        try:
-            return (p.parent.resolve() / p.name).relative_to(root).as_posix()
-        except ValueError:
-            raise Refused(f"{value} is outside the vault") from None
-    try:
-        return K.relative(value)
-    except K.KnowledgeError as e:
-        raise Refused(f"{value}: {e}") from None
-
-
-def refusal(scope, name):
-    """Why note-update never edits the vault-relative path `name`; None for an eligible note path."""
-    parts = PurePosixPath(name).parts
-    top = parts[0].casefold() if parts else ""
-    if parts[:2] == (".claude", "worktrees"):
-        rest = "/".join(parts[3:])
-        return (f"{name} is a copy under the agents' worktree folder, not the vault's note"
-                + (f"; name the vault's own, {rest}" if rest else ""))
-    if K.owned_path(name):
-        return f"{name} is a generated catalog; vault-knowledge build writes it"
-    if top == ".obsidian":
-        return f"{name} is Obsidian's settings, not a note"
-    if top == "raw":
-        return f"{name} is under raw/, which holds sources, not notes"
-    if top == "docs":
-        return f"{name} is under docs/, the vault's own documentation"
-    if not scope.eligible(name):
-        return f"{name} is outside the vault's scope policy"
-    return None
-
-
-def note_path(root, scope, value):
-    """The eligible note path `value` spells, `.md` optional, or a refusal with its reason."""
-    name = vault_relative(root, value)
-    why = refusal(scope, name)
-    if why and not name.endswith(".md") and not refusal(scope, name + ".md"):
-        name, why = name + ".md", None
-    if why:
-        raise Refused(why)
-    try:
-        K.safe_path(root, name)
-    except K.KnowledgeError as e:
-        raise Refused(f"{name}: {e}") from None
-    return name
-
 
 def note_of(root, value):
     """The eligible note at the exact path `value` (vault-relative, or absolute inside the vault)."""
@@ -202,12 +90,6 @@ def note_of(root, value):
     if not K.safe_path(root, name).is_file():
         raise Refused(f"no note at {name}; note-update never creates one")
     return name, scope
-
-
-def status_of(root, note):
-    """The two-letter porcelain status of `note` in the primary checkout, '' when clean."""
-    entries = git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", note).stdout.split(b"\0")
-    return entries[0][:2].decode() if entries and entries[0] else ""
 
 
 def tracked_change(root, note):
@@ -225,15 +107,6 @@ def tracked_change(root, note):
     if not blob(root, "HEAD", note):
         raise Refused(f"{note} is not on the checked-out branch")
     return status
-
-
-def index_entry(root, note):
-    """[mode, blob id, stage] of `note` in the index of the checkout at `root`, [] when untracked."""
-    return git(root, "ls-files", "--stage", "-z", "--", note).stdout.split(b"\t", 1)[0].decode().split()
-
-
-def profile_of(scope, note):
-    return "map" if scope.is_map(note.path) else str(note.meta.get("Mode", "legacy"))
 
 
 PREAMBLE = "(preamble)"  # the title of the text before a note's first heading
@@ -334,11 +207,6 @@ def markers_in(data):
     return len(MARKER.findall(data))
 
 
-def difference(old, new, old_name, new_name):
-    return "".join(difflib.unified_diff(old.decode("utf-8", "replace").splitlines(keepends=True),
-                                        new.decode("utf-8", "replace").splitlines(keepends=True), old_name, new_name))
-
-
 UNPICKABLE = {"filename": "a rename belongs to the vault-reorg skill, never to note-update"}
 
 
@@ -361,44 +229,22 @@ def snapshot_ref(note):
     return f"{SNAPSHOT}/{hashlib.sha1(note.encode('utf-8')).hexdigest()[:16]}"
 
 
-def keep_bytes(root, data):
-    """Store `data` as a blob, exactly as given (no filters), and return its id."""
-    return git(root, "hash-object", "-w", "--no-filters", "--stdin", data=data).stdout.decode().strip()
-
-
-def read_tree(root, ref):
-    """(manifest, {entry: blob id}) of the tree kept under `ref`, or (None, {})."""
-    if git(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{tree}}", check=False).returncode:
-        return None, {}
-    entries = {}
-    for row in git(root, "ls-tree", "-z", ref).stdout.split(b"\0"):
-        if row:
-            meta, name = row.split(b"\t", 1)
-            entries[name.decode("utf-8")] = meta.split()[2].decode()
-    return json.loads(git(root, "cat-file", "blob", entries.pop("manifest.json")).stdout), entries
-
-
-def write_tree(root, ref, manifest, entries):
-    """The manifest and every kept blob as one tree under `ref`: reachable, so never pruned."""
-    rows = {**entries, "manifest.json": keep_bytes(root, json.dumps(manifest, sort_keys=True).encode("utf-8"))}
-    listing = "".join(f"100644 blob {oid}\t{name}\0" for name, oid in sorted(rows.items()))
-    tree = git(root, "mktree", "-z", data=listing.encode("utf-8")).stdout.decode().strip()
-    git(root, "update-ref", ref, tree)
-
-
 def read_snapshot(root, note):
     """(manifest, {entry: blob id}) of the run under way for `note`, or (None, {}). The manifest is
-    {note, head, files: {path: entry}, agent: sha256 or None}; the entry `agent` keeps the note as the
-    agent last left it."""
-    return read_tree(root, snapshot_ref(note))
+    {note, head, tools, proposals} and:
+      files: {path: entry} as the run found them;  wrote: {path: entry} as the run last left them;
+      agent: the sha256 of the note as edit-check last saw it, kept as the entry `agent`, or None, and
+      edit_problems: what it found;
+      typed: what the user typed on top of those during the run (typed_during);
+      adding: {path: [entry, sha256]} of the notes a landing is writing ticked lines to (take_out_lines)."""
+    manifest, entries = read_tree(root, snapshot_ref(note))
+    if manifest is not None:  # a snapshot of an older version lacks the newer keys
+        manifest = {"tools": [], "proposals": [], "edit_problems": [], "wrote": {}, "typed": [], "adding": {}, **manifest}
+    return manifest, entries
 
 
 def write_snapshot(root, note, manifest, entries):
     write_tree(root, snapshot_ref(note), manifest, entries)
-
-
-def kept(root, entries, name):
-    return git(root, "cat-file", "blob", entries[name]).stdout
 
 
 def commits_of(manifest):
@@ -412,20 +258,50 @@ def require_snapshot(root, note, landing_it=False):
         raise Refused(f"no run is under way for {note}; take its snapshot first")
     if commits_of(manifest) and not landing_it:
         raise Refused(f"{note} is committed already ({commits_of(manifest)[0][:7]}); finish its landing")
+    if manifest["adding"] and not landing_it:
+        with landing.one_at_a_time(root):
+            manifest, entries = read_snapshot(root, note)
+            take_out_lines(root, note, manifest, entries)
     return manifest, entries
 
 
-def keep_files(root, note, paths):
-    """Keep each of `paths`, as it is now, in the run's snapshot, unless it is kept already."""
-    manifest, entries = require_snapshot(root, note)
-    added = [path for path in dict.fromkeys(paths) if path not in manifest["files"]]
-    for path in added:
-        name = f"file-{len(manifest['files'])}"
-        entries[name] = keep_bytes(root, K.read_file(root, path))
-        manifest["files"][path] = name
-    if added:
+def take_out_lines(root, note, manifest, entries):
+    """Take the ticked lines a killed landing left out of the other notes. A note that is committed with
+    its line, or that changed since, stays as it is."""
+    for path, (entry, written) in manifest["adding"].items():
+        now = K.read_file(root, path)
+        if sha256(now) == written and now != head_bytes(root, path):
+            write_atomic(K.safe_path(root, path), kept(root, entries, entry))
+    if manifest["adding"]:
+        manifest["adding"] = {}
         write_snapshot(root, note, manifest, entries)
-    return added
+
+
+def typed_during(root, note, manifest, entries, paths=None):
+    """What the user typed during the run, on top of the agent's last edit of each file (or of `paths`):
+    [{path, since: that edit's blob, difference}]. It is recorded here, before the agent edits again and
+    the two can no longer be told apart; Stop asks before it drops any of it."""
+    left = {**manifest["wrote"], **({note: "agent"} if manifest["agent"] else {})}
+    left = {path: entry for path, entry in left.items() if paths is None or path in paths}
+    found = [t for t in manifest["typed"] if t["since"] != entries.get(left.get(t["path"]))]
+    for path, entry in left.items():
+        old, target = kept(root, entries, entry), K.safe_path(root, path)
+        now = target.read_bytes() if target.is_file() else b""
+        if now != old:
+            found.append({"path": path, "since": entries[entry], "difference": difference(old, now, "agent's last edit", path)})
+    if found != manifest["typed"]:
+        manifest["typed"] = found
+        write_snapshot(root, note, manifest, entries)
+    return found
+
+
+def keep_files(root, manifest, entries, paths):
+    """Keep each of `paths`, as it is now, among the files of the run's snapshot, unless it is kept already."""
+    for path in paths:
+        if path not in manifest["files"]:
+            name = f"file-{len(manifest['files'])}"
+            entries[name] = keep_bytes(root, K.read_file(root, path))
+            manifest["files"][path] = name
 
 
 def cmd_snapshot(root, args):
@@ -433,32 +309,30 @@ def cmd_snapshot(root, args):
     tracked_change(root, note)
     if read_snapshot(root, note)[0] is not None:
         raise Refused(f"a run for {note} is under way already: go on with it, or restore {note} to drop it")
-    data = K.read_file(root, note)
-    manifest = {"note": note, "head": out(root, "rev-parse", "HEAD"), "files": {note: "file-0"}, "agent": None}
+    data, tools = K.read_file(root, note), tools_named(args.tools)
+    manifest = {"note": note, "head": out(root, "rev-parse", "HEAD"), "tools": tools, "files": {note: "file-0"},
+                "agent": None}
     write_snapshot(root, note, manifest, {"file-0": keep_bytes(root, data)})
-    return {"note": note, "ref": snapshot_ref(note), "sha256": sha256(data), "markers": markers_in(data)}
+    return {"note": note, "ref": snapshot_ref(note), "sha256": sha256(data), "markers": markers_in(data), "tools": tools}
 
 
-def cmd_track(root, args):
-    note, scope = note_of(root, args.note)
-    paths = []
-    for value in args.paths:
-        path = note_path(root, scope, value)
-        if not K.safe_path(root, path).is_file():
-            raise Refused(f"no file at {path}")
-        tracked_change(root, path)
-        paths.append(path)
-    return {"note": note, "tracked": keep_files(root, note, paths)}
+def tools_named(value):
+    """The tools in the comma-separated `value`, in TOOLS' order; `all` names every one."""
+    named = {name.strip() for name in (value or "").split(",") if name.strip()}
+    unknown = sorted(named - {*TOOLS, "all"})
+    if unknown:
+        raise Refused(f"no tool {', '.join(unknown)}; the tools are {', '.join(TOOLS)}, or all")
+    return [name for name in TOOLS if name in named or "all" in named]
 
 
 def cmd_restore(root, args):
     note, _ = note_of(root, args.note)
     manifest, entries = require_snapshot(root, note)
-    data = K.read_file(root, note)
-    if manifest["agent"] and sha256(data) != manifest["agent"] and not args.force:
-        raise Refused(f"{note} changed after the agent's last edit; putting it back would drop that change. "
-                      f"Nothing was touched",
-                      {"difference": difference(kept(root, entries, "agent"), data, "agent's last edit", note)})
+    typed = typed_during(root, note, manifest, entries)
+    if typed and not args.force:
+        paths = ", ".join(dict.fromkeys(t["path"] for t in typed))
+        raise Refused(f"you typed in {paths} during the run; putting the snapshot back would drop that. "
+                      f"Nothing was touched", {"difference": "".join(t["difference"] for t in typed)})
     restored = []
     for path, name in sorted(manifest["files"].items()):
         old, target = kept(root, entries, name), K.safe_path(root, path)
@@ -480,25 +354,24 @@ def cmd_state(root, args):
     result = {"note": note, "case": case, "dirty": bool(change), "status": change, "markers": markers,
               "instruction_given": args.instruction_given, "snapshot": None}
     manifest, _ = read_snapshot(root, note)
-    reason = None
     if manifest is not None and commits_of(manifest):
         return {**result, "commits": commits_of(manifest), "next_step": "land",
                 "reason": f"{note} is committed and not on origin yet; land it again"}
     if manifest is not None:
+        manifest, entries = require_snapshot(root, note)
         late = bool(manifest["agent"]) and sha256(data) != manifest["agent"]
+        typed_during(root, note, manifest, entries)
         result["snapshot"] = {"ref": snapshot_ref(note), "files": sorted(manifest["files"]),
-                              "agent_edited": bool(manifest["agent"]), "changed_since_agent": late}
-        step = "edit" if markers or (args.instruction_given and not manifest["agent"]) else "review"
-    elif case == "C":
-        step = "fixes"
+                              "agent_edited": bool(manifest["agent"]), "changed_since_agent": late,
+                              "tools": manifest["tools"]}
+        result["proposals"] = offered(root, note, manifest)
+        asked = args.instruction_given or manifest["tools"]
+        step = "edit" if markers or (asked and not manifest["agent"]) else "review"
     else:
-        step = "snapshot"
-    if case == "C":  # the note's defects become the fixes to pick from, then the run goes on as case A
+        step = "ask" if case == "C" else "snapshot"
+    if case == "C":
         result["defects"] = defects_of(root, note)
-        if step == "fixes" and not any(d["pickable"] for d in result["defects"]):
-            step = "stop"
-            reason = f"{note} has no structural defects to fix here; give an instruction for what should change"
-    return {**result, "next_step": step, **({"reason": reason} if reason else {})}
+    return {**result, "next_step": step}
 
 
 def inbound_sites(corpus, note, own=False):
@@ -608,7 +481,7 @@ def cmd_edit_check(root, args):
     found = section_changes(old, old_data, new, new_data)
     profile = {"before": profile_of(scope, old), "after": profile_of(scope, new)}
     # Mode is the profile: a conversion's new or changed Mode is reported once, as the profile change.
-    # A key a picked case-C fix adds (--adds) is the user's repair, not a backfill.
+    # A key the lint tool adds (--adds) is a repair the user asked for, not a backfill.
     allowed = {"added": {"Mode", *(args.adds or [])}, "removed": {"Mode"}}
     problems = [f"frontmatter keys {how}: {', '.join(k for k in keys[how] if k not in allowed[how])}"
                 for how in ("added", "removed") if [k for k in keys[how] if k not in allowed[how]]]
@@ -622,9 +495,10 @@ def cmd_edit_check(root, args):
     left = markers_in(new_data)
     problems += [f"{left} `<r:` marker line(s) left; carry each out and remove it"] if left else []
     entries["agent"] = keep_bytes(root, new_data)
-    manifest["agent"] = sha256(new_data)
+    manifest["agent"], manifest["edit_problems"] = sha256(new_data), problems
+    manifest["tools"] = tools_named(",".join([*manifest["tools"], args.tools or ""]))
     write_snapshot(root, note, manifest, entries)
-    return {"note": note,
+    return {"note": note, "tools": manifest["tools"],
             "frontmatter": "same" if frontmatter_block(old_data) == frontmatter_block(new_data) else "changed",
             "keys": keys, "provenance_changed": provenance, "sections": found, "profile": profile,
             "markers_left": left, "budget": budget(new, scope), "problems": problems}
@@ -668,7 +542,7 @@ def rename_anchor(text, renames):
 
 def cmd_repoint(root, args):
     note, _ = note_of(root, args.note)
-    require_snapshot(root, note)
+    manifest, entries = require_snapshot(root, note)
     corpus = K.Corpus(K.Snapshot(root))
     headings = {K.anchor_slug(h) for _, h in corpus.notes[note].headings}
     for _, new in args.rename:
@@ -682,7 +556,10 @@ def cmd_repoint(root, args):
             edits[path].append((line, text, new_text))
         elif status == "anchor":
             left.append({"from": path, "line": line, "link": link})
-    keep_files(root, note, list(edits))  # Stop puts each back
+    others = [path for path in edits if path != note]
+    typed_during(root, note, manifest, entries, others)
+    keep_files(root, manifest, entries, edits)  # Stop puts each back
+    write_snapshot(root, note, manifest, entries)
     originals = {path: K.read_file(root, path) for path in edits}
     for path, changes in edits.items():
         raw = originals[path].decode("utf-8").splitlines(keepends=True)
@@ -703,119 +580,126 @@ def cmd_repoint(root, args):
             write_atomic(K.safe_path(root, path), data)
         raise Refused(f"repointing would leave links broken or point them elsewhere ({sorted(still) or moved}); "
                       f"every file was put back")
+    for path in others:
+        manifest["wrote"][path] = f"wrote-{manifest['files'][path]}"
+        entries[manifest["wrote"][path]] = keep_bytes(root, K.read_file(root, path))
+    write_snapshot(root, note, manifest, entries)
     return {"note": note, "repointed": [{"from": path, "line": line, "old": old, "new": new}
                                         for path, changes in edits.items() for line, old, new in changes],
             "files": sorted(edits), "left": left}
 
 
-def cmd_map_line(root, args):
-    note, scope = note_of(root, args.note)
-    require_snapshot(root, note)
-    path = note_path(root, scope, args.map)
-    if not scope.is_map(path):
-        raise Refused(f"{path} is not a map; note-update changes one map line only")
-    corpus = K.Corpus(K.Snapshot(root))
-    if path not in corpus.notes:
-        raise Refused(f"no map at {path}")
-    data = K.read_file(root, path)
-    raw = data.decode("utf-8").splitlines(keepends=True)
-    if not 1 <= args.line <= len(raw) or "\n" in args.text or "\r" in args.text:
-        raise Refused(f"--line must name one line of {path} and --text must be one line")
-
-    def linked(parsed):
-        return {tuple(corpus.resolve(t, path)[1]) for n, t, _ in parsed.sites
-                if n == args.line and corpus.resolve(t, path)[0] in ("ok", "anchor")}
-
-    before = linked(corpus.notes[path])
-    if (note,) not in before:
-        raise Refused(f"line {args.line} of {path} does not link {note}")
-    old = raw[args.line - 1]
-    raw[args.line - 1] = args.text + old[len(old.rstrip("\r\n")):]
-    new_data = "".join(raw).encode("utf-8")
-    after = linked(K.Note.parse(path, new_data, scope))
-    if (note,) not in after:
-        raise Refused(f"the new line must still link {note}")
-    if after - before:
-        raise Refused(f"the new line adds a new link ({', '.join(sorted(p for t in after - before for p in t))}); "
-                      f"a map line keeps the links it had")
-    keep_files(root, note, [path])
-    write_atomic(K.safe_path(root, path), new_data)
-    return {"note": note, "map": path, "line": args.line, "old": old.rstrip("\r\n"), "new": args.text}
-
-
-def changed_lines(old, new):
-    """Lines added plus lines deleted between two versions, as a diff counts them."""
-    a, b = old.decode("utf-8", "replace").splitlines(), new.decode("utf-8", "replace").splitlines()
-    return sum((i2 - i1) + (j2 - j1) for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False)
-               .get_opcodes() if op != "equal")
-
-
-def head_bytes(root, path):
-    return git(root, "show", f"HEAD:{path}").stdout
-
-
 def run_changes(root, note, manifest):
     """{path: changed lines against HEAD} of the files the run kept, the note left out, that it changed."""
-    found = {}
-    for path in manifest["files"]:
-        if path != note:
-            lines = changed_lines(head_bytes(root, path), K.read_file(root, path))
-            if lines:
-                found[path] = lines
-    return found
+    found = {path: changed_lines(head_bytes(root, path), K.read_file(root, path))
+             for path in manifest["files"] if path != note}
+    return {path: lines for path, lines in found.items() if lines}
 
 
-def unanchored(link, text):
-    """The link's text with its heading anchor dropped, which a repoint leaves as it was."""
-    anchor = unquote(link).partition("#")[2]
-    return (rename_anchor(text, {K.anchor_slug(anchor): ""}) if anchor else None) or text
-
-
-def links_to(corpus, path, note):
-    """Counter of (exact text, text without its anchor) for the links in `path` that reach `note`."""
-    found = Counter()
-    for _, link, text in corpus.notes[path].sites if path in corpus.notes else ():
-        status, hits = corpus.resolve(link, path)
-        if hits == [note] and status in ("ok", "anchor"):
-            found[(text, unanchored(link, text))] += 1
-    return found
-
-
-def by_anchorless(links):
-    """links_to's Counter, counted by the text without its anchor."""
-    found = Counter()
-    for (_, key), n in links.items():
-        found[key] += n
-    return found
-
-
-def commit_groups(root, note, scope, manifest):
-    """The run's changed files other than the note: maps, link fixes, and backlinks (a file that gained
-    a link to `note`, compared link by link with anchors dropped). A backlink file that also holds a
-    repoint goes with the link fixes, since its two changes cannot land apart."""
-    others = run_changes(root, note, manifest)
-    maps = sorted(p for p in others if scope.is_map(p))
-    now, head = K.Corpus(K.Snapshot(root)), K.Corpus(K.Snapshot(root, "head"))
-    backlinks = []
-    for path in sorted(p for p in others if p not in maps):
-        old, new = links_to(head, path, note), links_to(now, path, note)
-        gained, lost = by_anchorless(new) - by_anchorless(old), by_anchorless(old) - by_anchorless(new)
-        repointed = set(by_anchorless(old - new)) & set(by_anchorless(new - old))
-        if gained and not repointed and not lost:
-            backlinks.append(path)
-    links = sorted(p for p in others if p not in maps and p not in backlinks)
-    return others, {"links": links, "map": maps, "backlinks": backlinks}
-
-
-def cmd_commits(root, args):
+def cmd_propose(root, args):
     note, scope = note_of(root, args.note)
-    manifest, _ = require_snapshot(root, note)
-    others, files = commit_groups(root, note, scope, manifest)
-    lines = {"note": changed_lines(head_bytes(root, note), K.read_file(root, note)),
-             **{group: sum(others[p] for p in paths) for group, paths in files.items()}}
-    lines["total"] = sum(lines.values())
-    return {"note": note, "lines": lines, "limit": COMMIT_LINE_LIMIT,  # backlinks are always a commit of their own
-            "over_limit": lines["total"] - lines["backlinks"] > COMMIT_LINE_LIMIT, "files": files}
+    manifest, entries = require_snapshot(root, note)
+    found, corpus = proposals.read(root, args.file), K.Corpus(K.Snapshot(root))
+    for proposal in found:
+        why = misplaced(scope, note, proposal) or dead_link(corpus, note, proposal)
+        if why:
+            raise Refused(f"proposal {proposal['id']}: {why}")
+    manifest["proposals"] = found
+    write_snapshot(root, note, manifest, entries)
+    return {"note": note, "proposals": proposals.shown(root, found)}
+
+
+def misplaced(scope, note, proposal):
+    """Why the proposal's file is not one a line about `note` goes to, or None."""
+    path = proposal["path"]
+    if path == note:
+        return f"it is a line for another note; {note} is the run's own, edit it in place"
+    if proposal["kind"] == "map" and not scope.is_map(path):
+        return f"{path} is not a map"
+    return refusal(scope, path)
+
+
+def dead_link(corpus, note, proposal):
+    """What is wrong with the proposal's links, or None: its line links `note`, and each link in it
+    resolves, or the ratchet hook would refuse the commit after the user's approve."""
+    def links_of(line):
+        parsed = K.Note.parse(proposal["path"], line.encode("utf-8"), corpus.scope)
+        return [(target, *corpus.resolve(target, proposal["path"])) for _, target, _ in parsed.sites]
+
+    links = links_of(proposal["text"])
+    broken = [target for target, status, _ in links if status not in ("ok", "outside")]
+    if broken:
+        return f"its link to {', '.join(broken)} does not resolve"
+    for line in filter(None, (proposal["text"], proposal.get("replace"))):
+        if not any(hits == [note] for _, _, hits in links_of(line)):
+            return f"the line {line!r} does not link {note}"
+    return None
+
+
+def offered(root, note, manifest):
+    """The proposals as the gate shows them: `anchor` also says when a link in one stopped resolving."""
+    if not manifest["proposals"]:
+        return []
+    corpus = K.Corpus(K.Snapshot(root))
+    return [{**proposal, "anchor": dead_link(corpus, note, proposal) or proposal["anchor"]}
+            for proposal in proposals.shown(root, manifest["proposals"])]
+
+
+def unready(note, manifest, data):
+    """Why the note as it stands may not land, whatever the user says: a list, empty when it may."""
+    left, why = markers_in(data), []
+    if left:
+        why.append(f"{left} `<r:` marker line(s) are left in {note}; none may land")
+    if not manifest["agent"]:
+        why.append(f"{note} has not been checked in this run; run edit-check, then show the review gate")
+    return why
+
+
+def fingerprint(root, manifest):
+    """One hash of what the review gate shows and a landing commits: every file of the run as it is now, and
+    the proposals."""
+    files = {path: sha256(K.read_file(root, path)) for path in manifest["files"]}
+    return sha256(json.dumps([files, manifest["proposals"]], sort_keys=True).encode("utf-8"))
+
+
+def lint_of(root, note, paths):
+    """The lint issues in the note and in what the run did to other notes: `new` marks one HEAD lacks, which
+    the ratchet hook refuses."""
+    now, head = K.Corpus(K.Snapshot(root)), K.Corpus(K.Snapshot(root, "head"))
+    known, broken = {K.issue_key(issue) for issue in head.issues()}, anchor_breaks(now, note)
+    found = [{**{key: issue[key] for key in ("path", "rule", "detail", "fix")}, "new": K.issue_key(issue) not in known}
+             for issue in now.issues()]
+    return [issue for issue in found if issue["path"] == note
+            or issue["new"] and (issue["path"] in paths or (issue["path"], issue["detail"]) in broken)]
+
+
+def cmd_review(root, args):
+    note, scope = note_of(root, args.note)
+    manifest, entries = require_snapshot(root, note)
+    data, found = K.read_file(root, note), kept(root, entries, manifest["files"][note])
+    head, others = head_bytes(root, note), run_changes(root, note, manifest)
+    parsed, lint = K.Note.parse(note, data, scope), lint_of(root, note, others)
+
+    def two_differences(path):
+        before = kept(root, entries, manifest["files"][path])
+        return {"typed": difference(head_bytes(root, path), before, "HEAD", "as the run found it"),
+                "changes": difference(before, K.read_file(root, path), "as the run found it", "now")}
+
+    lines = changed_lines(head, data) + sum(others.values())
+    lines += sum(2 if "replace" in proposal else 1 for proposal in manifest["proposals"])
+    ahead = landing.plan(root, [note, *others, *(proposal["path"] for proposal in manifest["proposals"])])
+    current = {entries[name] for name in ("agent", *manifest["wrote"].values()) if name in entries}
+    late = [t["difference"] for t in typed_during(root, note, manifest, entries) if t["since"] in current]
+    problems = unready(note, manifest, data) + [f"a new lint issue in {issue['path']}: {issue['rule']} {issue['detail']}"
+                                                for issue in lint if issue["new"]]
+    return {"note": note, "profile": profile_of(scope, parsed), "tools": manifest["tools"],
+            "typed": difference(head, found, "HEAD", "as the run found it"),
+            "changes": difference(found, data, "as the run found it", "now"),
+            "changed_since_agent": "".join(late), "files": {path: two_differences(path) for path in others},
+            "fingerprint": fingerprint(root, manifest), "proposals": offered(root, note, manifest), "budget": budget(parsed, scope), "lint": lint,
+            "lines": lines, "limit": COMMIT_LINE_LIMIT, "over_limit": lines > COMMIT_LINE_LIMIT,
+            "base": ahead["base"], "problems": [*problems, *ahead["problems"]],
+            "edit_problems": manifest["edit_problems"]}
 
 
 # --- landing ------------------------------------------------------------------------------------------
@@ -826,42 +710,47 @@ def cmd_land(root, args):
 
 
 def land(root, args):
-    note, scope = note_of(root, args.note)
+    note, _ = note_of(root, args.note)
     manifest, entries = require_snapshot(root, note, landing_it=True)
     commits = commits_of(manifest)
-    data = K.read_file(root, note)
-    if not commits and markers_in(data):
-        raise Refused(f"{markers_in(data)} `<r:` marker line(s) are left in {note}; none may land")
-    if not commits and manifest["agent"] and sha256(data) != manifest["agent"]:
-        raise Refused(f"{note} changed after the agent's last edit; show the change and ask again",
-                      {"changed_since_agent": True,
-                       "difference": difference(kept(root, entries, "agent"), data, "agent's last edit", note)})
-    messages = [Path(args.message_file).resolve(strict=True)]
-    backlinks = [note_path(root, scope, p) for p in args.backlinks or []]
-    if backlinks:
-        if not args.backlinks_message_file:
-            raise Refused("--backlinks needs --backlinks-message-file")
-        messages.append(Path(args.backlinks_message_file).resolve(strict=True))
-    untracked = [p for p in backlinks if p not in manifest["files"]]
-    if untracked:
-        raise Refused(f"{', '.join(untracked)} not kept in the run's snapshot; track it before editing it")
-    if not commits:  # a commit made behind origin would rebuild catalogs that origin rebuilt too, and conflict
-        landing.step(root, "sync")
-    others, _ = commit_groups(root, note, scope, manifest)
-    edited = {note} if changed_lines(head_bytes(root, note), data) else set()
-    main = [] if commits else sorted((edited | set(others)) - set(backlinks))
-    back = sorted(p for p in backlinks if p in others)
-    if not main and not back and not commits:
-        raise Refused(f"{note} and the files the run kept are as HEAD has them; nothing to land")
 
     def record(made):
-        manifest["landing"] = {"commits": made}
+        manifest["landing"], manifest["adding"] = {"commits": made}, {}
         write_snapshot(root, note, manifest, entries)
 
-    for paths, message in ((main, messages[0]), (back, messages[-1])):
-        if paths:
-            commits = [*commits, landing.commit(root, paths, message, commits, args.allow_large)]
-            record(commits)
+    def keep(changed):
+        for number, (path, (old, _)) in enumerate(changed.items()):
+            entries[f"adding-{number}"] = keep_bytes(root, old)
+        manifest["adding"] = {path: [f"adding-{number}", sha256(new)] for number, (path, (_, new)) in enumerate(changed.items())}
+        write_snapshot(root, note, manifest, entries)
+
+    if not commits:
+        take_out_lines(root, note, manifest, entries)
+        # Before the commit, since one made behind origin would rebuild catalogs that origin rebuilt too, and
+        # conflict; before the checks, since it takes a while and the user may type meanwhile.
+        landing.step(root, "sync")
+        data = K.read_file(root, note)
+        why = unready(note, manifest, data)
+        if why:
+            raise Refused(why[0])
+        if not (args.approved and args.message_file):
+            raise Refused("--approved and --message-file are needed: this update has no commit yet")
+        if fingerprint(root, manifest) != args.approved:
+            typed = typed_during(root, note, manifest, entries)
+            raise Refused(f"the update of {note} is not what was approved any more; show its review again",
+                          {"difference": "".join(t["difference"] for t in typed)})
+        message = Path(args.message_file).resolve(strict=True)
+        ticked, corpus = proposals.chosen(manifest["proposals"], args.edits), K.Corpus(K.Snapshot(root))
+        for proposal in ticked:
+            why = dead_link(corpus, note, proposal)
+            if why:
+                raise Refused(f"proposal {proposal['id']}: {why}")
+        paths = [*([note] if changed_lines(head_bytes(root, note), data) else []), *run_changes(root, note, manifest)]
+        if not paths and not ticked:
+            raise Refused(f"{note} and the files the run kept are as HEAD has them; nothing to land")
+        commits = [proposals.commit(root, paths, ticked, message, (), args.allow_large,
+                                    ours=manifest["files"], keep=keep)]
+        record(commits)
     try:
         landed = landing.push(root, commits, "--direct")
     except Refused as e:
@@ -874,9 +763,8 @@ def land(root, args):
 # --- the command line ------------------------------------------------------------------------------
 
 COMMANDS = {"resolve": cmd_resolve, "edited": cmd_edited, "state": cmd_state, "plan": cmd_plan,
-            "snapshot": cmd_snapshot, "track": cmd_track, "edit-check": cmd_edit_check, "links": cmd_links,
-            "repoint": cmd_repoint, "map-line": cmd_map_line, "commits": cmd_commits, "restore": cmd_restore,
-            "land": cmd_land}
+            "snapshot": cmd_snapshot, "edit-check": cmd_edit_check, "links": cmd_links, "repoint": cmd_repoint,
+            "propose": cmd_propose, "review": cmd_review, "restore": cmd_restore, "land": cmd_land}
 
 
 def main(argv=None):
@@ -885,36 +773,34 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("resolve").add_argument("note", help="a path, a filename without its folder, or an alias")
     sub.add_parser("edited", help="the eligible notes, maps left out, modified in the primary checkout")
-    for name in ("plan", "snapshot", "links", "commits"):
+    for name in ("plan", "links", "review"):
         sub.add_parser(name).add_argument("note", help="the note's exact vault-relative path, as resolve gives it")
+    snapshot = sub.add_parser("snapshot")
+    snapshot.add_argument("note")
+    snapshot.add_argument("--tools", metavar="T,...", help=f"what the user asked for by name: {', '.join(TOOLS)}, or all")
     s = sub.add_parser("state")
     s.add_argument("note")
-    s.add_argument("--instruction-given", action="store_true", help="the user gave an instruction (case A)")
-    t = sub.add_parser("track")
-    t.add_argument("note")
-    t.add_argument("paths", nargs="+", help="other notes the run is about to edit (backlinks)")
+    s.add_argument("--instruction-given", action="store_true", help="the user gave an instruction or named a tool (case A)")
     check = sub.add_parser("edit-check")
     check.add_argument("note")
     check.add_argument("--adds", action="append", metavar="KEY",
-                       help="a frontmatter key a picked case-C fix adds; repeatable")
+                       help="a frontmatter key the lint tool adds; repeatable")
+    check.add_argument("--tools", metavar="T,...", help="tools the user named after the snapshot")
     command = sub.add_parser("repoint")
     command.add_argument("note")
     command.add_argument("--rename", nargs=2, action="append", required=True, metavar=("OLD", "NEW"),
                          help="a heading the edit renamed (NEW) or removed (NEW empty); repeatable")
-    line = sub.add_parser("map-line")
-    line.add_argument("note")
-    line.add_argument("--map", required=True, help="the map's vault-relative path")
-    line.add_argument("--line", required=True, type=int, help="the 1-based line that links NOTE")
-    line.add_argument("--text", required=True, help="the line's new text")
+    propose = sub.add_parser("propose")
+    propose.add_argument("note")
+    propose.add_argument("--file", required=True, help="a JSON list of proposals")
     r = sub.add_parser("restore")
     r.add_argument("note")
     r.add_argument("--force", action="store_true", help="put the snapshot back even over a later change")
     land = sub.add_parser("land")
     land.add_argument("note")
-    land.add_argument("--message-file", required=True, help="the commit message of the note's commit")
-    land.add_argument("--backlinks", nargs="+", metavar="PATH", help="note-refresh: files that gained a link "
-                      "to NOTE, committed after the note")
-    land.add_argument("--backlinks-message-file", help="the backlinks commit's message")
+    land.add_argument("--approved", metavar="FINGERPRINT", help="the review the user approved")
+    land.add_argument("--message-file", help="the commit's message")
+    land.add_argument("--edits", metavar="IDS", help="the proposals the user ticked: all, none (the default), or 1,3")
     land.add_argument("--allow-large", metavar="REASON", help="the user's go for a commit over the size limit")
     args = parser.parse_args(argv)
     try:

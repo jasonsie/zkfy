@@ -28,7 +28,7 @@ checkout, never inferred from the current folder. Each subcommand prints one JSO
 also prints its reason on stderr.
 
 Exit codes: 0 ok · 1 usage, git or environment · 2 refused ("error" says why).
-Python 3.9+: the standard library, note_update.py, knowledge.py and reorg.py; git; agent-flow
+Python 3.9+: the standard library, checkout.py, note_update.py, knowledge.py and reorg.py; git; agent-flow
 (`agent-flow land`, through landing.py) when landing.
 """
 from __future__ import annotations
@@ -42,11 +42,12 @@ import sys
 from urllib.parse import quote, unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import note_update as NU  # noqa: E402  (same folder: git, the note's path rules, the record's storage)
+import checkout as C  # noqa: E402  (same folder: git, the note's path rules, the record's storage)
 import landing  # noqa: E402  (same folder: the landing's git steps, which agent-flow does)
+import note_update as NU  # noqa: E402  (same folder: whether an update is under way)
 import reorg  # noqa: E402  (same folder: what a list line and a code span are)
 
-K, Refused = NU.K, NU.Refused
+K, Refused = C.K, C.Refused
 RECORD = "refs/note-delete"  # refs/note-delete/<id>: the commit of a delete that is not on origin yet
 NAVIGATION = re.compile(r"\s*(Before|Next):")
 
@@ -70,7 +71,7 @@ class Proposed:
 
 def spelled(root, value):
     """The note's path as the vault has it, for a note that may be gone already."""
-    return NU.note_path(root, K.Snapshot(root).scope, value)
+    return C.note_path(root, K.Snapshot(root).scope, value)
 
 
 def target(root, value):
@@ -79,24 +80,24 @@ def target(root, value):
     note = spelled(root, value)
     if scope.is_map(note) or note in scope.files:
         raise Refused(f"{note} is a map, which the vault's scope policy names; delete it by hand")
-    if NU.status_of(root, note) == "??":
+    if C.status_of(root, note) == "??":
         raise Refused(f"{note} has not landed yet; discard it with the note-land skill")
-    if not NU.blob(root, "HEAD", note):
+    if not C.blob(root, "HEAD", note):
         raise Refused(f"no note at {note}")
     return note, held(root, note)
 
 
 def held(root, path):
     """The bytes of a file git tracks, from HEAD once the user has deleted it."""
-    return K.read_file(root, path) if K.safe_path(root, path).is_file() else NU.head_bytes(root, path)
+    return K.read_file(root, path) if K.safe_path(root, path).is_file() else C.head_bytes(root, path)
 
 
 def cmd_deleted(root, args):
     scope = K.Snapshot(root).scope
-    gone = NU.git(root, "ls-files", "--deleted", "-z").stdout.decode("utf-8").split("\0")
-    refs = NU.out(root, "for-each-ref", "--format=%(refname)", RECORD).splitlines()
+    gone = C.git(root, "ls-files", "--deleted", "-z").stdout.decode("utf-8").split("\0")
+    refs = C.out(root, "for-each-ref", "--format=%(refname)", RECORD).splitlines()
     return {"deleted": sorted(path for path in gone if path and scope.eligible(path) and not scope.is_map(path)),
-            "unfinished": sorted(NU.read_tree(root, ref)[0]["note"] for ref in refs)}
+            "unfinished": sorted(C.read_tree(root, ref)[0]["note"] for ref in refs)}
 
 
 # --- the links to it ------------------------------------------------------------------------------------
@@ -200,7 +201,7 @@ def choices_of(root, corpus, note, args):
         if number in made:
             raise Refused(f"link {number} has more than one choice")
         if choice == "repoint":
-            value = NU.note_path(root, corpus.scope, value)
+            value = C.note_path(root, corpus.scope, value)
             if value == note:
                 raise Refused(f"link {number}: {note} is being deleted")
             if value not in corpus.notes:
@@ -216,9 +217,9 @@ def choices_of(root, corpus, note, args):
 def mentions(root, name):
     """The files, drafts included, that hold the filename `name`, as typed or as a URL writes it; the
     catalogs and Obsidian's own settings do not show an image."""
-    p = NU.git(root, "grep", "--untracked", "-lzF", "-e", name, "-e", quote(name), check=False)
+    p = C.git(root, "grep", "--untracked", "-lzF", "-e", name, "-e", quote(name), check=False)
     if p.returncode > 1:
-        raise NU.GitError(f"git grep: {p.stderr.decode(errors='replace').strip()}")
+        raise C.GitError(f"git grep: {p.stderr.decode(errors='replace').strip()}")
     return {path for path in p.stdout.decode("utf-8").split("\0") if path and not path.startswith((".claude/", ".obsidian/"))}
 
 
@@ -227,7 +228,7 @@ def images_of(root, note, data):
     assets.json of a clip's image folder once all its images are among them."""
     shown = {PurePosixPath(unquote(target.partition("|")[0])).name
              for target in re.findall(r"!\[\[([^\]\n]+)\]\]", data) + re.findall(r"!\[[^\]\n]*\]\(([^\s)]+)\)", data)}
-    tracked = NU.git(root, "ls-files", "-z").stdout.decode("utf-8").split("\0")
+    tracked = C.git(root, "ls-files", "-z").stdout.decode("utf-8").split("\0")
     found = []
     for name in sorted(shown):
         paths = [path for path in tracked if PurePosixPath(path).name == name]
@@ -283,14 +284,14 @@ def change_of(root, args):
     known = {K.issue_key(issue) for issue in before.issues()}
     broken = [f"{issue['path']}: {issue['rule']} {issue['detail']}" for issue in after.issues() if K.issue_key(issue) not in known]
     old = {path: held(root, path) for path in [*files, *deletes]}
-    lines = sum(NU.changed_lines(old[path], new) for path, new in files.items())
+    lines = sum(C.changed_lines(old[path], new) for path, new in files.items())
     lines += sum(0 if b"\0" in old[path] else len(old[path].splitlines()) for path in deletes)
     files.update(dict.fromkeys(deletes))
-    print_of = [[path, NU.sha256(old[path]), None if new is None else NU.sha256(new)] for path, new in sorted(files.items())]
-    shown = {"note": note, "profile": NU.profile_of(before.scope, before.notes[note]), "links": links, "images": images,
+    print_of = [[path, C.sha256(old[path]), None if new is None else C.sha256(new)] for path, new in sorted(files.items())]
+    shown = {"note": note, "profile": C.profile_of(before.scope, before.notes[note]), "links": links, "images": images,
              "ambiguous": ambiguous, "deletes": deletes, "edits": sorted(set(files) - set(deletes)),
-             "lines": lines, "limit": NU.COMMIT_LINE_LIMIT, "over_limit": lines > NU.COMMIT_LINE_LIMIT,
-             "fingerprint": NU.sha256(json.dumps(print_of).encode("utf-8")),
+             "lines": lines, "limit": C.COMMIT_LINE_LIMIT, "over_limit": lines > C.COMMIT_LINE_LIMIT,
+             "fingerprint": C.sha256(json.dumps(print_of).encode("utf-8")),
              "problems": [*unkept(root, note, files), *broken]}
     return shown, files
 
@@ -303,9 +304,9 @@ def unkept(root, note, files):
         found.append(f"an update of {note} is under way; land or stop it first (the note-update skill)")
     for path in sorted(files):
         gone_already = files[path] is None and not K.safe_path(root, path).exists()
-        if NU.status_of(root, path) and not gone_already:
+        if C.status_of(root, path) and not gone_already:
             found.append(f"{path} has uncommitted edits; land or undo them first")
-    differing = NU.git(root, "diff", "--name-only", "--no-renames", "-z", "HEAD").stdout.decode("utf-8").split("\0")
+    differing = C.git(root, "diff", "--name-only", "--no-renames", "-z", "HEAD").stdout.decode("utf-8").split("\0")
     if set(differing) - {"", *files}:
         head = K.Corpus(K.Snapshot(root, "head"))
         found += [f"{path} has an uncommitted edit that took out a link to {note}; land or undo it first"
@@ -330,11 +331,11 @@ def record_ref(note):
 
 def commits_of(root, note):
     """The commit a stopped landing of this delete left on the base branch."""
-    return ((NU.read_tree(root, record_ref(note))[0] or {}).get("landing") or {}).get("commits", [])
+    return ((C.read_tree(root, record_ref(note))[0] or {}).get("landing") or {}).get("commits", [])
 
 
 def record(root, note, commits):
-    NU.write_tree(root, record_ref(note), {"note": note, "landing": {"commits": commits}}, {})
+    C.write_tree(root, record_ref(note), {"note": note, "landing": {"commits": commits}}, {})
 
 
 def make(root, files):
@@ -355,7 +356,7 @@ def make(root, files):
         for path, new in files.items():
             place = K.safe_path(root, path)
             if new is not None:
-                NU.write_atomic(place, new)
+                C.write_atomic(place, new)
             elif originals[place]:
                 place.unlink()
                 if not path.endswith(".md") and not any(place.parent.iterdir()):
@@ -385,14 +386,14 @@ def land(root, args):
         if shown["fingerprint"] != args.approved:
             raise Refused(f"deleting {note} is not what was approved any more: the note or a link to it changed; "
                           f"show the gate again", {"plan": shown})
-        start, put_back = NU.out(root, "rev-parse", "HEAD"), make(root, files)
+        start, put_back = C.out(root, "rev-parse", "HEAD"), make(root, files)
         try:
             commits = [landing.commit(root, sorted(files), message, (), args.allow_large)]
         except BaseException as e:
-            if NU.out(root, "rev-parse", "HEAD") == start:
+            if C.out(root, "rev-parse", "HEAD") == start:
                 put_back()
             else:
-                record(root, note, getattr(e, "data", {}).get("commits") or [NU.out(root, "rev-parse", "HEAD")])
+                record(root, note, getattr(e, "data", {}).get("commits") or [C.out(root, "rev-parse", "HEAD")])
             raise
         record(root, note, commits)
     try:
@@ -400,7 +401,7 @@ def land(root, args):
     except Refused as e:
         record(root, note, e.data.get("commits") or commits)  # a push that put it on a moved base gave it a new id
         raise
-    NU.git(root, "update-ref", "-d", record_ref(note))
+    C.git(root, "update-ref", "-d", record_ref(note))
     return {"note": note, **{key: landed[key] for key in ("base", "commits", "rebased", "level")}}
 
 
@@ -432,10 +433,10 @@ def main(argv=None):
             if not all(number.isdigit() for number, _ in pairs):
                 parser.error(f"--{choice} takes a link's id first")
             setattr(args, choice, [(int(number), value) for number, value in pairs])
-        code, result = 0, COMMANDS[args.command](NU.primary(args.vault), args)
+        code, result = 0, COMMANDS[args.command](C.primary(args.vault), args)
     except Refused as e:
         code, result = e.code, {**e.data, "error": e.reason}
-    except (K.KnowledgeError, NU.GitError, OSError) as e:
+    except (K.KnowledgeError, C.GitError, OSError) as e:
         code, result = 1, {"error": str(e)}
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     if code:

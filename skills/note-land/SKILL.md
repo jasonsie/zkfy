@@ -1,0 +1,193 @@
+---
+name: note-land
+description: "Review, land or discard a new vault note that a note skill left uncommitted in the vault: one review gate while the note is open in Obsidian, then on approve one commit, a pull request merged at once, and main fast-forwarded; or a discard of all or part of what the run created. Use when a note skill reaches its last step, or when the user says to approve, land or discard a pending note."
+argument-hint: "[run name or note] [approve | discard …] [--vault <root>]"
+---
+
+# Note land
+
+A **run** is one new note being made. The note skills (`zk-note`, `source-to-zk`, `clip-to-zk`,
+`notion-to-zk`, `query-to-note`) write the note, and the source they keep, into the vault's primary
+checkout `<V>` and leave them **uncommitted**, so the user reads the note in Obsidian. Nothing is
+committed, no branch exists and nothing is pushed before the user approves. This skill is every run's
+last step: one **review gate**, then a **landing** or a **discard**. Design:
+`<zkfy-root>/docs/ADR/0009-in-place-new-notes.md`.
+
+Each run has a **run record**, a git ref `refs/note-land/<slug>` that lists the files the run created.
+It outlives the session, so a note left pending can be landed or discarded from any later session.
+
+`<zkfy-root>` is this plugin's root: two levels above the folder this file was loaded from. Resolve every
+`<zkfy-root>/…` path to an absolute path before you run it.
+
+- `NL` = `python3 -B <zkfy-root>/scripts/note_land.py --vault "<V>"`. It prints one JSON object. Exit 0 is
+  done, 1 is an error, 2 is a refusal; `error` says why.
+- `KNOW` = `python3 -B <zkfy-root>/scripts/knowledge.py --vault "<V>"`.
+
+Rules for the whole run:
+
+- **In-place paths.** The files are written in `<V>`. In a vault whose worktree flow is on, the person
+  sets the in-place paths once with `/worktree-flow --in-place "<globs>"`; they must cover the note
+  folders and `raw/*`. If the guard refuses a write with "name this work", stop and name the glob that
+  is missing.
+- **No worktree** for a note run, ever.
+- **Git through `NL` only.** The session runs no git command that changes `<V>`.
+- **`NL land` runs only after the user's approve** in this conversation. An approve covers the runs it
+  names and nothing else.
+- **Cloud session** (`/opt/ai-plugins` exists): this skill does not apply. Follow the vault's `AGENTS.md`
+  cloud contract instead.
+
+**Stop.** An `NL` exit of 1 or 2 ends the step, unless a step below says what to do with it. Report the
+step, the last error line and one proposed fix. No `--no-verify`, no stash, no reset.
+
+## What a note skill does before the gate
+
+1. **Open.** `NL open <slug>`: a kebab-case name for the note, 40 characters at most. A refusal that the
+   name is pending means an earlier run of the same note waits: show it (step 1 below) instead of
+   starting again.
+2. **Track.** After writing each file the run creates, `NL track <slug> <path>…`; a folder stands for
+   every file under it (a clip's image folder). Mark the note with `NL track <slug> <note> --note`. A
+   source the user dropped into `raw/` is tracked with `--user-file`: it lands with the note, and a
+   discard leaves it. A file the run deletes again (an intermediate `raw/src-*.md`) is dropped with
+   `NL forget <slug> <path>` before it is deleted.
+3. **Propose.** Backlinks and map lines edit existing notes, so they are **not written**. Write them to a
+   JSON file outside the vault and run `NL propose <slug> --file <json>`:
+
+   ```json
+   [{"path": "111.cs/CS-Harness.md", "kind": "backlink", "heading": "### Links", "text": "- [[CS-New-Note]] — why it relates"},
+    {"path": "000.Index/CS Map.md", "kind": "map", "after": "- [[CS-Harness]]", "text": "- [[CS-New-Note]]"}]
+   ```
+
+   `heading` appends the line to that section; `after` inserts it below that exact line. Each proposal
+   comes back with an `anchor`: `ready`, `present` (the line is there already), or why its place was not
+   found. Fix a proposal whose place was not found, and propose again: the list is replaced whole.
+4. **Lint.** `KNOW lint`: every entry whose `path` is the new note is new, and the vault's commit hook
+   refuses a new issue. Fix the note, then `NL track` it again.
+
+## Steps
+
+### 1. Vault and run
+
+`<V>` is `--vault <root>` when given, else the `vault` value in `~/.config/zkfy/knowledge.json`. Never
+infer it from the current folder.
+
+- **Called by a note skill:** the run is the one it opened.
+- **Called by the user** ("approve the mem0 note", "discard it", `/note-land`): run `NL pending`.
+  - One run: that one, with no question.
+  - Several: match the user's words against each `slug` and `note`; unclear → ask which, as a pick list.
+  - None: say that no note is pending.
+  - A run whose `stage` is not `drafted` was stopped mid-landing: go to step 4 and land it again.
+
+### 2. Review gate
+
+Run `NL plan <slug>`. The user reads `<V>/<note>` in Obsidian. Show, in one gate:
+
+- **Note:** its path, profile (`Mode`) and a three-line summary of what it says.
+- **Files:** each of `files` with its lines. A `changed` note means the user typed in it after the agent's
+  last write: say so; their edit lands as it is. A `missing` file stops the gate: put it back or
+  `NL forget` it.
+- **Proposals:** each one numbered by its `id`: the file, and the line it adds. One whose `anchor` is not
+  `ready` is shown as not applicable.
+- **Structural lint:** the `KNOW lint` entries on the note; none may be left.
+- **Size:** `lines` against `limit`. When `over_limit` is true, say that the commit is over the
+  small-commits limit and that approving allows it.
+- **Landing:** "one commit on `<base>`, pushed as `<branch>`, a pull request merged at once". When `on` is
+  not `base`, or `ahead` is above 0, say that the landing will refuse and why.
+- **Commit message**, per the `small-commits` rules:
+
+  ```text
+  docs(<folder scope>): add the <note title> note
+
+  Why: <what the note records, in the user's terms>
+  Scope: <note path>, its source and <k> link edits
+  Verified: structural lint, no issue on the note; ratchet hook and catalog check at commit
+  Large-commit: <the reason, only when over_limit>
+  Co-Authored-By: <the CLI's own co-author line, if it adds one>
+  ```
+
+  The folder scope is the note's top folder without its number prefix (`111.cs` → `cs`). The trailers
+  form the message's last paragraph.
+
+Ask:
+
+- **With a question dialog** (AskUserQuestion): Approve (Recommended), Approve without the proposals,
+  Discard. With proposals, a second `multiSelect` question lists them to tick. The free-text answer is a
+  revision.
+- **Without one:** print the gate and wait. "approve" passes with every ready proposal; "approve 1,3"
+  with those; "discard …" goes to step 5; anything else is a revision.
+
+### 3. Revise
+
+Edit the files in `<V>` with the file-edit tool as the user asked, then `NL track <slug> <path>` each
+edited file, lint again, and show the gate again. A new or dropped proposal: `NL propose` with the whole
+list.
+
+### 4. Land
+
+"Approve" runs this whole step with no further question.
+
+1. Write the commit message and the pull request body (the `matt-pr` skill's template where it is
+   installed, else a summary, what changed and how it was checked) to files outside the vault.
+2. Run:
+
+   ```bash
+   NL land --run <slug> <message-file> --edits <slug> <all | none | 1,3> --title "<PR title>" \
+     --body-file <body-file> [--allow-large "<reason>"] [--seen <slug> <sha256>]
+   ```
+
+   - `--allow-large` when the gate showed `over_limit`.
+   - `--seen` with `plan`'s `note_sha256` when the gate showed the note as `changed`.
+3. It does, in order, each stage written into the run record so a stopped landing resumes:
+   1. brings `<base>` level with `origin/<base>` (a fast-forward when behind);
+   2. writes the ticked proposals into the existing notes;
+   3. commits the run's files and those edits as one commit; the vault's hook adds its catalogs;
+   4. verifies HEAD's catalogs;
+   5. pushes the commit to origin as `<branch>`;
+   6. opens the pull request;
+   7. lands it with `agent-flow approve <n>`: review, archive tag, merge commit, origin branch deleted,
+      main fast-forwarded;
+   8. drops the run record.
+
+Refusals:
+
+- **Before anything is written** (`commits` absent): the note changed after the gate (show the
+  `difference`, ask again, land with `--seen`); a proposal's place is gone or its file has uncommitted
+  changes (leave it out, or ask); other changes are staged; `<base>` holds commits origin lacks; another
+  landing is running (land again when it ends).
+- **The small-commits check refused:** the edited notes are back as they were and nothing was committed.
+  Over the limit without `--allow-large` → show the gate again with the size. A message problem → fix the
+  message and land again.
+- **After a commit** (`commits`, `branch`, `pr` in the result): those exist. Report them and the error,
+  never undo them, and land again once the cause is fixed: the done stages are skipped.
+
+**Several runs as one pull request.** When the user approves several pending runs together, show each
+run's gate data in one gate, then pass `--run <slug> <message-file>` once per run, in the order they
+should land, with one `--title` and `--body-file`. Each run is still one commit.
+
+### 5. Discard
+
+The user says what goes and what stays; map their words to one call:
+
+| The user wants | Call |
+|---|---|
+| all of it gone | `NL discard <slug>` |
+| some files gone, the run still open | `NL discard <slug> --only <path>…` |
+| the run ended, some files kept in the vault | `NL discard <slug> --keep <path>…` |
+| the files kept, only the run ended | `NL discard <slug> --keep <every path>` |
+
+- Only files in the run record are ever deleted; a folder stands for the recorded files under it. The
+  user's own files (`--user-file`) stay unless `--only` names them.
+- **Exit 2 with a `difference`:** a file changed after it was last tracked, so the user typed in it. Show
+  the difference and ask once; on yes, run it again with `--force`.
+- **A run already committed** is refused: finish its landing (step 4).
+- **A clip note adopted from the user's own `raw/` clip:** undo the adoption with
+  `web-clipper --unadopt "<clip>" --vault "<V>" --json` first, which removes the note and its renamed
+  images and leaves the clip, then `NL discard <slug>` for what is left of the record.
+- Proposals need no undoing: none was written.
+- Report `deleted`, `left` and any `empty_folders`; the folders are the user's to remove.
+
+### 6. Report
+
+- **Landed:** the note, the commit(s), the pull request, `<base>` level with origin (`level`), the
+  proposals applied, and `small_commits` when the check was skipped.
+- **Discarded:** what was deleted and what stays.
+- **Left pending:** the run's name, and that "approve" or "discard" in any session picks it up.

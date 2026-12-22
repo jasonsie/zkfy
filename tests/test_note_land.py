@@ -1,5 +1,6 @@
 """note_land.py through its command line only, the way the note-land skill runs it, against a temporary
-vault (spaces and CJK in its path).
+vault (spaces and CJK in its path) with the real ratchet hook, a bare origin, a fake `gh` and a fake
+`agent-flow` whose `approve` merges the pushed branch on origin the way GitHub would.
 Run: python3 -B -m unittest discover -s tests -p 'test_note_land.py' -v"""
 import json
 import os
@@ -18,7 +19,7 @@ SCOPE = {"version": 1, "domains": {"cs": "111.cs", "tools": "555.tools"}, "maps"
 
 def page(body="Body."):
     return (f"---\nDate: 2026-11-01\nType: literature\nMode: thesis\nCategories: [CS]\nAliases: []\n---\n"
-            f"### Abstract\n{body}\n### Links\n")
+            f"### Abstract\n{body}\n### Map\n- a diagram\n### One Theme\nIts text.\n### Links\n")
 
 
 FILES = {
@@ -32,16 +33,47 @@ FILES = {
 class NoteLandTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="note land 空間 ")
-        self.base = Path(self.tmp.name).resolve()
-        self.vault = self.base / "CS 筆記 vault"
-        self.env = dict(os.environ)
-        self.git(self.base, "init", "-q", "-b", "main", str(self.vault))
+        self.base = base = Path(self.tmp.name).resolve()
+        self.vault, self.origin, self.bin, self.log = base / "CS 筆記 vault", base / "origin.git", base / "bin", base / "calls.log"
+        self.bin.mkdir()
+        self.tool("gh", 'case "$1 $2" in "pr create") echo "https://github.com/o/r/pull/7"; exit 0;; esac; exit 97')
+        self.tool("agent-flow", f'''o="{self.origin}"
+case "$1" in
+  commit) [ -f "{base}/over-300" ] && {{ echo "BLOCKED: 310 lines across 2 files: over 300. Split it."; exit 1; }}
+          [ -f "{base}/over-wall" ] && [ -z "$ALLOW_LARGE_COMMIT" ] && {{ echo "BLOCKED: 900 lines across 2 files: over 600, the wall."; exit 1; }}
+          echo ok; exit 0;;
+  approve) [ -f "{base}/approve-fails" ] && {{ echo "merge: checks pending"; exit 1; }}
+           head=$(git --git-dir "$o" for-each-ref --format='%(refname)' refs/heads/docs | head -1)
+           [ -n "$head" ] || exit 0
+           merge=$(git --git-dir "$o" commit-tree "$head^{{tree}}" -p refs/heads/main -p "$head" -m merge) || exit 1
+           git --git-dir "$o" update-ref refs/heads/main "$merge" && git --git-dir "$o" update-ref -d "$head"; exit $?;;
+esac
+exit 97''')
+        ident = {f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
+                 for what, value in (("NAME", "Note Land Test"), ("EMAIL", "test@example.invalid"))}
+        self.env = {**os.environ, **ident, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
+        self.git(base, "init", "-q", "--bare", "-b", "main", str(self.origin))
+        self.git(base, "init", "-q", "-b", "main", str(self.vault))
         for name, text in FILES.items():
             self.put(name, text)
-        self.git(self.vault, "config", "user.email", "test@example.invalid")
-        self.git(self.vault, "config", "user.name", "Note Land Test")
+        knowledge = SCRIPT.with_name("knowledge.py")
+        subprocess.run([sys.executable, "-B", str(knowledge), "--vault", str(self.vault), "build"], check=True,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.git(self.vault, "add", ".")
         self.git(self.vault, "commit", "-qm", "fixture")
+        hook = self.vault / ".git/hooks/pre-commit"
+        hook.write_text(f'#!/bin/sh\nexec "{sys.executable}" -B "{knowledge}" --vault "$(git rev-parse --show-toplevel)" '
+                        f'hook --mode ratchet\n')
+        hook.chmod(0o755)
+        self.git(self.vault, "remote", "add", "origin", str(self.origin))
+        self.git(self.vault, "push", "-q", "-u", "origin", "main")
+        self.git(self.vault, "remote", "set-head", "origin", "main")
+
+    def tool(self, name, body):
+        """A stand-in on PATH that logs its arguments, then runs `body`."""
+        path = self.bin / name
+        path.write_text(f'#!/bin/sh\necho "{name} $*" >> "{self.log}"\n{body}\n')
+        path.chmod(0o755)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -173,11 +205,11 @@ class NoteLandTest(unittest.TestCase):
         self.draft()
         run = self.ok("plan", "new-note")["runs"][0]
         self.assertEqual((run["files"][NOTE], run["files"][SOURCE]),
-                         ({"state": "same", "lines": 10}, {"state": "same", "lines": 1}))
-        self.assertEqual((run["lines"], run["over_limit"], len(run["note_sha256"])), (11, False, 64))
+                         ({"state": "same", "lines": 14}, {"state": "same", "lines": 1}))
+        self.assertEqual((run["lines"], run["over_limit"], len(run["note_sha256"])), (15, False, 64))
         self.put(SOURCE, "line\n" * 300)
         run = self.ok("plan", "new-note")["runs"][0]
-        self.assertEqual((run["files"][SOURCE]["state"], run["lines"], run["over_limit"]), ("changed", 310, True))
+        self.assertEqual((run["files"][SOURCE]["state"], run["lines"], run["over_limit"]), ("changed", 314, True))
 
     # --- discard ---
 
@@ -208,6 +240,110 @@ class NoteLandTest(unittest.TestCase):
         self.assertIn("+Typed in the editor.", stop["difference"])
         self.assertTrue((self.vault / SOURCE).is_file())
         self.assertEqual(self.ok("discard", "new-note", "--force")["deleted"], [NOTE, SOURCE])
+
+    # --- landing ---
+
+    def message(self, subject="docs(cs): add the New Note note"):
+        path = self.base / f"message-{len(list(self.base.glob('message-*')))}.txt"
+        path.write_text(f"{subject}\n\nWhy: test.\n", encoding="utf-8")
+        return str(path)
+
+    def land(self, *more, slug="new-note"):
+        return ("land", "--run", slug, self.message(), "--body-file", self.message("the PR body"), *more)
+
+    def calls(self, start):
+        return [c for c in (self.log.read_text().splitlines() if self.log.exists() else []) if c.startswith(start)]
+
+    def with_proposals(self):
+        links = {"path": HARNESS, "kind": "backlink", "heading": "### Links", "text": "- [[CS-New-Note]]"}
+        line = {"path": MAP, "kind": "map", "after": "- [[CS-Harness]]", "text": "- [[CS-New-Note]]"}
+        self.ok("propose", "new-note", "--file", self.propose("new-note", links, line))
+
+    def test_land_commits_the_run_alone_and_merges_it_through_a_pull_request(self):
+        self.draft()
+        self.draft("other", OTHER, "raw/Other.md")
+        self.with_proposals()
+        done = self.ok(*self.land("--edits", "new-note", "1"))
+        self.assertEqual((done["branch"], done["pr"], done["level"]),
+                         ("docs/note-new-note", "https://github.com/o/r/pull/7", True))
+        held = self.git(self.vault, "show", "--name-only", "--format=", done["commits"][0]).splitlines()
+        self.assertEqual(sorted(p for p in held if not p.startswith(".claude/")), [HARNESS, NOTE, SOURCE])
+        self.assertTrue(any(p.startswith(".claude/") for p in held), "the hook's catalogs ride along")
+        self.assertEqual(self.git(self.vault, "status", "--porcelain", "-uall"), f"?? {OTHER}\n?? raw/Other.md")
+        self.assertEqual(self.git(self.vault, "rev-parse", "HEAD"), self.git(self.origin, "rev-parse", "main"))
+        self.assertEqual(self.git(self.vault, "branch", "--format=%(refname:short)"), "main")
+        self.assertEqual(self.git(self.origin, "for-each-ref", "refs/heads/docs"), "")
+        self.assertTrue((self.vault / HARNESS).read_text().endswith("### Links\n- [[CS-New-Note]]\n"))
+        self.assertNotIn("CS-New-Note", (self.vault / MAP).read_text())  # proposal 2 was not ticked
+        self.assertEqual([r["slug"] for r in self.ok("pending")["runs"]], ["other"])
+        self.assertIn("--head docs/note-new-note", self.calls("gh pr create")[0])
+        self.assertEqual(self.calls("agent-flow approve"), ["agent-flow approve 7"])
+
+    def test_a_refused_commit_leaves_the_vault_as_it_was(self):
+        self.draft()
+        self.with_proposals()
+        before = (self.vault / HARNESS).read_bytes()
+        (self.base / "over-300").touch()
+        stop = self.refused(*self.land("--edits", "new-note", "all"), why="small-commits check refused")
+        self.assertIn("over 300", stop["check"])
+        self.assertEqual((self.vault / HARNESS).read_bytes(), before)
+        self.assertEqual(self.git(self.vault, "ls-files", "--others").splitlines(), [NOTE, SOURCE])
+        self.assertEqual(self.git(self.vault, "status", "--porcelain", "-uno"), "")
+        self.assertEqual(self.run_of("new-note")["stage"], "drafted")
+        self.ok(*self.land("--edits", "new-note", "all", "--allow-large", "a long transcript"))
+        (self.base / "over-300").unlink()
+        self.draft("other", OTHER, "raw/Other.md")
+        (self.base / "over-wall").touch()
+        self.refused(*self.land(slug="other"), why="small-commits check refused")
+        self.ok(*self.land("--allow-large", "one file", slug="other"))
+
+    def test_land_refuses_what_the_user_did_not_approve(self):
+        self.draft()
+        self.with_proposals()
+        self.put(NOTE, page("Typed in the editor."))
+        stop = self.refused(*self.land(), why="changed after the agent's last write")
+        self.assertIn("+Typed in the editor.", stop["difference"])
+        seen = ("--seen", "new-note", stop["sha256"])
+        self.put(SOURCE, "another source\n")
+        self.refused(*self.land(*seen), why="track it again")
+        self.ok("track", "new-note", SOURCE)
+        self.put(HARNESS, page("An edit of the user's."))
+        self.refused(*self.land(*seen, "--edits", "new-note", "1"), why="has uncommitted changes")
+        self.refused(*self.land(*seen, "--edits", "new-note", "5"), why="ids are")
+        self.git(self.vault, "add", HARNESS)
+        self.refused(*self.land(*seen), why="other changes are staged")
+        self.git(self.vault, "restore", "--staged", "--worktree", HARNESS)
+        self.put(MAP, "---\nType: structure\n---\n")
+        self.git(self.vault, "commit", "-qam", "the map lost its line")
+        self.git(self.vault, "push", "-q", "origin", "main")
+        self.refused(*self.land(*seen, "--edits", "new-note", "2"), why="0 times, not once")
+        self.assertEqual(self.calls("gh"), [])
+        self.assertEqual(self.ok(*self.land(*seen))["level"], True)
+
+    def test_land_needs_the_base_branch_level_with_origin(self):
+        self.draft()
+        self.put("111.cs/CS-Local.md", page())
+        self.git(self.vault, "add", "111.cs/CS-Local.md")
+        self.git(self.vault, "commit", "-qm", "a commit origin lacks")
+        self.refused(*self.land(), why="holds 1 commit(s) origin lacks")
+        self.git(self.vault, "push", "-q", "origin", "main")
+        self.git(self.vault, "reset", "-q", "--hard", "HEAD~1")  # now behind origin
+        self.assertEqual(self.ok(*self.land())["level"], True)
+        self.assertTrue((self.vault / "111.cs/CS-Local.md").is_file())
+
+    def test_a_stopped_landing_resumes_and_cannot_be_discarded(self):
+        self.draft()
+        (self.base / "approve-fails").touch()
+        stop = self.refused(*self.land(), why="agent-flow approve stopped")
+        self.assertEqual((stop["branch"], stop["pr"], stop["output"]),
+                         ("docs/note-new-note", "https://github.com/o/r/pull/7", "merge: checks pending"))
+        self.assertEqual(self.run_of("new-note")["stage"], "pr open")
+        self.refused("discard", "new-note", why="committed already")
+        (self.base / "approve-fails").unlink()
+        done = self.ok("land", "--run", "new-note", self.message())
+        self.assertEqual((done["commits"], done["level"]), (stop["commits"], True))
+        self.assertEqual(len(self.calls("gh pr create")), 1)
+        self.assertEqual(self.ok("pending"), {"runs": []})
 
 
 if __name__ == "__main__":

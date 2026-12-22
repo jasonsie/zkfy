@@ -850,10 +850,10 @@ def small_commits_check(root, message_file):
     return p.returncode == 0, p.stdout.strip()
 
 
-def commit_paths(root, paths, message_file, done):
+def commit_paths(root, paths, message_file, done, check=small_commits_check):
     """Commit exactly `paths` (the vault's pre-commit hook adds its catalogs); the new commit's id."""
     git(root, "add", "--", *paths)
-    passed, text = small_commits_check(root, message_file)
+    passed, text = check(root, message_file)
     if passed is False:
         git(root, "restore", "--staged", "--", *paths)
         raise Refused("the small-commits check refused this commit; nothing more was committed",

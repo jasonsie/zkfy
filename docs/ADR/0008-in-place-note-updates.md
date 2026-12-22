@@ -2,7 +2,8 @@
 
 Status: accepted (2026-12-14). Supersedes `note-update`'s worktree, carry, PR and land-check flow, and
 the landing part of ADR-0006 (its "Entry" rule, and "lands through note-update's flow from its worktree
-step"). ADR-0006's proposal and refresh-gate rules stand.
+step"). ADR-0006's proposal and refresh-gate rules stand. ADR-0010 replaces decision 7's
+side-branch landing and who runs the git steps.
 
 ## Context
 

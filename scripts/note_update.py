@@ -10,11 +10,11 @@ primary checkout, reviewed in the user's editor, then committed and pushed to th
                                      the links the edit breaks
   state NOTE [--instruction-given]   the case: A (an instruction, or `<r:` markers in the note), B (a hand
                                      edit with no markers), C (neither, with the note's own structural
-                                     defects to pick fixes from); the snapshot, if a run is under way; the
-                                     branch and, off the base branch, the commits a landing would merge;
-                                     and `next_step`
+                                     defects to pick fixes from); the snapshot, if a run is under way; and
+                                     `next_step`
   plan NOTE                          the profile, size-budget warnings, the inbound links (line, text, the
-                                     heading each targets) and the links the uncommitted edit breaks
+                                     heading each targets), the links the uncommitted edit breaks, and
+                                     `landing`: the base branch and the problems a landing would stop at
   snapshot NOTE                      keep the note's bytes as they are now, before any edit, under
                                      refs/note-update/<id> (a tree, so git never prunes it)
   track NOTE PATH ...                add other files to the snapshot before the run writes them
@@ -33,10 +33,11 @@ primary checkout, reviewed in the user's editor, then committed and pushed to th
                                      whether one commit stays under the 300-line limit
   restore NOTE [--force]             put back every file the snapshot holds, byte for byte, and drop it;
                                      refuses when the note changed after the agent's last edit, unless --force
-  land NOTE --message-file F [--backlinks PATH ... --backlinks-message-file G]
-                                     commit the run's files (the note, the files it tracked; backlinks as a
-                                     second commit) after the small-commits check, verify HEAD's catalogs,
-                                     push, merge a side branch into the base branch, and drop the snapshot
+  land NOTE --message-file F [--backlinks PATH ... --backlinks-message-file G] [--allow-large REASON]
+                                     bring the base branch level with origin, commit the run's files (the
+                                     note, the files it tracked; backlinks as a second commit), push the
+                                     commits straight to the base branch, and drop the snapshot. After a
+                                     stop with `commits`, the same command goes on
 
 --vault is the primary checkout, never inferred from the current folder. Each subcommand prints one
 JSON object on stdout; a stop also prints its reason on stderr (and a difference, when it has one).
@@ -44,7 +45,7 @@ JSON object on stdout; a stop also prints its reason on stderr (and a difference
 Exit codes: 0 ok · 1 usage, git or environment · 2 refused ("error" says why; a land refused after its
 commit says what it left) · 3 resolve found several notes ("candidates"; pick one by its path).
 Python 3.9+: the standard library and zkfy's knowledge.py (scope policy, eligible notes, search); git;
-agent-flow (`commit check`) and gh (a side branch that cannot fast-forward) when landing.
+agent-flow (`agent-flow land`, through landing.py) when landing.
 """
 from __future__ import annotations
 
@@ -75,18 +76,14 @@ def _load_knowledge():
 
 
 K = sys.modules.get("knowledge") or _load_knowledge()
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import landing  # noqa: E402  (same folder; it takes the knowledge module loaded above)
+
+Refused = landing.Refused
 
 COMMIT_LINE_LIMIT = 300  # the small-commits hook's limit on one commit's changed lines
 MARKER = re.compile(rb"^[ \t]*<r:", re.M)  # a line the user typed as an instruction to the run
 SNAPSHOT = "refs/note-update"  # refs/note-update/<id>: a tree holding the run's manifest and kept blobs
-
-
-class Refused(Exception):
-    """A step's rule said no; nothing was changed. `data` joins the JSON beside the reason."""
-
-    def __init__(self, reason, data=None, code=2):
-        super().__init__(reason)
-        self.reason, self.data, self.code = reason, data or {}, code
 
 
 class GitError(Exception):
@@ -342,11 +339,6 @@ def difference(old, new, old_name, new_name):
                                         new.decode("utf-8", "replace").splitlines(keepends=True), old_name, new_name))
 
 
-def branch_of(root):
-    """The checked-out branch, or None on a detached HEAD."""
-    return git(root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False).stdout.decode().strip() or None
-
-
 UNPICKABLE = {"filename": "a rename belongs to the vault-reorg skill, never to note-update"}
 
 
@@ -409,10 +401,17 @@ def kept(root, entries, name):
     return git(root, "cat-file", "blob", entries[name]).stdout
 
 
-def require_snapshot(root, note):
+def commits_of(manifest):
+    """The commits a stopped landing of the run left on the base branch."""
+    return manifest.get("landing", {}).get("commits", [])
+
+
+def require_snapshot(root, note, landing_it=False):
     manifest, entries = read_snapshot(root, note)
     if manifest is None:
         raise Refused(f"no run is under way for {note}; take its snapshot first")
+    if commits_of(manifest) and not landing_it:
+        raise Refused(f"{note} is committed already ({commits_of(manifest)[0][:7]}); finish its landing")
     return manifest, entries
 
 
@@ -478,13 +477,13 @@ def cmd_state(root, args):
     data = K.read_file(root, note)
     markers = markers_in(data)
     case = "A" if args.instruction_given or markers else ("B" if change else "C")
-    base, branch = base_branch(root), branch_of(root)
     result = {"note": note, "case": case, "dirty": bool(change), "status": change, "markers": markers,
-              "instruction_given": args.instruction_given, "base": base, "branch": branch, "snapshot": None}
-    if branch and branch != base:  # a landing merges every commit the branch holds beyond the base
-        result["ahead"] = out(root, "log", "--format=%h %s", f"origin/{base}..HEAD").splitlines()
+              "instruction_given": args.instruction_given, "snapshot": None}
     manifest, _ = read_snapshot(root, note)
     reason = None
+    if manifest is not None and commits_of(manifest):
+        return {**result, "commits": commits_of(manifest), "next_step": "land",
+                "reason": f"{note} is committed and not on origin yet; land it again"}
     if manifest is not None:
         late = bool(manifest["agent"]) and sha256(data) != manifest["agent"]
         result["snapshot"] = {"ref": snapshot_ref(note), "files": sorted(manifest["files"]),
@@ -522,13 +521,15 @@ def anchor_breaks(corpus, note):
 
 def cmd_plan(root, args):
     note, _ = note_of(root, args.note)
+    ahead = landing.plan(root, [note], own=commits_of(read_snapshot(root, note)[0] or {}))
     corpus = K.Corpus(K.Snapshot(root))  # the link graph the ratchet hook validates
     inbound = [{"from": path, "line": line, "text": dict(corpus.notes[path].lines)[line].strip(),
                 "map": corpus.scope.is_map(path), "heading": unquote(link).partition("#")[2] or None,
                 "broken": status == "anchor"} for path, (line, link, _), status in inbound_sites(corpus, note)]
     target = corpus.notes[note]
     return {"note": note, "profile": profile_of(corpus.scope, target), "budget": budget(target, corpus.scope),
-            "inbound": inbound, "broken_by_edit": broken_by_edit(corpus, K.Corpus(K.Snapshot(root, "head")), note)}
+            "inbound": inbound, "broken_by_edit": broken_by_edit(corpus, K.Corpus(K.Snapshot(root, "head")), note),
+            "landing": {"base": ahead["base"], "problems": ahead["problems"]}}
 
 
 def broken_by_edit(now, head, note):
@@ -817,115 +818,21 @@ def cmd_commits(root, args):
             "over_limit": lines["total"] - lines["backlinks"] > COMMIT_LINE_LIMIT, "files": files}
 
 
-# --- landing: commit, verify, push -----------------------------------------------------------------
-
-def base_branch(root):
-    """Origin's default branch, as `origin/HEAD` names it (or origin itself says)."""
-    p = git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", check=False)
-    name = p.stdout.decode().strip()
-    if p.returncode == 0 and name.startswith("origin/"):
-        return name[len("origin/"):]
-    for line in out(root, "ls-remote", "--symref", "origin", "HEAD").splitlines():
-        m = re.match(r"ref: refs/heads/(\S+)\tHEAD$", line)
-        if m:
-            return m[1]
-    raise GitError("origin's default branch is unknown; run: git remote set-head origin --auto")
-
-
-def paths_of(root, *args):
-    return {os.fsdecode(x) for x in git(root, *args).stdout.split(b"\0") if x}
-
-
-IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
-
-
-def small_commits_check(root, message_file):
-    """agent-flow's small-commits verdict on committing what is staged with this message: (passed, text),
-    or (None, why) when agent-flow is not installed. A commit run from a script never meets its hook."""
-    exe = shutil.which("agent-flow")
-    if not exe:
-        return None, "agent-flow is not installed; the small-commits check was not run"
-    p = subprocess.run([exe, "commit", "check", "-F", str(message_file)], cwd=root,
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    return p.returncode == 0, p.stdout.strip()
-
-
-def commit_paths(root, paths, message_file, done, check=small_commits_check):
-    """Commit exactly `paths` (the vault's pre-commit hook adds its catalogs); the new commit's id."""
-    git(root, "add", "--", *paths)
-    passed, text = check(root, message_file)
-    if passed is False:
-        git(root, "restore", "--staged", "--", *paths)
-        raise Refused("the small-commits check refused this commit; nothing more was committed",
-                      {"commits": done, "check": text})
-    p = git(root, "commit", "--quiet", "-F", str(message_file), check=False)
-    if p.returncode:
-        git(root, "restore", "--staged", "--", *paths, check=False)
-        why = (p.stderr or p.stdout).decode(errors="replace").strip().splitlines()
-        raise Refused(f"git commit refused: {why[-1] if why else p.returncode}; nothing more was committed",
-                      {"commits": done, "output": "\n".join(why[-20:])})
-    sha = out(root, "rev-parse", "HEAD")
-    committed = paths_of(root, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--no-renames", "--root", sha)
-    stray = sorted(p for p in committed - set(paths) if not K.owned_path(p))
-    missing = sorted(set(paths) - committed)
-    if stray or missing:  # the index changed under the run (iCloud has been seen to swap it)
-        raise Refused(f"commit {sha[:7]} holds {stray or 'nothing'} it should not and lacks {missing or 'nothing'}; "
-                      f"nothing was pushed: check it with git show --stat {sha[:7]}", {"commits": [*done, sha]})
-    return sha, (None if passed else text)
-
-
-def try_push(root, refspec):
-    return git(root, "push", "--quiet", "origin", refspec, check=False).returncode == 0
-
-
-def gh(root, *args):
-    p = subprocess.run(["gh", *args], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    if p.returncode:
-        raise GitError(f"gh {args[0]} {args[1]}: " + ((p.stderr.strip().splitlines() or [f"exit {p.returncode}"])[-1]))
-    return p.stdout.strip()
-
-
-def push(root, branch, base, title, commits):
-    """Push the new commits and bring them onto the base branch on origin: on the base branch itself,
-    rebased once onto origin when it moved; on a side branch, by a fast-forward of the base, or else a
-    pull request merged at once with a merge commit."""
-    left = {"commits": commits, "pushed": None}
-    if branch == base:
-        if try_push(root, f"HEAD:refs/heads/{base}"):
-            return {"pushed": base, "merged_via": None, "rebased": False}
-        if git(root, "pull", "--rebase", "--autostash", "--quiet", "origin", base, check=False).returncode:
-            git(root, "rebase", "--abort", check=False)
-            raise Refused(f"origin/{base} moved and the commits do not rebase onto it cleanly; they stay committed "
-                          f"here, not pushed", left)
-        if not try_push(root, f"HEAD:refs/heads/{base}"):
-            raise Refused(f"origin refused the push to {base} after the rebase; the commits stay here, not pushed", left)
-        return {"pushed": base, "merged_via": None, "rebased": True}
-    if not try_push(root, f"HEAD:refs/heads/{branch}"):
-        raise Refused(f"origin refused the push to {branch}; the commits stay here, not pushed", left)
-    git(root, "fetch", "--quiet", "origin", base)
-    if not git(root, "merge-base", "--is-ancestor", f"origin/{base}", "HEAD", check=False).returncode \
-            and try_push(root, f"HEAD:refs/heads/{base}"):
-        return {"pushed": branch, "merged_via": "fast-forward", "rebased": False}
-    url = gh(root, "pr", "create", "--base", base, "--head", branch, "--title", title,
-             "--body", f"Lands {branch} on {base}: {len(commits)} note-update commit(s) and every commit before them.")
-    gh(root, "pr", "merge", url, "--merge")
-    git(root, "fetch", "--quiet", "origin", base)
-    return {"pushed": branch, "merged_via": url, "rebased": False}
-
+# --- landing ------------------------------------------------------------------------------------------
 
 def cmd_land(root, args):
+    with landing.one_at_a_time(root):
+        return land(root, args)
+
+
+def land(root, args):
     note, scope = note_of(root, args.note)
-    manifest, entries = require_snapshot(root, note)
-    branch, base = branch_of(root), base_branch(root)
-    if not branch:
-        raise Refused("the primary checkout is on a detached HEAD; check out a branch first")
-    busy = [name for name in IN_PROGRESS if (Path(out(root, "rev-parse", "--absolute-git-dir")) / name).exists()]
-    if busy:
-        raise Refused(f"a merge, cherry-pick, revert or rebase is in progress ({busy[0]}); finish it first")
+    manifest, entries = require_snapshot(root, note, landing_it=True)
+    commits = commits_of(manifest)
     data = K.read_file(root, note)
-    if markers_in(data):
+    if not commits and markers_in(data):
         raise Refused(f"{markers_in(data)} `<r:` marker line(s) are left in {note}; none may land")
-    if manifest["agent"] and sha256(data) != manifest["agent"]:
+    if not commits and manifest["agent"] and sha256(data) != manifest["agent"]:
         raise Refused(f"{note} changed after the agent's last edit; show the change and ask again",
                       {"changed_since_agent": True,
                        "difference": difference(kept(root, entries, "agent"), data, "agent's last edit", note)})
@@ -938,32 +845,30 @@ def cmd_land(root, args):
     untracked = [p for p in backlinks if p not in manifest["files"]]
     if untracked:
         raise Refused(f"{', '.join(untracked)} not kept in the run's snapshot; track it before editing it")
+    if not commits:  # a commit made behind origin would rebuild catalogs that origin rebuilt too, and conflict
+        landing.step(root, "sync")
     others, _ = commit_groups(root, note, scope, manifest)
     edited = {note} if changed_lines(head_bytes(root, note), data) else set()
-    main = sorted((edited | set(others)) - set(backlinks))
+    main = [] if commits else sorted((edited | set(others)) - set(backlinks))
     back = sorted(p for p in backlinks if p in others)
-    if not main and not back:
+    if not main and not back and not commits:
         raise Refused(f"{note} and the files the run kept are as HEAD has them; nothing to land")
-    foreign = paths_of(root, "diff", "--cached", "--name-only", "-z", "--no-renames") - set(main) - set(back)
-    if foreign:
-        raise Refused(f"other changes are staged ({', '.join(sorted(foreign)[:3])}); unstage them first. "
-                      f"Nothing was committed")
-    commits, unchecked = [], []
+
+    def record(made):
+        manifest["landing"] = {"commits": made}
+        write_snapshot(root, note, manifest, entries)
+
     for paths, message in ((main, messages[0]), (back, messages[-1])):
         if paths:
-            sha, why = commit_paths(root, paths, message, commits)
-            commits.append(sha)
-            unchecked += [why] if why else []
-    snap = K.Snapshot(root, "head")
-    stale = K.write_outputs(snap, K.Corpus(snap).outputs(), check=True)  # the vault's Verify, on what is pushed
-    if stale:
-        raise Refused(f"the committed catalogs are stale ({', '.join(stale)}); nothing was pushed. Was the vault's "
-                      f"pre-commit hook skipped?", {"commits": commits, "pushed": None})
-    title = messages[0].read_text(encoding="utf-8").strip().splitlines()[0]
-    landed = push(root, branch, base, title, commits)
+            commits = [*commits, landing.commit(root, paths, message, commits, args.allow_large)]
+            record(commits)
+    try:
+        landed = landing.push(root, commits, "--direct")
+    except Refused as e:
+        record(e.data.get("commits") or commits)  # a push that put them on a moved base gave them new ids
+        raise
     git(root, "update-ref", "-d", snapshot_ref(note))
-    return {"note": note, "commits": commits, "branch": branch, "base": base, **landed,
-            "small_commits": unchecked[0] if unchecked else "checked"}
+    return {"note": note, **{key: landed[key] for key in ("base", "commits", "rebased", "level")}}
 
 
 # --- the command line ------------------------------------------------------------------------------
@@ -1010,6 +915,7 @@ def main(argv=None):
     land.add_argument("--backlinks", nargs="+", metavar="PATH", help="note-refresh: files that gained a link "
                       "to NOTE, committed after the note")
     land.add_argument("--backlinks-message-file", help="the backlinks commit's message")
+    land.add_argument("--allow-large", metavar="REASON", help="the user's go for a commit over the size limit")
     args = parser.parse_args(argv)
     try:
         root = primary(args.vault)

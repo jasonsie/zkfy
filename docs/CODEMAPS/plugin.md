@@ -74,8 +74,8 @@ All eight declare `model: inherit`; skills delegate by having a general subagent
 | `vault-lint/` | 12 semantic health checks: contradictions, staleness, orphans, missing pages, weak links, concept gaps, cross-ref gaps (1-7), plus Concept-First / Hybrid Mode / clip-aware conformance (8-12); methods in `references/checks.md`. Fixes for 5-7 and 10 proposed, applied on user approval |
 | `vault-reorg/` | Reorganization passes: survey, dialogs, mapping, weave with a unit ledger, apply |
 | `clip-to-zk/` | Files a source verbatim as a `Mode: clip` note (`scripts/clip_note.py` does the exact steps); not part of the 3-stage pipeline |
-| `note-land/` | A new note's review gate, landing and discard: the last step of every note skill (`scripts/note_land.py` keeps the run record and does the git steps; ADR-0009) |
-| `note-update/` | Lands one note's update on main through a worktree, the plan and diff gates, ship and approve (`scripts/note_update.py` does the mechanical steps); not part of the 3-stage pipeline |
+| `note-land/` | A new note's review gate, landing and discard: the last step of every note skill (`scripts/note_land.py` keeps the run record; `scripts/landing.py` has `agent-flow land` do the git steps; ADR-0009, ADR-0010) |
+| `note-update/` | Lands one note's update on main: edited in place, one review gate, one commit pushed (`scripts/note_update.py` does the mechanical steps, `agent-flow land` the git steps; ADR-0008, ADR-0010); not part of the 3-stage pipeline |
 | `note-refresh/` | Refreshes a hand-edited note's metadata, diagram, links and backlinks through the pipeline's agents with refresh briefs, then lands through `note-update` from its worktree step (ADR-0006) |
 | `terminal-colors/` | Standardized ANSI color codes for agent output |
 | `x-learn-study-sop/` | 4-phase study SOP: checkpoint, RAG extraction, parallel impl, commit |

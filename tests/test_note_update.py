@@ -1,6 +1,7 @@
 """note_update.py through its command line only, the way the note-update skill runs it, against a
 temporary vault (spaces and CJK in its path) with the real ratchet hook, a bare origin and a fake `gh`.
 Run: python3 -B -m unittest discover -s tests -p 'test_note_update.py' -v"""
+import fcntl
 import hashlib
 import json
 import os
@@ -9,6 +10,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+sys.path.insert(0, str(Path(__file__).parent))
+import agent_flow  # noqa: E402
 
 SCRIPT = Path(__file__).parents[1] / "scripts" / "note_update.py"
 NOTE = "555.tools/Tools-Agent-Trust-Pyramid.md"
@@ -70,22 +74,8 @@ class NoteUpdateTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix="note update 空間 ")
         base = Path(self.tmp.name).resolve()
         self.base = base
-        self.vault, self.origin, self.bin = base / "CS 筆記 vault", base / "origin.git", base / "bin"
-        self.gh_log = base / "gh-calls.log"
-        self.bin.mkdir()
-        gh = self.bin / "gh"
-        # Logs where it ran and its arguments; answers only the two calls a landing makes.
-        gh.write_text(f'#!/bin/sh\necho "$PWD|$*" >> "{self.gh_log}"\n'
-                      'case "$1 $2" in\n'
-                      '  "pr create") echo "https://github.com/o/r/pull/7"; exit 0;;\n'
-                      '  "pr merge") exit 0;;\n'
-                      'esac\n'
-                      'echo "gh: unexpected call" >&2\nexit 97\n')
-        gh.chmod(0o755)
-        without_agent_flow = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep)
-                                             if not (Path(d) / "agent-flow").exists())
-        self.env = {**os.environ, "PATH": f"{self.bin}{os.pathsep}{without_agent_flow}"}
-        self.gh_used = False
+        self.vault, self.origin = base / "CS 筆記 vault", base / "origin.git"
+        self.env = agent_flow.install(base)
         self.git(base, "init", "-q", "--bare", "-b", "main", str(self.origin))
         self.git(base, "init", "-q", "-b", "main", str(self.vault))
         for name, text in FILES.items():
@@ -106,11 +96,7 @@ class NoteUpdateTest(unittest.TestCase):
         self.git(self.vault, "remote", "set-head", "origin", "main")
 
     def tearDown(self):
-        if self.gh_used:
-            calls = self.gh_log.read_text().splitlines() if self.gh_log.exists() else []
-            self.assertTrue(all(c.split("|", 1)[0] == str(self.vault) for c in calls), calls)  # gh runs in the vault
-        else:
-            self.assertFalse(self.gh_log.exists(), "note_update.py called gh")
+        self.assertEqual(agent_flow.calls(self.base, "gh"), [], "GitHub is agent-flow's to call")
         self.tmp.cleanup()
 
     # --- helpers ---
@@ -156,7 +142,7 @@ class NoteUpdateTest(unittest.TestCase):
 
     def message(self, subject="docs(tools): update the note"):
         path = self.base / f"message-{len(list(self.base.glob('message-*')))}.txt"
-        path.write_text(f"{subject}\n\nWhy: test.\n", encoding="utf-8")
+        path.write_text(f"{subject}\n\nWhy: test.\nScope: a note\nVerified: by hand\n", encoding="utf-8")
         return str(path)
 
     def read(self, name):
@@ -275,7 +261,6 @@ class NoteUpdateTest(unittest.TestCase):
         state = self.ok("state", NOTE)
         self.assertEqual((state["case"], state["markers"], state["next_step"], state["snapshot"]),
                          ("A", 1, "snapshot", None))
-        self.assertEqual((state["base"], state["branch"]), ("main", "main"))
         self.assertNotIn("ahead", state)
         self.ok("snapshot", NOTE)
         state = self.ok("state", NOTE)
@@ -292,15 +277,14 @@ class NoteUpdateTest(unittest.TestCase):
         self.put(self.vault, NOTE, self.read(NOTE) + "late\n")
         self.assertTrue(self.ok("state", NOTE)["snapshot"]["changed_since_agent"])
 
-    def test_state_reports_ahead_only_off_the_base_branch(self):
-        self.assertNotIn("ahead", self.ok("state", NOTE))
-        branch = self.side_branch()
-        state = self.ok("state", NOTE)
-        self.assertEqual((state["branch"], state["ahead"]), (branch, []))
-        self.put(self.vault, "111.cs/CS-Harness.md", page("atom", "Committed on the side.", aliases="[Harness]"))
-        self.git(self.vault, "commit", "-qn", "-am", "docs(cs): a side commit")
-        (line,) = self.ok("state", NOTE)["ahead"]
-        self.assertTrue(line.endswith(" docs(cs): a side commit"), line)
+    def test_plan_says_what_would_stop_the_landing(self):
+        self.assertEqual(self.ok("plan", NOTE)["landing"], {"base": "main", "problems": []})
+        self.put(self.vault, "111.cs/CS-Harness.md", page("atom", "Committed here.", aliases="[Harness]"))
+        self.git(self.vault, "commit", "-qn", "-am", "docs(cs): never pushed")
+        self.side_branch()
+        off_base, foreign = self.ok("plan", NOTE)["landing"]["problems"]
+        self.assertIn("docs/update-trust, not main", off_base)
+        self.assertIn("1 commit(s) origin lacks", foreign)
 
     def test_state_lists_only_this_notes_defects_in_case_c(self):
         result = self.ok("state", "111.cs/CS-Defective.md")
@@ -690,9 +674,8 @@ class NoteUpdateTest(unittest.TestCase):
         self.prepared_run()
         before = self.git(self.vault, "rev-parse", "HEAD")
         result = self.ok("land", NOTE, "--message-file", self.message())
-        self.assertEqual((result["branch"], result["base"], result["pushed"], result["merged_via"], result["rebased"]),
-                         ("main", "main", "main", None, False))
-        self.assertEqual(result["small_commits"], "agent-flow is not installed; the small-commits check was not run")
+        self.assertEqual((result["base"], result["rebased"], result["level"]), ("main", False, True))
+        self.assertIn(" --direct ", agent_flow.calls(self.base, "agent-flow land push")[0])
         (commit,) = result["commits"]
         self.assertEqual(self.new_commits(before), "1")
         self.assertEqual((self.git(self.vault, "rev-parse", "HEAD"), self.origin_main()), (commit, commit))
@@ -726,7 +709,7 @@ class NoteUpdateTest(unittest.TestCase):
         self.put(self.vault, "111.cs/CS-Harness.md", page("atom", "Someone else's.", aliases="[Harness]"))
         self.git(self.vault, "add", "111.cs/CS-Harness.md")
         before = self.fingerprint()
-        self.refused("land", NOTE, "--message-file", self.message(), why="other changes are staged")
+        self.refused("land", NOTE, "--message-file", self.message(), why="already staged")
         self.assertEqual(self.fingerprint(), before)
         self.assertEqual(self.git(self.vault, "diff", "--cached", "--name-only"), "111.cs/CS-Harness.md")
 
@@ -736,64 +719,98 @@ class NoteUpdateTest(unittest.TestCase):
         self.refused("land", NOTE, "--message-file", self.message(), why="nothing to land")
         self.assertEqual(self.fingerprint(), before)
         self.git(self.vault, "checkout", "-q", "--detach")
+        self.put(self.vault, NOTE, self.read(NOTE) + "A line.\n")
         self.refused("land", NOTE, "--message-file", self.message(), why="detached HEAD")
 
-    def test_land_refuses_when_the_small_commits_check_fails(self):
-        check = self.bin / "agent-flow"
-        check.write_text('#!/bin/sh\necho "subject too long"\nexit 1\n')
-        check.chmod(0o755)
+    def test_a_large_update_needs_the_users_go(self):
         self.prepared_run()
+        self.put(self.vault, NOTE, self.read(NOTE).replace("Base, as instructed.", "A line.\n" * 310))
+        self.ok("edit-check", NOTE)
         before = self.fingerprint()
-        result = self.refused("land", NOTE, "--message-file", self.message(), why="small-commits check refused")
-        self.assertIn("subject too long", result["check"])
-        self.assertEqual(self.fingerprint()[0], before[0])
+        self.refused("land", NOTE, "--message-file", self.message(), why="over 300")
+        self.assertEqual(self.fingerprint(), before)
         self.assertEqual(self.git(self.vault, "diff", "--cached", "--name-only"), "")
         self.assertEqual(self.origin_main(), before[0])
+        self.ok("land", NOTE, "--message-file", self.message(), "--allow-large", "one long section")
 
-    def test_land_runs_the_small_commits_check_when_agent_flow_is_installed(self):
-        check = self.bin / "agent-flow"
-        check.write_text('#!/bin/sh\nexit 0\n')
-        check.chmod(0o755)
+    def test_an_update_stopped_after_its_commit_is_finished_by_the_same_command(self):
         self.prepared_run()
-        self.assertEqual(self.ok("land", NOTE, "--message-file", self.message())["small_commits"], "checked")
+        hook = self.origin / "hooks/pre-receive"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        land = ("land", NOTE, "--message-file", self.message())
+        (commit,) = self.refused(*land, why="origin refused")["commits"]
+        self.assertEqual(self.ok("state", NOTE)["next_step"], "land")
+        self.refused("restore", NOTE, "--force", why="committed already")
+        self.refused("edit-check", NOTE, why="committed already")
+        hook.unlink()
+        self.assertEqual(self.ok(*land)["commits"], [commit])
+        self.assertEqual((self.origin_main(), self.refs()), (commit, ""))
 
-    def test_land_rebases_onto_an_origin_that_moved(self):
+    def test_an_update_does_not_push_a_commit_that_is_not_its_own(self):
+        self.put(self.vault, "111.cs/CS-Harness.md", page("atom", "Committed here.", aliases="[Harness]"))
+        self.git(self.vault, "commit", "-qn", "-am", "docs(cs): never pushed")
         self.prepared_run()
+        before = self.fingerprint(), self.origin_main()
+        self.refused("land", NOTE, "--message-file", self.message(), why="origin lacks")
+        self.assertEqual((self.fingerprint(), self.origin_main()), before)
+
+    def test_one_landing_runs_at_a_time(self):
+        self.prepared_run()
+        with open(self.vault / ".git/zkfy-land.lock", "w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            self.refused("land", NOTE, "--message-file", self.message(), why="another landing is running")
+        self.ok("land", NOTE, "--message-file", self.message())
+
+    def test_a_stopped_landing_is_put_on_top_of_an_origin_that_moved(self):
+        self.prepared_run()
+        hook = self.origin / "hooks/pre-receive"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        self.refused("land", NOTE, "--message-file", self.message(), why="origin refused")
+        hook.unlink()
         self.second_clone_commits("docs/workflows/vault-authoring.md", "moved rules\n")
         result = self.ok("land", NOTE, "--message-file", self.message())
         self.assertTrue(result["rebased"])
         (commit,) = result["commits"]
-        self.assertNotEqual(self.origin_main(), commit)  # rebased: a new id on top of the other commit
+        self.assertEqual(self.origin_main(), commit, "the id reported is the one on origin")
         self.assertEqual(self.git(self.vault, "rev-parse", "HEAD"), self.origin_main())
         self.assertEqual(self.git(self.origin, "show", "main:docs/workflows/vault-authoring.md"), "moved rules")
         self.assertIn("Base, as instructed.", self.git(self.origin, "show", f"main:{NOTE}"))
         self.assertEqual(self.refs(), "")
 
-    def test_land_on_a_side_branch_fast_forwards_the_base(self):
-        branch = self.side_branch()
-        self.prepared_run()
-        result = self.ok("land", NOTE, "--message-file", self.message())
-        self.assertEqual((result["branch"], result["pushed"], result["merged_via"]), (branch, branch, "fast-forward"))
-        head = self.git(self.vault, "rev-parse", "HEAD")
-        self.assertEqual(self.origin_main(), head)
-        self.assertEqual(self.git(self.origin, "rev-parse", branch), head)
-        self.assertEqual(self.git(self.vault, "branch", "--show-current"), branch)
-        self.assertEqual(self.refs(), "")
+    def note_from_another_machine(self, name="555.tools/Tools-Agent-Zebra.md"):
+        """A cloud session pushes a note with its rebuilt catalogs, the files the vault's hook rebuilds too."""
+        self.second_clone_commits(name, page("atom", "Written elsewhere."))
+        clone = self.base / "clone"
+        subprocess.run([sys.executable, "-B", str(SCRIPT.with_name("knowledge.py")), "--vault", str(clone), "build"],
+                       check=True, stdout=subprocess.PIPE)
+        self.git(clone, "add", ".")
+        self.git(clone, "commit", "-qm", "other: rebuild the catalogs")
+        self.git(clone, "push", "-q", "origin", "HEAD:main")
 
-    def test_land_on_a_side_branch_opens_and_merges_a_pr_when_it_cannot_fast_forward(self):
-        branch = self.side_branch()
+    def test_land_when_origin_gained_a_note(self):
         self.prepared_run()
-        self.second_clone_commits("docs/workflows/vault-authoring.md", "moved rules\n")
-        self.gh_used = True
+        self.note_from_another_machine()
         result = self.ok("land", NOTE, "--message-file", self.message())
-        self.assertEqual(result["merged_via"], "https://github.com/o/r/pull/7")
-        calls = [c.split("|", 1)[1] for c in self.gh_log.read_text().splitlines()]
-        self.assertEqual(len(calls), 2, calls)
-        self.assertTrue(calls[0].startswith(f"pr create --base main --head {branch} --title docs(tools): update the note"), calls)
-        self.assertEqual(calls[1], "pr merge https://github.com/o/r/pull/7 --merge")
-        self.assertEqual(self.git(self.origin, "rev-parse", branch), self.git(self.vault, "rev-parse", "HEAD"))
-        self.assertEqual(self.git(self.vault, "branch", "--show-current"), branch)
-        self.assertEqual(self.refs(), "")
+        self.assertTrue(result["level"])
+        self.assertTrue((self.vault / "555.tools/Tools-Agent-Zebra.md").is_file())
+        self.assertIn("Base, as instructed.", self.git(self.origin, "show", f"main:{NOTE}"))
+
+    def test_land_refuses_before_its_commit_when_origin_changed_the_same_note(self):
+        self.prepared_run()
+        self.second_clone_commits(NOTE, page("thesis", "Changed elsewhere."))
+        before = self.fingerprint()
+        self.refused("land", NOTE, "--message-file", self.message(), why="sync: main stays behind")
+        self.assertEqual(self.fingerprint(), before)
+        self.ok("restore", NOTE)
+
+    def test_land_refuses_on_a_side_branch(self):
+        self.side_branch()
+        self.prepared_run()
+        before = self.fingerprint()
+        self.refused("land", NOTE, "--message-file", self.message(), why="docs/update-trust, not main")
+        self.assertEqual(self.fingerprint(), before)
 
     def test_land_commits_backlinks_second(self):
         backlink = "111.cs/CS-Harness.md"

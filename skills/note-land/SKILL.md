@@ -30,7 +30,8 @@ Rules for the whole run:
   folders and `raw/*`. If the guard refuses a write with "name this work", stop and name the glob that
   is missing.
 - **No worktree** for a note run, ever.
-- **Git through `NL` only.** The session runs no git command that changes `<V>`.
+- **Git through `NL` only.** The session runs no git command that changes `<V>`. `NL` makes every commit
+  and push through `agent-flow land` (`<zkfy-root>/docs/ADR/0010-landing-through-agent-flow.md`).
 - **`NL land` runs only after the user's approve** in this conversation. An approve covers the runs it
   names and nothing else.
 - **Cloud session** (`/opt/ai-plugins` exists): this skill does not apply. Follow the vault's `AGENTS.md`
@@ -90,8 +91,8 @@ Run `NL plan <slug>`. The user reads `<V>/<note>` in Obsidian. Show, in one gate
 - **Structural lint:** the `KNOW lint` entries on the note; none may be left.
 - **Size:** `lines` against `limit`. When `over_limit` is true, say that the commit is over the
   small-commits limit and that approving allows it.
-- **Landing:** "one commit on `<base>`, pushed as `<branch>`, a pull request merged at once". When `on` is
-  not `base`, or `ahead` is above 0, say that the landing will refuse and why.
+- **Landing:** "one commit on `<base>`, pushed as `<branch>`, a pull request merged at once". When
+  `problems` is not empty, list them: the landing will stop until each is fixed.
 - **Commit message**, per the `small-commits` rules:
 
   ```text
@@ -131,33 +132,36 @@ list.
 
    ```bash
    NL land --run <slug> <message-file> --edits <slug> <all | none | 1,3> --title "<PR title>" \
-     --body-file <body-file> [--allow-large "<reason>"] [--seen <slug> <sha256>]
+     --body-file <body-file> [--allow-large "<reason>"] [--seen <slug> <sha256>] [--reviewer <login>]
    ```
 
    - `--allow-large` when the gate showed `over_limit`.
    - `--seen` with `plan`'s `note_sha256` when the gate showed the note as `changed`.
-3. It does, in order, each stage written into the run record so a stopped landing resumes:
+   - `--reviewer` only after a refusal that no reviewer is known: ask the user for the GitHub login.
+3. It does, in order, writing its progress into the run record so a stopped landing resumes:
    1. brings `<base>` level with `origin/<base>` (a fast-forward when behind);
    2. writes the ticked proposals into the existing notes;
    3. commits the run's files and those edits as one commit; the vault's hook adds its catalogs;
-   4. verifies HEAD's catalogs;
-   5. pushes the commit to origin as `<branch>`;
-   6. opens the pull request;
-   7. lands it with `agent-flow approve <n>`: review, archive tag, merge commit, origin branch deleted,
-      main fast-forwarded;
-   8. drops the run record.
+   4. puts the commit on top of `origin/<base>` when that moved again, and verifies the catalogs in it;
+   5. pushes it to origin as `<branch>` and opens the pull request;
+   6. has it reviewed, tagged and merged, the origin branch deleted and `<base>` fast-forwarded;
+   7. drops the run record.
 
 Refusals:
 
 - **Before anything is written** (`commits` absent): the note changed after the gate (show the
   `difference`, ask again, land with `--seen`); a proposal's place is gone or its file has uncommitted
-  changes (leave it out, or ask); other changes are staged; `<base>` holds commits origin lacks; another
+  changes (leave it out, or ask); other changes are staged; `<base>` holds commits origin lacks (the
+  error names the run to land first, when one made them); a file is outside the in-place paths; another
   landing is running (land again when it ends).
-- **The small-commits check refused:** the edited notes are back as they were and nothing was committed.
+- **`small-commits: …`:** the edited notes are back as they were and nothing was committed.
   Over the limit without `--allow-large` → show the gate again with the size. A message problem → fix the
   message and land again.
 - **After a commit** (`commits`, `branch`, `pr` in the result): those exist. Report them and the error,
-  never undo them, and land again once the cause is fixed: the done stages are skipped.
+  never undo them, and land again once the cause is fixed: the done stages are skipped. The ids in
+  `commits` change when the commit was put on top of a moved `<base>`. When the error is `rebase: …`,
+  origin gained a note meanwhile and both changed the catalogs: landing again does not help. Say so, and
+  that `<base>` has to be rebased and the catalogs rebuilt by hand; do not try it yourself.
 
 **Several runs as one pull request.** When the user approves several pending runs together, show each
 run's gate data in one gate, then pass `--run <slug> <message-file>` once per run, in the order they
@@ -187,7 +191,7 @@ The user says what goes and what stays; map their words to one call:
 
 ### 6. Report
 
-- **Landed:** the note, the commit(s), the pull request, `<base>` level with origin (`level`), the
-  proposals applied, and `small_commits` when the check was skipped.
+- **Landed:** the note, the commit(s), the pull request, `<base>` level with origin (`level`) and the
+  proposals applied.
 - **Discarded:** what was deleted and what stays.
 - **Left pending:** the run's name, and that "approve" or "discard" in any session picks it up.

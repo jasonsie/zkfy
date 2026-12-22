@@ -18,19 +18,21 @@ uncommitted files, where the user's editor shows it, until the user approves or 
                                  or after (insert below that exact line)}. Nothing is written to the notes
   plan SLUG ...                  what the review gate shows: each file's state and lines, each proposal and
                                  whether its place was found, the commit's size against the 300-line limit,
-                                 the branch a landing would push, and the base branch against origin's
+                                 the branch a landing would push, the base branch against origin's, and
+                                 `problems`: every reason a landing would stop
   discard SLUG [--only PATH ... | --keep PATH ...] [--force]
                                  delete the run's files and drop its record; --only deletes just those and
                                  keeps the run open, --keep leaves those in the vault. A file changed since
                                  it was last tracked needs --force
   land --run SLUG MESSAGE-FILE [--run ...] [--edits SLUG IDS] [--seen SLUG SHA256] [--title T]
-       --body-file F [--allow-large REASON]
+       --body-file F [--allow-large REASON] [--reviewer LOGIN]
                                  after the user's approve: bring the base branch level with origin, write
                                  the ticked proposals (IDS: all, none, or 1,3), commit each run's files as
-                                 one commit, verify HEAD's catalogs, push the commits to origin as a new
-                                 branch, open the pull request, land it with `agent-flow approve`, and
-                                 drop the records. Several --run land as one pull request. One landing
-                                 runs at a time in a vault; a second is refused until the first ends
+                                 one commit, push the commits through a pull request that is reviewed,
+                                 tagged and merged at once, and drop the records. Several --run land as
+                                 one pull request. One landing runs at a time in a vault; a second is
+                                 refused until the first ends. After a stop with `commits`, the same
+                                 command goes on
 
 A run is one note being made. Its record lists the files it created and keeps each as the agent last
 wrote it, in a tree under the ref, so it outlives the session and git never prunes it.
@@ -41,29 +43,21 @@ JSON object on stdout; a stop also prints its reason on stderr.
 Exit codes: 0 ok · 1 usage, git or environment · 2 refused ("error" says why; a land refused after a
 commit says what it left: "commits", "branch", "pr").
 Python 3.9+: the standard library, note_update.py (git and record storage) and knowledge.py; git; when
-landing, agent-flow (`commit check`, `approve`) and gh.
+landing, agent-flow (`agent-flow land`, through landing.py) and gh, which agent-flow calls.
 """
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
-import os
 import re
-import shutil
-import subprocess
 import sys
 import time
 
-try:
-    import fcntl
-except ImportError:  # Windows: landings there are not kept apart
-    fcntl = None
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import note_update as NU  # noqa: E402  (same folder: git, the record's storage, the landing steps)
+import note_update as NU  # noqa: E402  (same folder: git and the record's storage)
+import landing  # noqa: E402  (same folder: the landing's git steps, which agent-flow does)
 
 K, Refused = NU.K, NU.Refused
 RECORD = "refs/note-land"  # refs/note-land/<slug>: a tree holding the run's manifest and its files' blobs
@@ -141,9 +135,9 @@ def state_of(root, path, entry):
     return "same" if NU.sha256(target.read_bytes()) == entry["sha256"] else "changed"
 
 
-def stage_of(landing):
-    for key, stage in (("pr", "pr open"), ("pushed", "pushed"), ("commit", "committed")):
-        if landing.get(key):
+def stage_of(progress):
+    for key, stage in (("pr", "pr open"), ("branch", "pushed"), ("commit", "committed")):
+        if progress.get(key):
             return stage
     return "drafted"
 
@@ -197,10 +191,10 @@ def cmd_forget(root, args):
 
 def summary(root, slug):
     manifest, _ = read_run(root, slug)
-    landing = manifest["landing"]
-    return {"slug": slug, "note": manifest["note"], "opened": manifest["opened"], "stage": stage_of(landing),
+    progress = manifest["landing"]
+    return {"slug": slug, "note": manifest["note"], "opened": manifest["opened"], "stage": stage_of(progress),
             "files": {path: state_of(root, path, entry) for path, entry in sorted(manifest["files"].items())},
-            **{key: landing[key] for key in ("branch", "pr") if landing.get(key)}}
+            **{key: progress[key] for key in ("branch", "pr") if progress.get(key)}}
 
 
 def cmd_pending(root, args):
@@ -295,11 +289,11 @@ def cmd_plan(root, args):
                       else None,
                       "proposals": [{**p, "anchor": placed(root, p)} for p in manifest["proposals"]],
                       "lines": total, "limit": NU.COMMIT_LINE_LIMIT, "over_limit": total > NU.COMMIT_LINE_LIMIT})
-    base, slugs = NU.base_branch(root), [run["slug"] for run in found]
-    fetched = NU.git(root, "fetch", "--quiet", "origin", base, check=False).returncode == 0
-    ahead, behind = NU.out(root, "rev-list", "--left-right", "--count", f"HEAD...origin/{base}").split()
-    return {"runs": found, "base": base, "on": NU.branch_of(root), "ahead": int(ahead), "behind": int(behind),
-            "fetched": fetched, "branch": branch_for(root, slugs)}
+    progress = [read_run(root, run["slug"])[0]["landing"] for run in found]
+    paths = [path for run in found for path, file in run["files"].items() if file["state"] != "missing"]
+    paths += [proposal["path"] for run in found for proposal in run["proposals"]]
+    return {"runs": found, **landing.plan(root, paths, own=[p["commit"] for p in progress if p.get("commit")],
+                                          branch=branch_name([run["slug"] for run in found], progress))}
 
 
 def cmd_discard(root, args):
@@ -332,53 +326,7 @@ def cmd_discard(root, args):
             "empty_folders": sorted(f.relative_to(root).as_posix() for f in folders if not any(f.iterdir()))}
 
 
-# --- landing: one commit per run on the base branch, a pull request, merged at once ------------------
-
-OVERRIDE = "ALLOW_LARGE_COMMIT"  # the small-commits rule's own switch for a commit over its wall
-RETRY_TIER = re.compile(r"BLOCKED: [^:]+: over \d+\.( |$)")  # "over 300.": the rule passes the same commit on a retry
-
-
-def size_check(allowed):
-    """note_update's small-commits check, knowing the user's go at the gate. The rule lets a commit over
-    its first limit through when the same commit is tried again, which only a session's hook can see:
-    `commit check` has no session and always blocks it. The user's go stands for that retry."""
-    def check(root, message_file):
-        exe = shutil.which("agent-flow")
-        if not exe:
-            return None, "agent-flow is not installed; the small-commits check was not run"
-        env = {**os.environ, **({OVERRIDE: allowed} if allowed else {})}
-        p = subprocess.run([exe, "commit", "check", "-F", str(message_file)], cwd=root, env=env,
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        blocks = [line for line in p.stdout.splitlines() if line.startswith("BLOCKED: ")]
-        retry_only = bool(blocks) and all(RETRY_TIER.match(line) for line in blocks)
-        return p.returncode == 0 or bool(allowed and retry_only), p.stdout.strip()
-    return check
-
-
-def level(root, base, own):
-    """Bring the base branch level with origin's before a commit is made on it. `own`: commits an
-    earlier, stopped landing of these runs left here."""
-    branch = NU.branch_of(root)
-    if branch != base:
-        raise Refused(f"the vault is on {branch or 'a detached HEAD'}, not {base}; a note lands from {base}")
-    git_dir = Path(NU.out(root, "rev-parse", "--absolute-git-dir"))
-    busy = [name for name in NU.IN_PROGRESS if (git_dir / name).exists()]
-    if busy:
-        raise Refused(f"a merge, cherry-pick, revert or rebase is in progress ({busy[0]}); finish it first")
-    NU.git(root, "fetch", "--quiet", "origin", base)
-    ahead = NU.out(root, "rev-list", f"origin/{base}..HEAD").split()
-    behind = int(NU.out(root, "rev-list", "--count", f"HEAD..origin/{base}"))
-    foreign = [commit for commit in ahead if commit not in own]
-    if foreign:
-        holders = sorted(s for s in runs(root) if read_run(root, s)[0]["landing"].get("commit") in foreign)
-        hint = f"finish landing {', '.join(holders)} first" if holders else "push or drop them first"
-        raise Refused(f"{base} holds {len(foreign)} commit(s) origin lacks; {hint}")
-    if behind and ahead:
-        raise Refused(f"origin/{base} moved after the run was committed; rebase {base} onto it by hand, then land again")
-    if behind and NU.git(root, "merge", "--ff-only", "--quiet", f"origin/{base}", check=False).returncode:
-        raise Refused(f"{base} is behind origin/{base} and git cannot fast-forward it past the vault's "
-                      f"uncommitted files; pull it first")
-
+# --- landing: one commit per run, a pull request, merged at once --------------------------------------
 
 def ready(root, manifest, entries, seen):
     """Refuse a run whose files are not what the user approved at the gate."""
@@ -429,55 +377,31 @@ def with_edits(root, proposals):
     return changed
 
 
-def commit_run(root, manifest, entries, edits, message, done, check):
+def commit_run(root, manifest, entries, edits, message, own, allow_large):
     """One commit: the run's files and the ticked edits. A refusal puts the edited notes back."""
     changed, before = with_edits(root, edits), NU.out(root, "rev-parse", "HEAD")
     try:
         for path, (_, new) in changed.items():
             NU.write_atomic(K.safe_path(root, path), new)
-        sha, unchecked = NU.commit_paths(root, sorted(set(manifest["files"]) | set(changed)), message, done, check)
+        commit = landing.commit(root, sorted(set(manifest["files"]) | set(changed)), message, own, allow_large)
     except BaseException:
         if NU.out(root, "rev-parse", "HEAD") == before:
             for path, (old, _) in changed.items():
                 NU.write_atomic(K.safe_path(root, path), old)
         raise
-    manifest["landing"].update(commit=sha, edits=[p["id"] for p in edits])
+    manifest["landing"].update(commit=commit, edits=[p["id"] for p in edits])
     write_run(root, manifest, entries)
-    return sha, unchecked
 
 
-def branch_for(root, slugs):
-    """The branch to push: named for the run, dated when origin has that name already, as a branch or
-    as the archive tag an earlier landing left (approve would refuse to tag it twice)."""
-    name = f"docs/note-{slugs[0]}" if len(slugs) == 1 else f"docs/notes-{slugs[0]}-and-{len(slugs) - 1}-more"
-    day = time.strftime("%Y%m%d")
-    for candidate in (name, f"{name}-{day}", f"{name}-{day}-{time.strftime('%H%M%S')}"):
-        if not NU.out(root, "ls-remote", "origin", f"refs/heads/{candidate}", f"refs/tags/archive/{candidate}"):
-            return candidate
-    raise Refused(f"origin holds {name} and its dated names already; delete the stale branch or tag")
-
-
-@contextmanager
-def landing_lock(root):
-    """One landing at a time: each commits on the base branch and moves it."""
-    path = Path(NU.out(root, "rev-parse", "--absolute-git-dir")) / "note-land.lock"
-    with open(path, "w") as stream:
-        try:
-            if fcntl:
-                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            raise Refused("another landing is running in this vault; land again when it ends") from None
-        yield
-
-
-def note_stage(root, loaded, **stage):
-    for manifest, entries in loaded.values():
-        manifest["landing"].update(stage)
-        write_run(root, manifest, entries)
+def branch_name(slugs, progress):
+    """The branch to push: the one a stopped landing pushed already, else named for the run. agent-flow
+    dates a name origin holds for something else."""
+    pushed = next((p["branch"] for p in progress if p.get("branch")), None)
+    return pushed or (f"docs/note-{slugs[0]}" if len(slugs) == 1 else f"docs/notes-{slugs[0]}-and-{len(slugs) - 1}-more")
 
 
 def cmd_land(root, args):
-    with landing_lock(root):
+    with landing.one_at_a_time(root):
         return land(root, args)
 
 
@@ -488,58 +412,40 @@ def land(root, args):
     messages = {slug: Path(file).resolve(strict=True) for slug, file in args.run}
     edits, seen = dict(args.edits or ()), dict(args.seen or ())
     loaded = {slug: read_run(root, slug) for slug in slugs}
-    landing = {slug: manifest["landing"] for slug, (manifest, _) in loaded.items()}
-    base = NU.base_branch(root)
-    level(root, base, {state["commit"] for state in landing.values() if state.get("commit")})
-    todo = [slug for slug in slugs if not landing[slug].get("commit")]
-    if todo and NU.paths_of(root, "diff", "--cached", "--name-only", "-z", "--no-renames"):
-        raise Refused("other changes are staged; unstage them first. Nothing was committed")
+    progress = {slug: manifest["landing"] for slug, (manifest, _) in loaded.items()}
+    todo = [slug for slug in slugs if not progress[slug].get("commit")]
+    history = NU.out(root, "rev-list", "--reverse", "HEAD").split() if len(todo) < len(slugs) else []
+    order = sorted(set(slugs) - set(todo), key=lambda slug: history.index(progress[slug]["commit"]))
+    if not order:  # the proposals go into the notes as origin has them; later, the push catches up with it
+        landing.step(root, "sync")
     ticked = {slug: chosen(loaded[slug][0], edits.get(slug)) for slug in todo}
     for slug in todo:
         ready(root, *loaded[slug], seen.get(slug))
         with_edits(root, ticked[slug])
-    unchecked = []
     for slug in todo:
-        done = [landing[s]["commit"] for s in slugs if landing[s].get("commit")]
-        _, why = commit_run(root, *loaded[slug], ticked[slug], messages[slug], done, size_check(args.allow_large))
-        unchecked += [why] if why else []
-    commits = [landing[slug]["commit"] for slug in slugs]
-    left = {"commits": commits, "branch": None, "pr": None}
-    snap = K.Snapshot(root, "head")
-    stale = K.write_outputs(snap, K.Corpus(snap).outputs(), check=True)  # the vault's Verify, on what is pushed
-    if stale:
-        raise Refused(f"the committed catalogs are stale ({', '.join(stale)}); nothing was pushed. Was the "
-                      f"vault's pre-commit hook skipped?", left)
-    branch = left["branch"] = next((s["branch"] for s in landing.values() if s.get("branch")), None) \
-        or branch_for(root, slugs)
-    if not NU.try_push(root, f"HEAD:refs/heads/{branch}"):
-        raise Refused(f"origin refused the push to {branch}; the commits stay on {base} here, not pushed", left)
-    note_stage(root, loaded, branch=branch, pushed=True)
-    url = left["pr"] = next((s["pr"] for s in landing.values() if s.get("pr")), None)
-    if not url:
-        if not args.body_file:
-            raise Refused(f"--body-file is needed to open the pull request; {branch} is pushed", left)
+        commit_run(root, *loaded[slug], ticked[slug], messages[slug], [progress[s]["commit"] for s in order], args.allow_large)
+        order.append(slug)
+
+    def record(found):
+        for slug, commit in zip(order, found["commits"]):
+            progress[slug].update(commit=commit, **{key: found[key] for key in ("branch", "pr") if found.get(key)})
+            write_run(root, *loaded[slug])
+
+    ending = ["--pr", branch_name(slugs, progress.values())]
+    if args.body_file:
         title = args.title or messages[slugs[0]].read_text(encoding="utf-8").strip().splitlines()[0]
-        url = left["pr"] = NU.gh(root, "pr", "create", "--base", base, "--head", branch, "--title", title,
-                                 "--body-file", str(Path(args.body_file).resolve(strict=True)))
-        note_stage(root, loaded, pr=url)
-    exe = shutil.which("agent-flow")
-    if not exe:
-        raise Refused(f"agent-flow is not installed; {url} is open: land it, then run land again", left)
-    p = subprocess.run([exe, "approve", url.rstrip("/").rsplit("/", 1)[-1]], cwd=root, stdout=subprocess.PIPE,
-                       stderr=subprocess.STDOUT, text=True)
-    if p.returncode:
-        raise Refused(f"agent-flow approve stopped; {url} is open. Fix what it names, then run land again",
-                      {**left, "output": "\n".join(p.stdout.strip().splitlines()[-20:])})
-    NU.git(root, "fetch", "--quiet", "origin", base)
-    if any(NU.git(root, "merge-base", "--is-ancestor", c, f"origin/{base}", check=False).returncode for c in commits):
-        raise Refused(f"{url} is not merged into {base}; land it, then run land again", left)
-    NU.git(root, "merge", "--ff-only", "--quiet", f"origin/{base}", check=False)  # approve does this when it can
+        ending += ["--title", title, "--body-file", Path(args.body_file).resolve(strict=True)]
+    if args.reviewer:
+        ending += ["--reviewer", args.reviewer]
+    try:
+        landed = landing.push(root, [progress[slug]["commit"] for slug in order], *ending)
+    except Refused as e:
+        if e.data.get("commits"):
+            record(e.data)
+        raise
     for slug in slugs:
         NU.git(root, "update-ref", "-d", record_ref(slug))
-    return {"runs": slugs, "commits": commits, "branch": branch, "pr": url, "base": base,
-            "level": NU.out(root, "rev-parse", "HEAD") == NU.out(root, "rev-parse", f"origin/{base}"),
-            "small_commits": unchecked[0] if unchecked else "checked"}
+    return {"runs": order, **landed}
 
 
 # --- the command line ---------------------------------------------------------------------------------
@@ -583,6 +489,7 @@ def main(argv=None):
     land.add_argument("--title", help="the pull request's title; the first run's subject by default")
     land.add_argument("--body-file", help="the pull request's body")
     land.add_argument("--allow-large", metavar="REASON", help="the user's go for a commit over the size limit")
+    land.add_argument("--reviewer", metavar="LOGIN", help="the GitHub login that approves; agent-flow keeps it")
     args = parser.parse_args(argv)
     try:
         root = NU.primary(args.vault)

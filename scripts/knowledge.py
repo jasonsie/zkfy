@@ -850,6 +850,8 @@ def parser():
     inv.add_argument("--target", default=".", help="Eligible relative directory/file, or . for the configured corpus")
     b = sub.add_parser("build", help="Explicit maintenance: generated artifacts only")
     b.add_argument("--check", action="store_true")
+    b.add_argument("--snapshot", choices=("worktree", "head"), default="worktree",
+                   help="head, with --check: the catalogs as committed, against the notes as committed")
     lint_parser = sub.add_parser("lint", help="Read-only structural report")
     lint_parser.add_argument("--snapshot", choices=("worktree", "staged", "head"), default="worktree")
     b = sub.add_parser("baseline", help="Explicit baseline initialization, never called by queries")
@@ -904,6 +906,8 @@ def main(argv=None):
                     with path.open("xb") as stream:
                         stream.write(encoded(report))
             elif args.command == "build":
+                if args.snapshot == "head" and not args.check:
+                    raise KnowledgeError("--snapshot head is read-only; it needs --check")
                 differences = write_outputs(snap, corpus.outputs(), args.check)
                 report = {"differences": differences, "check": args.check, "notes": len(corpus.notes)}
                 code = args.check and bool(differences)

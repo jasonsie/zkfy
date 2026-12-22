@@ -14,18 +14,27 @@ followed by a cross-pollination pass that only proposes edits. Spinoff candidate
 atom-spinoffs and thesis-chapter-overflow spinoffs) are listed in the final report and
 never saved to a file.
 
+The note is written into the vault's primary checkout and left **uncommitted**, so the user
+reads it in Obsidian. The run ends at the `note-land` skill's review gate
+(`<zkfy-root>/skills/note-land/SKILL.md`, ADR-0009): approve lands it, discard removes it.
+This skill never commits, and never writes a backlink or a map line into an existing note.
+
 ## Paths and delegation
 
 `<zkfy-root>` is this plugin's root: two levels above the folder this file was loaded from. Resolve every `<zkfy-root>/…` path to an absolute path before you run it or hand it to a subagent. In a CLI without subagents (Pi), read the agent file yourself, do its work in this session, and continue with the next step.
 
 ## Input
 
-$ARGUMENTS — `<path-to-markdown-file> [domain] [--vault <root>]`
+$ARGUMENTS — `<path-to-markdown-file> [domain] [--vault <root>] [--run <slug>]`
 
 Optional positional `domain`: `cs` | `web` | `ai` | `principle` | `devops` | `math`
 (or any other domain folder auto-discovered from the vault root).
 
-Optional `--vault <root>`: target vault/worktree checkout (`<vault_root>`). When called from `source-to-zk` under worktree flow, `<vault_root>` is the linked worktree `<W>` — every agent read, write, and `scripts/knowledge.py --vault "<vault_root>"` call must target `<vault_root>`, never the primary checkout via bare `vault-knowledge`. If a subagent write inside `<W>` is refused by `worktree-guard`, return the note content and write it from the main session.
+Optional `--vault <root>`: the vault's primary checkout (`<vault_root>`), where every file is written. Never a worktree: a note run makes none. If `worktree-guard` refuses a subagent's write there, have the subagent return the note content and write it from the main session; if it refuses that too with "name this work", the vault's in-place paths do not cover the folder: stop and name the missing glob.
+
+Optional `--run <slug>`: the run a calling skill (`source-to-zk`, `notion-to-zk`, `query-to-note`) opened. With it, this skill tracks its files and stores its proposals in that run and returns to the caller, which runs the gate. Without it, this skill opens the run itself and ends at the gate.
+
+`NL` = `python3 -B <zkfy-root>/scripts/note_land.py --vault "<vault_root>"` (the run record; see the `note-land` skill). In a cloud session (`/opt/ai-plugins` exists) there is no run record and no gate: skip every `NL` call and follow the vault's `AGENTS.md` cloud contract.
 
 No mode flags. `note_mode` is classified by `conceptual-modeler-agent` from the source
 content per ADR-0002 D2 — never by a CLI flag. `--preserve` was removed per ADR-0001 /
@@ -114,13 +123,16 @@ Source File
 └──────────┬─────────────────────┘
            │
            ▼
-       Cleanup & Report (incl. Mode)
+       Cleanup, then the note-land review gate
+       (approve lands · discard removes)
 ```
 
 ### Step 1: Read Source
 
 Read the markdown file from the provided path. Extract the source URL if present in
-the file. Resolve `<vault_root>` from `--vault <root>` when given (use the linked worktree `<W>` when orchestrated by `source-to-zk`), else the vault root from `~/.config/zkfy/knowledge.json`.
+the file. Resolve `<vault_root>` from `--vault <root>` when given, else the vault root from `~/.config/zkfy/knowledge.json`.
+
+Without `--run`, open the run now: pick a kebab-case `<slug>` for the note (40 characters at most) and run `NL open <slug>`. A refusal that the name is pending means this note already waits for review: go to the `note-land` skill with that run instead of writing it again.
 
 ### Step 2: Delegate to zettelkasten-agent (Discover)
 
@@ -289,6 +301,8 @@ Return:
 If the formatter fails, abort. The conceptual_artifact and rendered_diagram_block are
 not lost — the user can re-run from Step 5 once the formatter issue is resolved.
 
+Record the note in the run: `NL track <slug> "<note path>" --note`.
+
 ### Step 6: Cross-Pollinate
 
 Delegate to `cross-pollinator-agent` to propose backlinks in existing related notes
@@ -308,36 +322,42 @@ Dry run: true
 Return the proposed backlink edits."
 ```
 
-Present the proposed edits plus the formatter's suggested MOC entries (MOC path + line)
-to the user. Apply only the ones the user explicitly approves; never create a new MOC
-automatically.
+Do not apply any of them. Store the proposed backlinks and the formatter's suggested MOC
+entries (MOC path + line) in the run, as the `note-land` skill's "Propose" step describes:
+`NL propose <slug> --file <json>`. The user ticks them at the review gate and the landing
+writes the ticked ones. Never create a new MOC.
 
-If cross-pollination fails, warn but do not abort — the note is already created.
+If cross-pollination fails, warn but do not abort — the note is already created; store the
+MOC entries alone.
 
-### Step 7: Cleanup & Report
+### Step 7: Cleanup & Gate
 
-Delete only intermediate files this run created (`raw/src-*.md`, fetched transcripts). Never delete a source the user dropped into `raw/`, nor a clip written by the `web-clipper` plugin (`raw/<Page Title>.md` and its attachment folder); they stay as provenance. The one exception is `clip-to-zk`, which adopts its own clip and removes the raw copy after verification (ADR-0004).
+Delete only intermediate files this run created (`raw/src-*.md`, fetched transcripts); if one was tracked in the run, `NL forget <slug> <path>` first. Never delete a source the user dropped into `raw/`, nor a clip written by the `web-clipper` plugin (`raw/<Page Title>.md` and its attachment folder); they stay as provenance. The one exception is `clip-to-zk`, which adopts its own clip and removes the raw copy after verification (ADR-0004).
 
-Keeping a source means tracking it, not leaving it untracked. When the vault is a git repository, the kept source lands with its note:
+Keeping a source means it lands with its note:
 
-- Write the note in the same checkout as the source (`<W>` when called from `source-to-zk`'s worktree flow). For a standalone `zk-note` run where the user dropped a source in the main checkout while working in a linked worktree, copy the source into the worktree at the same `raw/` path.
-- Commit the source in the same change as the note, so one review and one merge cover both.
-- Only if a standalone run left an untracked original in the main checkout after merge (so `git pull` refuses to overwrite it): remove that copy only when `cmp` shows it is byte-identical to the committed file; otherwise stop and tell the user.
+- A kept source this run (or its caller) created is tracked in the run: `NL track <slug> <path>`, a clip's attachment folder included. It is committed in the same commit as the note.
+- A source the user dropped into `raw/` that git does not track yet is tracked as theirs: `NL track <slug> <path> --user-file`. It lands with the note, and no discard deletes it.
 
-Standalone `zk-note` never commits on its own (list the source in the report so the user's commit includes it); when called by `source-to-zk`, `source-to-zk` Phase 4 handles staging, committing, and shipping the PR.
+Run `KNOW lint` (`python3 -B <zkfy-root>/scripts/knowledge.py --vault "<vault_root>" lint`) and fix every issue on the new note, then `NL track` it again: the vault's commit hook refuses a new issue.
+
+Then:
+
+- **With `--run`:** return the report below to the caller. The caller runs the gate.
+- **Without it:** go on with the `note-land` skill from its review gate, for this run.
 
 Report completion (the `🧬 Mode` line is always present and reflects the modeler's
 classification; the `🪴 Spinoff candidates (not saved)` line is conditional on N > 0 and
 lists both atom-spinoffs and thesis-overflow spinoffs together):
 
 ```
-✅ Zettelkasten note created
+✅ Zettelkasten note written, uncommitted — run <slug> awaits review
 📄 Location: <domain>/<filename>.md
 🧬 Mode: <atom | thesis>
 🔗 Backlinks: <N> notes linked
-📑 Suggested MOC entries: <MOC path + line>
-🔄 Cross-updates: <N> existing notes enriched (user-approved only)
-📦 Source: <raw/ path> — <already tracked | to commit with the note | untracked: reason>
+📑 Proposed MOC entries: <MOC path + line>            # stored in the run, not written
+🔄 Proposed cross-updates: <N> existing notes         # stored in the run, not written
+📦 Source: <raw/ path> — <already in git | in the run, lands with the note>
 🪴 Spinoff candidates (not saved): <concept — rationale list>   # only line if N > 0
 ```
 
@@ -360,10 +380,13 @@ The pipeline produces:
   thesis-mode chapter-overflow spinoffs together; only `rationale` distinguishes them).
   Nothing is written to a file.
 - **Navigation**: the new note has no `Before`/`Next`; no neighbor files are edited.
-- **Suggested MOC entries**: the formatter returns MOC path + line proposals; no MOC is
-  edited or created without explicit user approval.
+- **Suggested MOC entries**: the formatter returns MOC path + line proposals, stored in the
+  run; the landing writes the ones the user ticks at the review gate. No MOC is created.
 - **Cross-pollination**: up to 10 proposed backlinks in existing related notes'
-  `### Links` sections, applied only after explicit user approval.
+  `### Links` sections, stored in the run and written by the landing when ticked.
+- **Git**: none before the gate. The note, and a kept source the run created, sit uncommitted
+  in the vault; the `note-land` skill lands them as one commit through a pull request, or
+  discards them.
 
 ## Error Handling
 

@@ -374,11 +374,8 @@ def keep_bytes(root, data):
     return git(root, "hash-object", "-w", "--no-filters", "--stdin", data=data).stdout.decode().strip()
 
 
-def read_snapshot(root, note):
-    """(manifest, {entry: blob id}) of the run under way for `note`, or (None, {}). The manifest is
-    {note, head, files: {path: entry}, agent: sha256 or None}; the entry `agent` keeps the note as the
-    agent last left it."""
-    ref = snapshot_ref(note)
+def read_tree(root, ref):
+    """(manifest, {entry: blob id}) of the tree kept under `ref`, or (None, {})."""
     if git(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{tree}}", check=False).returncode:
         return None, {}
     entries = {}
@@ -389,12 +386,23 @@ def read_snapshot(root, note):
     return json.loads(git(root, "cat-file", "blob", entries.pop("manifest.json")).stdout), entries
 
 
-def write_snapshot(root, note, manifest, entries):
-    """The manifest and every kept blob as one tree under the note's ref: reachable, so never pruned."""
+def write_tree(root, ref, manifest, entries):
+    """The manifest and every kept blob as one tree under `ref`: reachable, so never pruned."""
     rows = {**entries, "manifest.json": keep_bytes(root, json.dumps(manifest, sort_keys=True).encode("utf-8"))}
     listing = "".join(f"100644 blob {oid}\t{name}\0" for name, oid in sorted(rows.items()))
     tree = git(root, "mktree", "-z", data=listing.encode("utf-8")).stdout.decode().strip()
-    git(root, "update-ref", snapshot_ref(note), tree)
+    git(root, "update-ref", ref, tree)
+
+
+def read_snapshot(root, note):
+    """(manifest, {entry: blob id}) of the run under way for `note`, or (None, {}). The manifest is
+    {note, head, files: {path: entry}, agent: sha256 or None}; the entry `agent` keeps the note as the
+    agent last left it."""
+    return read_tree(root, snapshot_ref(note))
+
+
+def write_snapshot(root, note, manifest, entries):
+    write_tree(root, snapshot_ref(note), manifest, entries)
 
 
 def kept(root, entries, name):
@@ -842,10 +850,10 @@ def small_commits_check(root, message_file):
     return p.returncode == 0, p.stdout.strip()
 
 
-def commit_paths(root, paths, message_file, done):
+def commit_paths(root, paths, message_file, done, check=small_commits_check):
     """Commit exactly `paths` (the vault's pre-commit hook adds its catalogs); the new commit's id."""
     git(root, "add", "--", *paths)
-    passed, text = small_commits_check(root, message_file)
+    passed, text = check(root, message_file)
     if passed is False:
         git(root, "restore", "--staged", "--", *paths)
         raise Refused("the small-commits check refused this commit; nothing more was committed",

@@ -119,6 +119,26 @@ _Avoid_: move, sync, apply
 The last step after the merge: the primary checkout is fast-forwarded only when its copy of the target note is clean, byte-identical to what merged, or byte-identical to a version the merge brought, which a later commit in it superseded (that copy is then brought to the merged version); a copy edited again is refused with the difference and left alone.
 _Avoid_: pull, cleanup, sync
 
+**Run**:
+One new note being made, from its first file written into the vault until it is landed or discarded.
+_Avoid_: job, session, task
+
+**Run record**:
+The git ref `refs/note-land/<slug>` that lists the files a run created and keeps each as the agent last wrote it; it marks what a landing commits and what a discard may delete.
+_Avoid_: snapshot (a note-update run's), manifest, state file
+
+**Proposal**:
+A backlink or map line a run would add to an existing note, kept in the run record as text and written only during the landing, when the user ticked it.
+_Avoid_: suggestion, pending edit
+
+**Review gate**:
+The one approval of a run, asked while the new note sits uncommitted in the vault: approve lands it, free text revises it, discard removes it.
+_Avoid_: diff gate, PR review, confirmation
+
+**Landing**:
+What one approve runs for a run: one commit on the base branch, pushed to origin as a new branch, a pull request merged at once, the base branch fast-forwarded, the run record dropped.
+_Avoid_: ship, merge, publish
+
 **Refresh**:
 To re-run the pipeline steps that come after the prose (metadata, the Mental Model diagram, `### Links`, backlinks, a map line) on a target note the user edited by hand, keeping the user's prose as typed.
 _Avoid_: re-run, regenerate, resync, rebuild

@@ -12,7 +12,8 @@ uncommitted files, where the user's editor shows it, until the user approves or 
                                  (backlink or map), text (one line), and heading (append to that section)
                                  or after (insert below that exact line)}. Nothing is written to the notes
   plan SLUG ...                  what the review gate shows: each file's state and lines, each proposal and
-                                 whether its place was found, the commit's size against the 300-line limit
+                                 whether its place was found, the commit's size against the 300-line limit,
+                                 the branch a landing would push, and the base branch against origin's
   discard SLUG [--only PATH ... | --keep PATH ...] [--force]
                                  delete the run's files and drop its record; --only deletes just those and
                                  keeps the run open, --keep leaves those in the vault. A file changed since
@@ -23,7 +24,8 @@ uncommitted files, where the user's editor shows it, until the user approves or 
                                  the ticked proposals (IDS: all, none, or 1,3), commit each run's files as
                                  one commit, verify HEAD's catalogs, push the commits to origin as a new
                                  branch, open the pull request, land it with `agent-flow approve`, and
-                                 drop the records. Several --run land as one pull request
+                                 drop the records. Several --run land as one pull request. One landing
+                                 runs at a time in a vault; a second is refused until the first ends
 
 A run is one note being made. Its record lists the files it created and keeps each as the agent last
 wrote it, in a tree under the ref, so it outlives the session and git never prunes it.
@@ -39,6 +41,7 @@ landing, agent-flow (`commit check`, `approve`) and gh.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
@@ -48,6 +51,11 @@ import shutil
 import subprocess
 import sys
 import time
+
+try:
+    import fcntl
+except ImportError:  # Windows: landings there are not kept apart
+    fcntl = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import note_update as NU  # noqa: E402  (same folder: git, the record's storage, the landing steps)
@@ -267,7 +275,11 @@ def cmd_plan(root, args):
                       else None,
                       "proposals": [{**p, "anchor": placed(root, p)} for p in manifest["proposals"]],
                       "lines": total, "limit": NU.COMMIT_LINE_LIMIT, "over_limit": total > NU.COMMIT_LINE_LIMIT})
-    return {"runs": found}
+    base, slugs = NU.base_branch(root), [run["slug"] for run in found]
+    fetched = NU.git(root, "fetch", "--quiet", "origin", base, check=False).returncode == 0
+    ahead, behind = NU.out(root, "rev-list", "--left-right", "--count", f"HEAD...origin/{base}").split()
+    return {"runs": found, "base": base, "on": NU.branch_of(root), "ahead": int(ahead), "behind": int(behind),
+            "fetched": fetched, "branch": branch_for(root, slugs)}
 
 
 def cmd_discard(root, args):
@@ -417,7 +429,27 @@ def commit_run(root, manifest, entries, edits, message, done, check):
 
 
 def branch_for(root, slugs):
-    return f"docs/note-{slugs[0]}" if len(slugs) == 1 else f"docs/notes-{slugs[0]}-and-{len(slugs) - 1}-more"
+    """The branch to push: named for the run, dated when origin has that name already, as a branch or
+    as the archive tag an earlier landing left (approve would refuse to tag it twice)."""
+    name = f"docs/note-{slugs[0]}" if len(slugs) == 1 else f"docs/notes-{slugs[0]}-and-{len(slugs) - 1}-more"
+    day = time.strftime("%Y%m%d")
+    for candidate in (name, f"{name}-{day}", f"{name}-{day}-{time.strftime('%H%M%S')}"):
+        if not NU.out(root, "ls-remote", "origin", f"refs/heads/{candidate}", f"refs/tags/archive/{candidate}"):
+            return candidate
+    raise Refused(f"origin holds {name} and its dated names already; delete the stale branch or tag")
+
+
+@contextmanager
+def landing_lock(root):
+    """One landing at a time: each commits on the base branch and moves it."""
+    path = Path(NU.out(root, "rev-parse", "--absolute-git-dir")) / "note-land.lock"
+    with open(path, "w") as stream:
+        try:
+            if fcntl:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Refused("another landing is running in this vault; land again when it ends") from None
+        yield
 
 
 def note_stage(root, loaded, **stage):
@@ -427,6 +459,11 @@ def note_stage(root, loaded, **stage):
 
 
 def cmd_land(root, args):
+    with landing_lock(root):
+        return land(root, args)
+
+
+def land(root, args):
     slugs = [slug for slug, _ in args.run]
     if len(set(slugs)) != len(slugs):
         raise Refused("a run is named twice")

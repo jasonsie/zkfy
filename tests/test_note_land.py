@@ -2,6 +2,7 @@
 vault (spaces and CJK in its path) with the real ratchet hook, a bare origin, a fake `gh` and a fake
 `agent-flow` whose `approve` merges the pushed branch on origin the way GitHub would.
 Run: python3 -B -m unittest discover -s tests -p 'test_note_land.py' -v"""
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -344,6 +345,53 @@ exit 97''')
         self.assertEqual((done["commits"], done["level"]), (stop["commits"], True))
         self.assertEqual(len(self.calls("gh pr create")), 1)
         self.assertEqual(self.ok("pending"), {"runs": []})
+
+    def test_one_landing_runs_at_a_time(self):
+        self.draft()
+        with open(self.vault / ".git/note-land.lock", "w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            self.refused(*self.land(), why="another landing is running")
+        self.assertEqual(self.run_of("new-note")["stage"], "drafted")
+        self.ok(*self.land())
+
+    def test_several_runs_land_as_one_pull_request(self):
+        self.draft()
+        self.draft("other", OTHER, "raw/Other.md")
+        plan = self.ok("plan", "new-note", "other")
+        self.assertEqual((plan["branch"], plan["base"], plan["on"], plan["ahead"], plan["behind"]),
+                         ("docs/notes-new-note-and-1-more", "main", "main", 0, 0))
+        done = self.ok("land", "--run", "new-note", self.message(), "--run", "other",
+                       self.message("docs(tools): add the Other note"), "--title", "docs: two notes",
+                       "--body-file", self.message("body"))
+        first, second = (self.git(self.vault, "show", "--name-only", "--format=", c) for c in done["commits"])
+        self.assertIn(NOTE, first)
+        self.assertNotIn(OTHER, first)
+        self.assertIn(OTHER, second)
+        self.assertEqual((done["branch"], done["level"]), (plan["branch"], True))
+        self.assertIn("--title docs: two notes", self.calls("gh pr create")[0])
+        self.assertEqual(len(self.calls("gh pr create")), 1)
+        self.assertEqual(self.ok("pending"), {"runs": []})
+
+    def test_a_name_origin_already_holds_gets_a_date(self):
+        self.draft()
+        self.git(self.vault, "push", "-q", "origin", "HEAD:refs/tags/archive/docs/note-new-note")
+        branch = self.ok("plan", "new-note")["branch"]
+        self.assertRegex(branch, r"^docs/note-new-note-\d{8}$")
+        self.assertEqual(self.ok(*self.land())["branch"], branch)
+
+    def test_a_refused_push_keeps_the_commit_for_the_next_try(self):
+        self.draft()
+        self.draft("other", OTHER, "raw/Other.md")
+        hook = self.origin / "hooks/pre-receive"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        stop = self.refused(*self.land(), why="origin refused the push")
+        self.assertEqual((len(stop["commits"]), stop["pr"], self.run_of("new-note")["stage"]), (1, None, "committed"))
+        self.refused(*self.land(slug="other"), why="finish landing new-note first")
+        hook.unlink()
+        done = self.ok(*self.land())
+        self.assertEqual((done["commits"], done["level"]), (stop["commits"], True))
+        self.ok(*self.land(slug="other"))
 
 
 if __name__ == "__main__":

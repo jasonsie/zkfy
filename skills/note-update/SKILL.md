@@ -40,7 +40,8 @@ The edits happen in the primary checkout `<V>`.
 - **In-place paths.** The person sets them once with `/worktree-flow --in-place "<globs>"` (agent-flow's
   worktree-guard). If the guard refuses an edit with "name this work", they are not set: stop and say so.
 - **No worktree.** Never make one for this run.
-- **Git through `NU` only.** The session runs no git command that changes `<V>`.
+- **Git through `NU` only.** The session runs no git command that changes `<V>`. `NU` commits and pushes
+  through `agent-flow land` (`<zkfy-root>/docs/ADR/0010-landing-through-agent-flow.md`).
 
 **Gate.**
 - **With a question dialog** (AskUserQuestion): ask with Approve (Recommended) and Stop. The dialog's
@@ -77,8 +78,8 @@ Done when `<N>` is one eligible note path.
 
 ### 3. State
 
-Run `NU state "<N>"`, adding `--instruction-given` when the user gave an instruction. Keep its `case`,
-`branch` and `ahead`. Go on at `next_step`:
+Run `NU state "<N>"`, adding `--instruction-given` when the user gave an instruction. Keep its `case`.
+Go on at `next_step`:
 
 | `next_step` | Go to |
 |---|---|
@@ -86,6 +87,7 @@ Run `NU state "<N>"`, adding `--instruction-given` when the user gave an instruc
 | `snapshot` | step 4 |
 | `edit` | step 6: a run is under way and markers or the instruction are left |
 | `review` | step 7: a run is under way and its edit is done |
+| `land` | step 8.3: the user approved, and the landing stopped after its commit |
 | `stop` | stop with `reason`; when it says the note has no defects to fix, ask for an instruction (step 3a) |
 
 - A run under way is found from its snapshot ref, never from stored state.
@@ -114,6 +116,10 @@ Stop, with the reason and before any write, when the change would:
 - rename, move or merge the note (the `vault-reorg` skill), or rebuild it from its source (`zk-note`).
 
 `broken_by_edit` lists links the user's own edit already breaks: step 6 repoints them with the rest.
+
+`landing.problems` lists what would stop the landing: the vault is off its base branch, that branch holds
+commits origin lacks, other changes are staged, `<N>` is outside the in-place paths, or agent-flow cannot
+land. Show them and stop before any write; the user fixes them first.
 
 ### 5. Snapshot
 
@@ -164,14 +170,12 @@ The user reads `<V>/<N>` in Obsidian. Show, in one gate:
 - **Map line**, when the change alters the note's title, aliases or summary and a `plan` `inbound` entry is a
   map: the new text for that entry's `line`. Not applied before "approve".
 - **Other files:** `NU commits "<N>"`'s `files`; nothing else is committed. When its `over_limit` is true,
-  the small-commits check will refuse one commit: say so, and that the user can allow it once.
+  the commit is over the small-commits limit: say so, and that approving allows it.
 - **Structural lint:** the entries whose `path` is `<N>` in `KNOW --vault "<V>" lint`. Mark as **new** each
   one missing from `KNOW --vault "<V>" lint --snapshot head`; the ratchet hook refuses a commit with a new
   issue.
-- **Landing:**
-  - On the base branch: "commit and push to `<base>`".
-  - On another branch: "commit and push `<branch>`, then merge it into `<base>`", listing `ahead`. Those
-    commits land on `<base>` too.
+- **Landing:** "commit and push to `<base>`", with no branch and no pull request; `<base>` is
+  `NU plan "<N>"`'s `landing.base`.
 - **Commit message**, per the `small-commits` rules:
 
   ```text
@@ -180,6 +184,7 @@ The user reads `<V>/<N>` in Obsidian. Show, in one gate:
   Why: <the update's reason, in the user's terms>
   Scope: <N>
   Verified: structural lint, <k> issues on <N>, none new; ratchet hook and catalog check at commit
+  Large-commit: <the reason, only when over_limit>
   Co-Authored-By: <the CLI's own co-author line, if it adds one>
   ```
 
@@ -203,29 +208,25 @@ The options: Approve (Recommended), plus Approve with the map line when one is p
 
 1. With the map line approved: `NU map-line "<N>" --map "<map>" --line <line> --text "<new text>"`.
 2. Write the message to a file outside the vault (the scratchpad, or `mktemp`).
-3. Run `NU land "<N>" --message-file <file>`.
+3. Run `NU land "<N>" --message-file <file>`, adding `--allow-large "<reason>"` when the gate showed
+   `over_limit`.
    - **It refuses before committing** when a marker is left, when the note changed after the agent's last
-     edit, or when other changes are staged. For a change after the agent's edit, show the `difference`
-     at the review gate again.
+     edit, or for any of `landing.problems` (step 4). For a change after the agent's edit, show the
+     `difference` at the review gate again.
    - **Otherwise, in order:**
      1. It commits the note and the run's other files. The vault's ratchet hook checks them and adds its
         catalogs.
-     2. It checks the commit holds only those, and verifies HEAD's catalogs.
-     3. It pushes.
-     4. On a side branch, it merges that branch into the base branch: a fast-forward, or a pull request
-        merged at once.
-     5. It drops the snapshot.
-   - **The small-commits check refused an over-limit commit:** ask the user once whether to allow it. On
-     yes, rerun `land` with `ALLOW_LARGE_COMMIT=1` in its environment.
+     2. It puts the commit on top of `origin/<base>` when that moved, and verifies the catalogs in it.
+     3. It pushes the commit to `<base>`.
+     4. It drops the snapshot.
    - **Exit 2 with `commits` in the result:** those commits exist and were not pushed. Report them and the
-     error; never undo them.
+     error; never undo them. Once the cause is fixed, the same command goes on from there.
 
 ### 9. Report
 
 - The note and its profile, and the case.
 - The links repointed and the map line.
-- The commit(s), where they were pushed, and how they reached the base branch (`merged_via`).
-- `small_commits`, when the check was skipped.
+- The commit(s) on `<base>`, and whether the vault is level with origin (`level`).
 
 ## Runs from note-refresh
 

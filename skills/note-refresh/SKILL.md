@@ -122,7 +122,7 @@ as ticked, with the frontmatter `changed` only when a metadata value was ticked.
 ### 7. Report
 
 `<N>` and its profile; each group with what was applied, or why it was skipped; the domain line from
-step 4; the commits, where they were pushed and how they reached the base branch.
+step 4; the commits on the base branch.
 
 ## Briefs
 

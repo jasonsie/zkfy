@@ -2,7 +2,7 @@
 
 Status: accepted (2026-12-22). Supersedes the worktree, PR-before-review and in-PR-refactor phases of
 `source-to-zk` (Step 1, Phases 4–5) and `clip-to-zk` (Steps 1, 11–12). Extends ADR-0008's in-place model
-from note updates to new notes.
+from note updates to new notes. ADR-0010 changes who runs decision 6's git steps.
 
 ## Context
 

@@ -66,6 +66,12 @@ class NoteDeleteTest(vault_case.VaultCase):
         (found,) = [str(link["id"]) for link in plan["links"] if text in link["old"]]
         return found
 
+    def land(self, note=NOTE, *choices, large=None):
+        plan = self.ok("plan", note, *choices)
+        return ("land", note, *choices, "--approved", plan["fingerprint"],
+                "--message-file", self.message("docs(cs): remove a note", large or ""),
+                *(("--allow-large", large) if large else ()))
+
     def refs(self):
         return self.git(self.vault, "for-each-ref", "refs/note-delete")
 
@@ -180,12 +186,98 @@ class NoteDeleteTest(vault_case.VaultCase):
         self.assertIn(LINKING, " ".join(self.ok("plan", NOTE)["problems"]))
         self.put(NOTE, page("Old, edited."))
         self.assertIn("uncommitted edits", " ".join(self.ok("plan", NOTE)["problems"]))
+        before = self.holds()
+        self.refused(*self.land(), why="uncommitted")
+        self.assertEqual(self.holds(), before)
 
     def test_notes_that_are_not_for_this_command(self):
         self.refused("plan", MAP, why="is a map")
         self.refused("plan", "111.cs/CS-Missing.md", why="no note at")
         self.put("111.cs/CS-Draft.md", page())
         self.refused("plan", "111.cs/CS-Draft.md", why="note-land")
+
+    # --- the landing ---
+
+    def test_land_removes_the_note_and_its_links_in_one_commit(self):
+        before = self.git(self.vault, "rev-parse", "HEAD")
+        self.put("555.tools/Tools-Long.md", "typed meanwhile\n")
+        result = self.ok(*self.land())
+        self.assertEqual((result["note"], result["level"]), (NOTE, True))
+        self.assertEqual(self.git(self.vault, "rev-list", f"{before}..HEAD").split(), result["commits"])
+        self.assertEqual(self.origin_main(), result["commits"][-1])
+        changed = self.git(self.vault, "diff", "--name-status", "--no-renames", before, "HEAD", "--", ".", ":!.claude")
+        self.assertEqual(sorted(changed.splitlines()), sorted([f"D\t{NOTE}", f"M\t{LINKING}", f"M\t{FRONT}", f"M\t{MAP}"]))
+        self.assertIn("`[[CS-Old-Idea]]`", self.read(LINKING), "a link shown as code is text")
+        self.assertNotIn("why it matters", self.read(LINKING))
+        self.assertIn("Before: ''", self.read(FRONT))
+        self.assertEqual(self.read("555.tools/Tools-Long.md"), "typed meanwhile\n")
+        self.assertNotIn("CS-Old-Idea", self.git(self.vault, "show", "HEAD:.claude/index/manifest.json"))
+        self.assertEqual(self.refs(), "")
+
+    def test_land_deletes_the_images_when_told_to(self):
+        self.ok(*self.land(CLIP, "--images"))
+        self.assertEqual(self.git(self.vault, "ls-files", "raw", "z.attachments"), "z.attachments/shared.png")
+        self.assertFalse((self.vault / IMAGES).exists(), "no empty folder stays")
+
+    def test_land_refuses_what_differs_from_the_gate(self):
+        land = self.land()
+        self.put(FRONT, page("See [[CS-Old-Idea]] too.", front="Before: '[[CS-Old-Idea]]'\nNext: ''\n"))
+        self.git(self.vault, "commit", "-qam", "a new link")
+        self.git(self.vault, "push", "-q")
+        before = self.holds()
+        result = self.refused(*land, why="not what was approved")
+        self.assertIn("See [[CS-Old-Idea]] too.", self.lines(result["plan"], FRONT))
+        self.assertEqual((self.holds(), self.refs()), (before, ""))
+
+    def test_land_sees_a_link_origin_gained_after_the_gate(self):
+        land = self.land()
+        self.elsewhere({"555.tools/Tools-New-Link.md": page(links="- [[CS-Old-Idea]]\n")})
+        self.refused(*land, why="not what was approved")
+        self.assertTrue((self.vault / NOTE).is_file())
+        self.ok(*self.land())
+        self.assertNotIn("CS-Old-Idea", self.read("555.tools/Tools-New-Link.md"))
+
+    def test_a_refused_commit_puts_every_file_back(self):
+        (self.vault / NOTE).chmod(0o600)
+        before = self.holds()
+        self.hook(self.vault / ".git/hooks/pre-commit", "echo no >&2; exit 1")
+        self.refused(*self.land(), why="commit")
+        self.assertEqual((self.holds(), self.refs()), (before, ""))
+
+    def test_a_delete_stopped_after_its_commit_is_finished_by_the_same_command(self):
+        hook = self.hook(self.origin / "hooks/pre-receive", "exit 1")
+        land = self.land()
+        (commit,) = self.refused(*land, why="origin refused")["commits"]
+        self.assertFalse((self.vault / NOTE).exists())
+        for spelled in (NOTE, NOTE.removesuffix(".md"), str(self.vault / NOTE)):
+            self.refused("plan", spelled, why="committed already")
+        hook.unlink()
+        self.assertEqual(self.ok(*land)["commits"], [commit])
+        self.assertEqual((self.origin_main(), self.refs()), (commit, ""))
+
+    def test_a_long_note_needs_the_users_go(self):
+        plan = self.ok("plan", "555.tools/Tools-Long.md")
+        self.assertTrue(plan["over_limit"])
+        self.refused(*self.land("555.tools/Tools-Long.md"), why="small-commits")
+        self.assertTrue((self.vault / "555.tools/Tools-Long.md").is_file())
+        self.ok(*self.land("555.tools/Tools-Long.md", large="one long note goes"))
+
+    # --- a note deleted in Obsidian ---
+
+    def test_a_note_the_user_deleted_is_finished(self):
+        self.assertEqual(self.ok("deleted")["deleted"], [])
+        (self.vault / NOTE).unlink()
+        self.assertEqual(self.ok("deleted")["deleted"], [NOTE])
+        self.assertEqual(self.lines(self.ok("plan", NOTE), MAP), {"- [[CS-Old-Idea]]": None})
+        result = self.ok(*self.land())
+        self.assertEqual((self.origin_main(), self.git(self.vault, "status", "--porcelain")), (result["commits"][-1], ""))
+
+    def test_a_refusal_leaves_a_note_the_user_deleted_deleted(self):
+        (self.vault / NOTE).unlink()
+        before = self.holds()
+        self.hook(self.vault / ".git/hooks/pre-commit", "echo no >&2; exit 1")
+        self.refused(*self.land(), why="commit")
+        self.assertEqual(self.holds(), before)
 
 
 if __name__ == "__main__":

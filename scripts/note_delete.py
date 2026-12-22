@@ -7,6 +7,11 @@ commit pushed to the base branch. Nothing in the vault changes before the user's
                                      images only NOTE shows, `ambiguous` links that could mean it, the
                                      commit's size, `problems` that would stop the landing, and a
                                      `fingerprint` of the whole change
+  land NOTE [choices] --approved FINGERPRINT --message-file F [--allow-large REASON]
+                                     after the user's approve: bring the base branch level with origin,
+                                     refuse when the change is no longer the one approved, make it, commit
+                                     it and push. A refused commit puts every file back. After a stop with
+                                     `commits`, the same command goes on
 
 The choices, each naming a link by its `id` in `plan`; a link with none gets the outcome `plan` shows:
   --drop ID              the line goes; a frontmatter field stays, empty
@@ -26,6 +31,7 @@ Python 3.9+: the standard library, note_update.py, knowledge.py and reorg.py; gi
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -38,6 +44,7 @@ import landing  # noqa: E402  (same folder: the landing's git steps, which agent
 import reorg  # noqa: E402  (same folder: what a list line and a code span are)
 
 K, Refused = NU.K, NU.Refused
+RECORD = "refs/note-delete"  # refs/note-delete/<id>: the commit of a delete that is not on origin yet
 NAVIGATION = re.compile(r"\s*(Before|Next):")
 
 
@@ -284,14 +291,97 @@ def unkept(root, note, there, files):
 
 
 def cmd_plan(root, args):
+    made = commits_of(root, spelled(root, args.note))
+    if made:
+        raise Refused(f"{args.note} is committed already ({made[0][:7]}); land it again to finish")
     shown, files = change_of(root, args)
     ahead = landing.plan(root, sorted(files))
     return {**shown, "base": ahead["base"], "problems": [*shown["problems"], *ahead["problems"]]}
 
 
+# --- the landing ----------------------------------------------------------------------------------------
+
+def record_ref(note):
+    return f"{RECORD}/{hashlib.sha1(note.encode('utf-8')).hexdigest()[:16]}"
+
+
+def commits_of(root, note):
+    """The commit a stopped landing of this delete left on the base branch."""
+    return ((NU.read_tree(root, record_ref(note))[0] or {}).get("landing") or {}).get("commits", [])
+
+
+def record(root, note, commits):
+    NU.write_tree(root, record_ref(note), {"note": note, "landing": {"commits": commits}}, {})
+
+
+def make(root, files):
+    """Write and delete `files`; returns what puts every one of them back."""
+    held = {}
+    for path in files:
+        place = K.safe_path(root, path)
+        held[place] = (place.read_bytes(), place.stat().st_mode) if place.is_file() else None
+
+    def put_back():
+        for place, was in held.items():
+            if was and not (place.is_file() and place.read_bytes() == was[0]):
+                place.parent.mkdir(parents=True, exist_ok=True)
+                place.write_bytes(was[0])
+                place.chmod(was[1])
+
+    try:
+        for path, new in files.items():
+            place = K.safe_path(root, path)
+            if new is not None:
+                NU.write_atomic(place, new)
+            elif held[place]:
+                place.unlink()
+                if not path.endswith(".md") and not any(place.parent.iterdir()):
+                    place.parent.rmdir()  # a clip's image folder, once empty
+    except BaseException:
+        put_back()
+        raise
+    return put_back
+
+
+def cmd_land(root, args):
+    with landing.one_at_a_time(root):
+        return land(root, args)
+
+
+def land(root, args):
+    message = Path(args.message_file).resolve(strict=True)
+    note = spelled(root, args.note)
+    commits = commits_of(root, note)
+    if not commits:
+        landing.step(root, "sync")
+        shown, files = change_of(root, args)
+        if shown["problems"]:
+            raise Refused(shown["problems"][0], {"plan": shown})
+        if shown["fingerprint"] != args.approved:
+            raise Refused(f"deleting {note} is not what was approved any more: the note or a link to it changed; "
+                          f"show the gate again", {"plan": shown})
+        start, put_back = NU.out(root, "rev-parse", "HEAD"), make(root, files)
+        try:
+            commits = [landing.commit(root, sorted(files), message, (), args.allow_large)]
+        except BaseException as e:
+            if NU.out(root, "rev-parse", "HEAD") == start:
+                put_back()
+            else:
+                record(root, note, getattr(e, "data", {}).get("commits") or [NU.out(root, "rev-parse", "HEAD")])
+            raise
+        record(root, note, commits)
+    try:
+        landed = landing.push(root, commits, "--direct")
+    except Refused as e:
+        record(root, note, e.data.get("commits") or commits)  # a push that put it on a moved base gave it a new id
+        raise
+    NU.git(root, "update-ref", "-d", record_ref(note))
+    return {"note": note, **{key: landed[key] for key in ("base", "commits", "rebased", "level")}}
+
+
 # --- the command line -----------------------------------------------------------------------------------
 
-COMMANDS = {"deleted": cmd_deleted, "plan": cmd_plan}
+COMMANDS = {"deleted": cmd_deleted, "plan": cmd_plan, "land": cmd_land}
 
 
 def main(argv=None):
@@ -299,7 +389,7 @@ def main(argv=None):
     parser.add_argument("--vault", required=True, help="the vault's primary checkout; never inferred from cwd")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("deleted", help="the notes deleted in the primary checkout and not committed")
-    for name in ("plan",):
+    for name in ("plan", "land"):
         command = sub.add_parser(name)
         command.add_argument("note", help="the note's exact vault-relative path")
         for choice in ("--drop", "--unlink"):
@@ -307,6 +397,9 @@ def main(argv=None):
         for choice, value in (("--repoint", "OTHER"), ("--text", "LINE")):
             command.add_argument(choice, nargs=2, action="append", default=[], metavar=("ID", value))
         command.add_argument("--images", action="store_true", help="delete the images only this note shows")
+    command.add_argument("--approved", required=True, help="the fingerprint of the plan the user approved")
+    command.add_argument("--message-file", required=True, help="the commit's message")
+    command.add_argument("--allow-large", metavar="REASON", help="the user's go for a commit over the size limit")
     args = parser.parse_args(argv)
     try:
         for choice in ("repoint", "text"):

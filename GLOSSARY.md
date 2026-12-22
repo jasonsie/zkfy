@@ -99,25 +99,13 @@ _Avoid_: cleanup, fix-up, normalization
 The one eligible note a note-update run lands a change to.
 _Avoid_: the file, the page
 
-**Plan gate**:
-The approval before anything is written for an instruction: the target note, its profile, the change section by section, budget warnings, the inbound links it affects and any proposed map line.
-_Avoid_: preview, proposal
-
-**Diff gate**:
-The approval after the change sits in its own worktree: the note's diff, the repointed links and any map line, other files touched, the structural lint, the commit split and the commit messages; "approve" there runs the git flow to the end.
-_Avoid_: review step, confirmation
+**Tool**:
+One of the four things a run can do to a note besides its text: links, lint, diagram, metadata. The user names the ones an update runs.
+_Avoid_: step, pass, command
 
 **Repoint**:
 To change only the heading anchor of an inbound link whose heading the update renamed or removed, so the link still reaches the target note; no link is added or sent to another note.
 _Avoid_: redirect (a reorg's absorbed-note links), rewrite, retarget
-
-**Carry**:
-To copy the user's uncommitted edit of the target note from the primary checkout into the run's worktree, byte for byte, leaving the primary copy as it is.
-_Avoid_: move, sync, apply
-
-**Land check**:
-The last step after the merge: the primary checkout is fast-forwarded only when its copy of the target note is clean, byte-identical to what merged, or byte-identical to a version the merge brought, which a later commit in it superseded (that copy is then brought to the merged version); a copy edited again is refused with the difference and left alone.
-_Avoid_: pull, cleanup, sync
 
 ### Note delete
 
@@ -136,25 +124,21 @@ The git ref `refs/note-land/<slug>` that lists the files a run created and keeps
 _Avoid_: snapshot (a note-update run's), manifest, state file
 
 **Proposal**:
-A backlink or map line a run would add to an existing note, kept in the run record as text and written only during the landing, when the user ticked it.
+A backlink or map line a run would add to another note, kept as text in the run record or the snapshot and written only during the landing, when the user ticked it.
 _Avoid_: suggestion, pending edit
 
 **Review gate**:
-The one approval of a run, asked while the new note sits uncommitted in the vault: approve lands it, free text revises it, discard removes it.
-_Avoid_: diff gate, PR review, confirmation
+The one approval of a run or an update, asked while the note sits uncommitted in the vault, or of a delete, asked before anything changes: approve lands it, free text revises it, discard or stop undoes it.
+_Avoid_: plan gate, diff gate, PR review, confirmation
 
 **Landing**:
 What one approve runs for a run: one commit on the base branch, pushed to origin as a new branch, a pull request merged at once, the base branch fast-forwarded, the run record dropped.
 _Avoid_: ship, merge, publish
 
 **Refresh**:
-To re-run the pipeline steps that come after the prose (metadata, the Mental Model diagram, `### Links`, backlinks, a map line) on a target note the user edited by hand, keeping the user's prose as typed.
+An update with all four tools, which keeps the user's prose as typed.
 _Avoid_: re-run, regenerate, resync, rebuild
 
-**Refresh gate**:
-The one approval of a refresh's proposals, each ticked on its own; it stands in for the plan gate, and nothing is written before it.
-_Avoid_: proposal dialog, review
-
 **Backlink**:
-A link to the target note added to another note, approved at the refresh gate and landed in its own commit.
+A line in another note that links the new or updated note, proposed by the links tool.
 _Avoid_: cross-link, cross-pollination (for the link itself), inbound link (which may already exist)

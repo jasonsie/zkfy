@@ -1,6 +1,6 @@
 # ADR-0006 — Refresh after a hand edit
 
-Status: accepted (2026-11-30). Spec: zkfy#27. Decision record: `docs/plans/note-refresh.md`. Amends the `note-update` rules for runs that come from `note-refresh`; its own cases A, B and C are unchanged.
+Status: replaced by ADR-0012 (2026-12-22): `note-refresh` is now `note-update` with named tools. Accepted 2026-11-30. Spec: zkfy#27. Decision record: `docs/plans/note-refresh.md`. Amends the `note-update` rules for runs that come from `note-refresh`; its own cases A, B and C are unchanged.
 
 ## Decision
 

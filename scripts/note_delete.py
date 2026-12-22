@@ -2,7 +2,9 @@
 """The mechanical steps of the note-delete skill: one note leaves the vault, with every link to it, as one
 commit pushed to the base branch. Nothing in the vault changes before the user's approve.
 
-  deleted                            the notes the user deleted in the primary checkout and has not committed
+  deleted                            `deleted`: the notes the user deleted in the primary checkout and has
+                                     not committed; `unfinished`: those a stopped landing committed, which
+                                     `land NOTE` alone finishes
   plan NOTE [choices]                what the gate shows: each line that links NOTE and what it becomes, the
                                      images only NOTE shows, `ambiguous` links that could mean it, the
                                      commit's size, `problems` that would stop the landing, and a
@@ -11,12 +13,13 @@ commit pushed to the base branch. Nothing in the vault changes before the user's
                                      after the user's approve: bring the base branch level with origin,
                                      refuse when the change is no longer the one approved, make it, commit
                                      it and push. A refused commit puts every file back. After a stop with
-                                     `commits`, the same command goes on
+                                     `commits`, `land NOTE` goes on, in any session
 
 The choices, each naming a link by its `id` in `plan`; a link with none gets the outcome `plan` shows:
   --drop ID              the line goes; a frontmatter field stays, empty
   --unlink ID            the line stays, with the link's words in its place
-  --repoint ID OTHER     the link leads to the note OTHER; a heading OTHER lacks is left out
+  --repoint ID OTHER     the link leads to the note OTHER; a heading OTHER lacks is left out, and
+                         `repeats` says that the file links OTHER already
   --text ID LINE         LINE takes the line's place
   --images               the images only NOTE shows go too
 
@@ -71,23 +74,29 @@ def spelled(root, value):
 
 
 def target(root, value):
-    """(note, its bytes, whether it is still there) of the committed note `value`, a map left out."""
+    """(note, its bytes) of the committed note `value`, a map left out."""
     scope = K.Snapshot(root).scope
     note = spelled(root, value)
     if scope.is_map(note) or note in scope.files:
         raise Refused(f"{note} is a map, which the vault's scope policy names; delete it by hand")
-    there = K.safe_path(root, note).is_file()
     if NU.status_of(root, note) == "??":
         raise Refused(f"{note} has not landed yet; discard it with the note-land skill")
     if not NU.blob(root, "HEAD", note):
         raise Refused(f"no note at {note}")
-    return note, K.read_file(root, note) if there else NU.head_bytes(root, note), there
+    return note, held(root, note)
+
+
+def held(root, path):
+    """The bytes of a file git tracks, from HEAD once the user has deleted it."""
+    return K.read_file(root, path) if K.safe_path(root, path).is_file() else NU.head_bytes(root, path)
 
 
 def cmd_deleted(root, args):
     scope = K.Snapshot(root).scope
     gone = NU.git(root, "ls-files", "--deleted", "-z").stdout.decode("utf-8").split("\0")
-    return {"deleted": sorted(path for path in gone if path and scope.eligible(path) and not scope.is_map(path))}
+    refs = NU.out(root, "for-each-ref", "--format=%(refname)", RECORD).splitlines()
+    return {"deleted": sorted(path for path in gone if path and scope.eligible(path) and not scope.is_map(path)),
+            "unfinished": sorted(NU.read_tree(root, ref)[0]["note"] for ref in refs)}
 
 
 # --- the links to it ------------------------------------------------------------------------------------
@@ -95,6 +104,10 @@ def cmd_deleted(root, args):
 def link_target(match):
     """The target a wiki or Markdown link's match names, anchor included."""
     return match[1].partition("|")[0].strip() if match[0].endswith("]]") else unquote(match[1])
+
+
+def leads_to(note):
+    return lambda status, hits: hits == [note] and status in ("ok", "anchor")
 
 
 def links_in(corpus, path, wanted):
@@ -201,9 +214,9 @@ def choices_of(root, corpus, note, args):
 # --- the images only it shows ---------------------------------------------------------------------------
 
 def mentions(root, name):
-    """The tracked files that hold the filename `name`, as typed or as a URL writes it; the catalogs and
-    Obsidian's own settings do not show an image."""
-    p = NU.git(root, "grep", "-lzF", "-e", name, "-e", quote(name), check=False)
+    """The files, drafts included, that hold the filename `name`, as typed or as a URL writes it; the
+    catalogs and Obsidian's own settings do not show an image."""
+    p = NU.git(root, "grep", "--untracked", "-lzF", "-e", name, "-e", quote(name), check=False)
     if p.returncode > 1:
         raise NU.GitError(f"git grep: {p.stderr.decode(errors='replace').strip()}")
     return {path for path in p.stdout.decode("utf-8").split("\0") if path and not path.startswith((".claude/", ".obsidian/"))}
@@ -233,12 +246,12 @@ def images_of(root, note, data):
 
 def change_of(root, args):
     """(what the gate shows, {path: new bytes, or None when it goes}); nothing is written."""
-    note, data, there = target(root, args.note)
+    note, data = target(root, args.note)
     snapshot = K.Snapshot(root)
-    before = K.Corpus(Proposed(snapshot, {} if there else {note: data}))
+    before = K.Corpus(Proposed(snapshot, {note: data}))  # the note included when the user deleted it already
     choices, links, files = choices_of(root, before, note, args), [], {}
     for path in sorted(before.notes):
-        found = [] if path == note else links_in(before, path, lambda status, hits: hits == [note] and status in ("ok", "anchor"))
+        found = [] if path == note else links_in(before, path, leads_to(note))
         if not found:
             continue
         lines = before.snapshot.read(path).decode("utf-8").splitlines(keepends=True)
@@ -248,9 +261,12 @@ def change_of(root, args):
             indent = len(line) - len(line.lstrip())
             children = bool(reorg.LIST.match(line) and below.strip() and len(below) - len(below.lstrip()) > indent)
             choice, value = choices.pop(len(links) + 1, None) or (usual_outcome(line, matches, number < body, children), None)
+            if choice == "repoint" and value == path:
+                raise Refused(f"link {len(links) + 1} is in that note itself; it cannot lead to {value}")
             new = line_after(before, note, line, matches, number < body, choice, value)
             links.append({"id": len(links) + 1, "from": path, "line": number, "map": before.scope.is_map(path),
-                          "outcome": choice, "old": line, "new": new})
+                          "outcome": choice, "old": line, "new": new,
+                          "repeats": choice == "repoint" and bool(links_in(before, path, leads_to(value)))})
             lines[number - 1] = "" if new is None else new + lines[number - 1][len(line):]
         files[path] = "".join(lines).encode("utf-8")
     if choices:
@@ -266,7 +282,7 @@ def change_of(root, args):
                 ambiguous.append({"from": path, "link": link_target(match), "then": hits[0] if status == "ok" else None})
     known = {K.issue_key(issue) for issue in before.issues()}
     broken = [f"{issue['path']}: {issue['rule']} {issue['detail']}" for issue in after.issues() if K.issue_key(issue) not in known]
-    old = {path: data if path == note else K.read_file(root, path) for path in [*files, *deletes]}
+    old = {path: held(root, path) for path in [*files, *deletes]}
     lines = sum(NU.changed_lines(old[path], new) for path, new in files.items())
     lines += sum(0 if b"\0" in old[path] else len(old[path].splitlines()) for path in deletes)
     files.update(dict.fromkeys(deletes))
@@ -275,18 +291,25 @@ def change_of(root, args):
              "ambiguous": ambiguous, "deletes": deletes, "edits": sorted(set(files) - set(deletes)),
              "lines": lines, "limit": NU.COMMIT_LINE_LIMIT, "over_limit": lines > NU.COMMIT_LINE_LIMIT,
              "fingerprint": NU.sha256(json.dumps(print_of).encode("utf-8")),
-             "problems": [*unkept(root, note, there, files), *broken]}
+             "problems": [*unkept(root, note, files), *broken]}
     return shown, files
 
 
-def unkept(root, note, there, files):
-    """The work in the files a delete touches that git does not hold, so that nothing could bring back."""
+def unkept(root, note, files):
+    """The uncommitted work a delete would meet: in the files it touches, where git could not bring it back,
+    and in a file whose committed version still links the note, which the commit would leave as it is."""
     found = []
     if NU.read_snapshot(root, note)[0] is not None:
         found.append(f"an update of {note} is under way; land or stop it first (the note-update skill)")
     for path in sorted(files):
-        if NU.status_of(root, path) and (there or path != note):
+        gone_already = files[path] is None and not K.safe_path(root, path).exists()
+        if NU.status_of(root, path) and not gone_already:
             found.append(f"{path} has uncommitted edits; land or undo them first")
+    differing = NU.git(root, "diff", "--name-only", "--no-renames", "-z", "HEAD").stdout.decode("utf-8").split("\0")
+    if set(differing) - {"", *files}:
+        head = K.Corpus(K.Snapshot(root, "head"))
+        found += [f"{path} has an uncommitted edit that took out a link to {note}; land or undo it first"
+                  for path in sorted(set(differing) & set(head.notes) - set(files)) if links_in(head, path, leads_to(note))]
     return found
 
 
@@ -316,13 +339,13 @@ def record(root, note, commits):
 
 def make(root, files):
     """Write and delete `files`; returns what puts every one of them back."""
-    held = {}
+    originals = {}
     for path in files:
         place = K.safe_path(root, path)
-        held[place] = (place.read_bytes(), place.stat().st_mode) if place.is_file() else None
+        originals[place] = (place.read_bytes(), place.stat().st_mode) if place.is_file() else None
 
     def put_back():
-        for place, was in held.items():
+        for place, was in originals.items():
             if was and not (place.is_file() and place.read_bytes() == was[0]):
                 place.parent.mkdir(parents=True, exist_ok=True)
                 place.write_bytes(was[0])
@@ -333,7 +356,7 @@ def make(root, files):
             place = K.safe_path(root, path)
             if new is not None:
                 NU.write_atomic(place, new)
-            elif held[place]:
+            elif originals[place]:
                 place.unlink()
                 if not path.endswith(".md") and not any(place.parent.iterdir()):
                     place.parent.rmdir()  # a clip's image folder, once empty
@@ -349,10 +372,12 @@ def cmd_land(root, args):
 
 
 def land(root, args):
-    message = Path(args.message_file).resolve(strict=True)
     note = spelled(root, args.note)
     commits = commits_of(root, note)
     if not commits:
+        if not (args.approved and args.message_file):
+            raise Refused("--approved and --message-file are needed: this delete has no commit yet")
+        message = Path(args.message_file).resolve(strict=True)
         landing.step(root, "sync")
         shown, files = change_of(root, args)
         if shown["problems"]:
@@ -397,8 +422,8 @@ def main(argv=None):
         for choice, value in (("--repoint", "OTHER"), ("--text", "LINE")):
             command.add_argument(choice, nargs=2, action="append", default=[], metavar=("ID", value))
         command.add_argument("--images", action="store_true", help="delete the images only this note shows")
-    command.add_argument("--approved", required=True, help="the fingerprint of the plan the user approved")
-    command.add_argument("--message-file", required=True, help="the commit's message")
+    command.add_argument("--approved", metavar="FINGERPRINT", help="the plan the user approved")
+    command.add_argument("--message-file", help="the commit's message")
     command.add_argument("--allow-large", metavar="REASON", help="the user's go for a commit over the size limit")
     args = parser.parse_args(argv)
     try:

@@ -32,7 +32,7 @@ line goes or stays, and only a reader of the line can be sure.
    the fingerprint differs.
 7. **Git is the undo.** The landing refuses when a file it touches has uncommitted edits, so git holds the
    old version of each, and no snapshot is kept. A refused commit puts every file back. Only a commit that
-   is not on origin yet is recorded, under `refs/note-delete`, so that the same command can finish it.
+   is not on origin yet is recorded, under `refs/note-delete`, so that any later session can finish it.
 8. **A note deleted in Obsidian is a request.** `deleted` lists the notes that are gone from the vault and
    still in git; the same gate then finishes the job.
 
@@ -40,7 +40,8 @@ line goes or stays, and only a reader of the line can be sure.
 
 - A delete that would leave a new lint issue is refused, a link the user typed at the gate included.
 - A landing that is killed between its writes and its commit leaves edited files. Git has their old
-  versions; the next `plan` names them.
+  versions. The next `plan` names each one: it also looks for uncommitted edits that took out a link,
+  because the commit would leave the committed version, link included, on the base branch.
 - A distilled note's source in `raw/` stays. Nothing records which note a source belongs to once it has
   landed.
 - An image outside the vault's in-place paths cannot be deleted by a landing. The gate says so, and the

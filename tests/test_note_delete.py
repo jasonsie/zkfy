@@ -126,6 +126,21 @@ class NoteDeleteTest(vault_case.VaultCase):
         self.assertIn("- [[111.cs/Same-Name]] — why it matters", self.lines(plan, LINKING).values())
         self.assertEqual(plan["problems"], [])
 
+    def test_a_link_is_not_pointed_at_its_own_note(self):
+        self.put(TARGET, page("New.", "- [[CS-Old-Idea]] — it replaces this\n"))
+        self.git(self.vault, "commit", "-qam", "the new idea names the old one")
+        self.git(self.vault, "push", "-q")
+        plan = self.ok("plan", NOTE)
+        own = self.id_of(plan, "it replaces this")
+        self.refused("plan", NOTE, "--repoint", own, TARGET, why="is in that note itself")
+
+    def test_a_link_the_file_has_already_is_marked(self):
+        first = self.ok("plan", NOTE)
+        in_map = next(str(link["id"]) for link in first["links"] if link["map"])
+        plan = self.ok("plan", NOTE, "--repoint", in_map, TARGET, "--repoint", self.id_of(first, "Before:"), TARGET)
+        self.assertEqual({link["from"]: link["repeats"] for link in plan["links"] if link["outcome"] == "repoint"},
+                         {MAP: True, FRONT: False})
+
     def test_a_line_can_be_dropped_kept_as_words_or_rewritten(self):
         first = self.ok("plan", NOTE)
         plan = self.ok("plan", NOTE, "--drop", self.id_of(first, "See "), "--unlink", self.id_of(first, "why it matters"),
@@ -179,6 +194,10 @@ class NoteDeleteTest(vault_case.VaultCase):
         self.git(self.vault, "add", "raw", "z.attachments")
         self.assertEqual(self.ok("plan", CLIP)["images"], [])
 
+    def test_a_draft_that_shows_the_same_image_keeps_it(self):
+        self.put("555.tools/Tools-Draft.md", page("![[CS-Clip-Page-01-a.png]]\n![[CS-Clip-Page-02-b.png]]"))
+        self.assertEqual(self.ok("plan", CLIP)["images"], [])
+
     # --- what stops a delete ---
 
     def test_plan_names_what_would_stop_the_landing(self):
@@ -188,6 +207,18 @@ class NoteDeleteTest(vault_case.VaultCase):
         self.assertIn("uncommitted edits", " ".join(self.ok("plan", NOTE)["problems"]))
         before = self.holds()
         self.refused(*self.land(), why="uncommitted")
+        self.assertEqual(self.holds(), before)
+
+    def test_an_uncommitted_edit_that_took_a_link_out_is_named(self):
+        (self.vault / NOTE).unlink()
+        self.put(MAP, "---\nType: structure\n---\n- [[CS-New-Idea]]\n")
+        (self.vault / FRONT).unlink()
+        self.put("555.tools/Tools-Long.md", "an edit with no such link\n")
+        problems = self.ok("plan", NOTE)["problems"]
+        self.assertEqual([path for p in problems for path in (MAP, FRONT) if p.startswith(path)], [MAP, FRONT])
+        self.assertEqual(len(problems), 2)
+        before = self.holds()
+        self.refused(*self.land(), why="a link to")
         self.assertEqual(self.holds(), before)
 
     def test_notes_that_are_not_for_this_command(self):
@@ -251,8 +282,9 @@ class NoteDeleteTest(vault_case.VaultCase):
         self.assertFalse((self.vault / NOTE).exists())
         for spelled in (NOTE, NOTE.removesuffix(".md"), str(self.vault / NOTE)):
             self.refused("plan", spelled, why="committed already")
+        self.assertEqual(self.ok("deleted"), {"deleted": [], "unfinished": [NOTE]})
         hook.unlink()
-        self.assertEqual(self.ok(*land)["commits"], [commit])
+        self.assertEqual(self.ok("land", NOTE)["commits"], [commit], "a later session needs only the note's name")
         self.assertEqual((self.origin_main(), self.refs()), (commit, ""))
 
     def test_a_long_note_needs_the_users_go(self):
@@ -271,6 +303,18 @@ class NoteDeleteTest(vault_case.VaultCase):
         self.assertEqual(self.lines(self.ok("plan", NOTE), MAP), {"- [[CS-Old-Idea]]": None})
         result = self.ok(*self.land())
         self.assertEqual((self.origin_main(), self.git(self.vault, "status", "--porcelain")), (result["commits"][-1], ""))
+
+    def test_images_the_user_deleted_with_the_note_go_too(self):
+        for path in (CLIP, f"{IMAGES}/CS-Clip-Page-01-a.png"):
+            (self.vault / path).unlink()
+        self.assertEqual(self.ok("plan", CLIP, "--images")["problems"], [])
+        self.ok(*self.land(CLIP, "--images"))
+        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
+        self.assertEqual(self.git(self.vault, "ls-files", "raw"), "")
+
+    def test_the_first_landing_needs_the_approved_change(self):
+        self.refused("land", NOTE, why="--approved")
+        self.assertTrue((self.vault / NOTE).is_file())
 
     def test_a_refusal_leaves_a_note_the_user_deleted_deleted(self):
         (self.vault / NOTE).unlink()

@@ -52,10 +52,15 @@ current folder.
 
 - **A note in the arguments:** `NU resolve "<note>"`; `<N>` is its `note`.
   - Exit 3: ask which of the `candidates`.
-  - Exit 2: look for the name in `ND deleted`, the notes the user already deleted in Obsidian. Not there
-    either → stop, listing any `suggestions`.
+  - Exit 2: look for the name in `ND deleted`. Not there either → stop, listing any `suggestions`.
 - **No note named:** `ND deleted`. One: that is `<N>`, with no question. Several: ask which. None: ask which
   note to delete, and resolve the answer.
+
+`ND deleted` lists two kinds:
+
+- `deleted`: the user deleted the note in Obsidian; the gate comes next.
+- `unfinished`: the user approved the delete in an earlier run and its commit is not on origin yet, which
+  holds up every other landing in the vault. Go to step 4 and run `ND land "<N>"` with nothing else.
 
 ### 3. Review gate
 
@@ -102,7 +107,9 @@ Ask:
 
 **A revision** changes outcomes: map the user's words to `--drop`, `--unlink`, `--repoint` and `--text` by
 link `id`, run `ND plan` again with all of them, and show the gate again. "Point them all at X" is one
-`--repoint` per link.
+`--repoint` per link, except the links in X itself, which keep their usual outcome. A repointed link with
+`repeats` true sits in a file that links X already: say so at the gate, and give a list line of that kind
+`--drop` instead.
 
 ### 4. Land
 
@@ -124,11 +131,12 @@ Refusals:
     is the new state. Link ids can have moved, so make the user's choices again on it, and show the gate
     again.
   - An uncommitted edit, an update under way or a commit origin lacks: name it, and land again once the
-    user has dealt with it.
+    user has dealt with it. "Took out a link" means the user removed a link to the note by hand: that edit
+    lands first, with `note-update`.
   - `small-commits: …`: over the limit without `--allow-large` → show the gate again with the size. A
     message problem → fix the message and land again.
 - **After the commit** (`commits` in the result): the note is gone here and not on origin yet. Report the
-  commit and the error, never undo it, and run the same command again once the cause is fixed. When the
+  commit and the error, never undo it, and run `ND land "<N>"` again once the cause is fixed. When the
   error is `rebase: …`, origin gained a change to the same catalogs: landing again does not help. Say so,
   and that `<base>` has to be rebased and the catalogs rebuilt by hand; do not try it yourself.
 

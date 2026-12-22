@@ -244,6 +244,17 @@ exit 97''')
         self.assertEqual(kept["empty_folders"], ["555.tools"])
         self.refused("discard", "new-note", "--keep", "raw/Other.md", why="not in the run's record")
 
+    def test_discard_leaves_the_users_own_file(self):
+        self.ok("open", "new-note")
+        self.put(SOURCE, "dropped in by the user\n")
+        self.put(NOTE, page())
+        self.ok("track", "new-note", SOURCE, "--user-file")
+        self.ok("track", "new-note", NOTE, "--note")
+        self.ok("track", "new-note", SOURCE)  # tracked again: still the user's
+        gone = self.ok("discard", "new-note")
+        self.assertEqual((gone["deleted"], gone["left"], gone["closed"]), ([NOTE], [SOURCE], True))
+        self.assertTrue((self.vault / SOURCE).is_file())
+
     def test_discard_asks_before_dropping_a_later_change(self):
         self.draft()
         self.put(NOTE, page("Typed in the editor."))

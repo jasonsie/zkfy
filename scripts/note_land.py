@@ -3,9 +3,12 @@
 uncommitted files, where the user's editor shows it, until the user approves or discards it.
 
   open SLUG                      start a run: an empty run record under refs/note-land/SLUG
-  track SLUG PATH ... [--note]   record files the run created, as they are now (again after a revision);
+  track SLUG PATH ... [--note | --user-file]
+                                 record files the run created, as they are now (again after a revision);
                                  a folder stands for every file under it; --note marks the one path as
-                                 the run's note
+                                 the run's note; --user-file marks files the user put there (a source
+                                 dropped into raw/): they land with the note and no discard deletes them
+                                 unless --only names them
   forget SLUG PATH ...           drop files from the record and leave them where they are; a folder stands
                                  for the recorded files under it, here and in discard
   pending                        every run not yet landed or discarded: its note, its stage, and each
@@ -80,7 +83,7 @@ def record_ref(slug):
 
 def read_run(root, slug):
     """(manifest, {entry: blob id}) of a pending run. The manifest is {slug, opened, note, files:
-    {path: {entry, sha256}}, proposals, landing}."""
+    {path: {entry, sha256, user?}}, proposals, landing}."""
     manifest, entries = NU.read_tree(root, record_ref(slug))
     if manifest is None:
         raise Refused(f"no run named {slug} is pending")
@@ -176,7 +179,8 @@ def cmd_track(root, args):
     for path in paths:
         data = K.read_file(root, path)
         entries[entry_of(path)] = NU.keep_bytes(root, data)
-        manifest["files"][path] = {"entry": entry_of(path), "sha256": NU.sha256(data)}
+        user = args.user_file or manifest["files"].get(path, {}).get("user", False)
+        manifest["files"][path] = {"entry": entry_of(path), "sha256": NU.sha256(data), **({"user": True} if user else {})}
     if args.note:
         manifest["note"] = paths[0]
     write_run(root, manifest, entries)
@@ -302,7 +306,8 @@ def cmd_discard(root, args):
     manifest, entries = read_run(root, args.slug)
     uncommitted(manifest)
     named = recorded(root, manifest, args.only or args.keep or ())
-    doomed = named if args.only else sorted(path for path in manifest["files"] if path not in named)
+    doomed = named if args.only else sorted(path for path, entry in manifest["files"].items()
+                                            if path not in named and not entry.get("user"))
     changed = [path for path in doomed if state_of(root, path, manifest["files"][path]) == "changed"]
     if changed and not args.force:
         now, was = K.read_file(root, changed[0]), NU.kept(root, entries, manifest["files"][changed[0]]["entry"])
@@ -551,7 +556,9 @@ def main(argv=None):
     track = sub.add_parser("track")
     track.add_argument("slug")
     track.add_argument("paths", nargs="+", help="files the run created, vault-relative or absolute")
-    track.add_argument("--note", action="store_true", help="the one path is the run's note")
+    kind = track.add_mutually_exclusive_group()
+    kind.add_argument("--note", action="store_true", help="the one path is the run's note")
+    kind.add_argument("--user-file", action="store_true", help="the user's own files: landed, never discarded")
     forget = sub.add_parser("forget")
     forget.add_argument("slug")
     forget.add_argument("paths", nargs="+")

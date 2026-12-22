@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -441,7 +442,7 @@ class NoteUpdateTest(unittest.TestCase):
         self.ok("edit-check", NOTE)
         later = page("thesis", "The agent's edit. Then the user typed.", aliases="[Agent Trust Pyramid, 代理信任金字塔]")
         self.put(self.vault, NOTE, later)
-        result = self.refused("restore", NOTE, why="changed after the agent's last edit")
+        result = self.refused("restore", NOTE, why="you typed")
         self.assertIn("+The agent's edit. Then the user typed.", result["difference"])
         self.assertEqual(self.read(NOTE), later)
         self.assertNotEqual(self.refs(), "")
@@ -456,7 +457,7 @@ class NoteUpdateTest(unittest.TestCase):
         self.refused("propose", NOTE, "--file", self.lines_file(self.BACKLINK), why="no run is under way")
         self.refused("edit-check", NOTE, why="no run is under way")
         self.refused("review", NOTE, why="no run is under way")
-        self.refused("land", NOTE, "--message-file", self.message(), why="no run is under way")
+        self.refused("land", NOTE, why="no run is under way")
         self.assertEqual(self.read(MANY), before)
         self.assertEqual(self.refs(), "")
 
@@ -610,7 +611,14 @@ class NoteUpdateTest(unittest.TestCase):
         for line, why in (({**self.BACKLINK, "path": NOTE}, "edit it in place"),
                           ({**self.MAP_LINE, "text": "Trust pyramid"}, "keeps the links"),
                           ({**self.MAP_LINE, "text": self.MAP_LINE["text"] + ", [[CS-Harness]]"}, "keeps the links"),
-                          ({**self.MAP_LINE, "kind": "backlink"}, "only a map line")):
+                          ({**self.MAP_LINE, "kind": "backlink"}, "only a map line"),
+                          ({**self.MAP_LINE, "path": "docs/workflows/vault-authoring.md", "replace": "rules", "text": "r"}, "not a map"),
+                          ({**self.BACKLINK, "kind": "map"}, "not a map"),
+                          ({**self.BACKLINK, "path": "raw/Source.md"}, "raw/"),
+                          ({**self.MAP_LINE, "replace": "Type: structure", "text": "Type: x"}, "does not link"),
+                          ({**self.BACKLINK, "text": "- [[CS-Old-Note]] no such relation"}, "does not link"),
+                          ({**self.BACKLINK, "text": self.BACKLINK["text"] + ", [[CS-Nowhere]]"}, "CS-Nowhere"),
+                          ({**self.BACKLINK, "text": "- [[Tools-Agent-Trust-Pyramid#Nowhere]]"}, "#Nowhere")):
             with self.subTest(why=why):
                 self.refused("propose", NOTE, "--file", self.lines_file(line), why=why)
         self.assertEqual(self.ok("state", NOTE)["proposals"], [])
@@ -638,8 +646,70 @@ class NoteUpdateTest(unittest.TestCase):
         self.ok("edit-check", THEMES_NOTE)
         review = self.ok("review", THEMES_NOTE)
         self.assertEqual(sorted(review["files"]), [TOOLS_MAP, MANY])
-        self.assertIn("+- [[Tools-Thesis-Themes#Brief Theme]] themes", review["files"][TOOLS_MAP])
+        self.assertIn("+- [[Tools-Thesis-Themes#Brief Theme]] themes", review["files"][TOOLS_MAP]["changes"])
+        self.assertEqual(review["files"][TOOLS_MAP]["typed"], "")
         self.assertEqual((review["lines"], review["lint"], review["problems"]), (4 + 64 + 2, [], []))
+
+    def repointed_run(self):
+        self.ok("snapshot", THEMES_NOTE)
+        self.rename_theme()
+        self.ok("repoint", THEMES_NOTE, "--rename", "Short Theme", "Brief Theme")
+        self.ok("edit-check", THEMES_NOTE)
+
+    def test_review_shows_what_the_user_had_typed_in_a_note_it_repointed(self):
+        self.put(self.vault, MANY, self.read(MANY) + "Half a thought.\n")
+        self.repointed_run()
+        shown = self.ok("review", THEMES_NOTE)["files"][MANY]
+        self.assertIn("+Half a thought.", shown["typed"])
+        self.assertNotIn("Half a thought.\n+", shown["changes"])
+        self.assertNotIn("+Half a thought.", shown["changes"])
+
+    def test_stop_asks_before_it_drops_what_the_user_typed_during_the_run(self):
+        self.prepared_run()
+        self.put(self.vault, NOTE, self.read(NOTE) + "Typed during the run.\n")
+        for _ in range(2):
+            self.assertIn("+Typed during the run.", self.ok("review", NOTE)["changed_since_agent"])
+        self.assertIn("+Typed during the run.", self.refused("restore", NOTE, why="you typed")["difference"])
+        self.put(self.vault, NOTE, self.read(NOTE).replace("as instructed", "as revised"))  # the agent's revision
+        self.ok("edit-check", NOTE)
+        result = self.refused("restore", NOTE, why="you typed")
+        self.assertIn("+Typed during the run.", result["difference"])
+        self.assertIn("Typed during the run.", self.read(NOTE))
+        self.ok("restore", NOTE, "--force")
+
+    def test_a_revision_that_starts_with_state_keeps_the_users_typing_apart(self):
+        self.prepared_run()
+        self.put(self.vault, NOTE, self.read(NOTE) + "Typed after the gate.\n")
+        self.ok("state", NOTE)
+        self.put(self.vault, NOTE, self.read(NOTE).replace("as instructed", "as revised"))
+        self.ok("edit-check", NOTE)
+        self.assertIn("+Typed after the gate.", self.refused("restore", NOTE, why="you typed")["difference"])
+
+    def test_stop_asks_before_it_drops_typing_in_a_note_it_repointed(self):
+        self.repointed_run()
+        self.put(self.vault, MANY, self.read(MANY) + "Typed in the other note.\n")
+        self.assertIn("+Typed in the other note.", self.refused("restore", THEMES_NOTE, why=MANY)["difference"])
+        self.ok("restore", THEMES_NOTE, "--force")
+        self.assertEqual(self.read(MANY), MANY_LINKS)
+
+    def test_edit_check_adds_a_tool_named_at_the_gate(self):
+        self.ok("snapshot", NOTE, "--tools", "metadata")
+        self.ok("edit-check", NOTE, "--tools", "links")
+        self.assertEqual(self.ok("review", NOTE)["tools"], ["links", "metadata"])
+
+    def test_a_snapshot_an_older_version_took_still_works(self):
+        self.prepared_run()
+        ref = self.refs().split()[-1]
+        manifest = json.loads(self.git(self.vault, "cat-file", "blob", f"{ref}:manifest.json"))
+        older = {key: manifest[key] for key in ("note", "head", "files", "agent")}
+        rows = [row for row in self.git(self.vault, "ls-tree", ref).splitlines() if not row.endswith("\tmanifest.json")]
+        made = subprocess.run(["git", "-C", str(self.vault), "hash-object", "-w", "--stdin"], input=json.dumps(older),
+                              stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
+        tree = subprocess.run(["git", "-C", str(self.vault), "mktree"], text=True, check=True, stdout=subprocess.PIPE,
+                              input="\n".join([*rows, f"100644 blob {made}\tmanifest.json"]) + "\n").stdout.strip()
+        self.git(self.vault, "update-ref", ref, tree)
+        self.assertEqual(self.ok("state", NOTE)["next_step"], "review")
+        self.ok(*self.land(NOTE))
 
     def test_review_names_everything_a_landing_would_stop_at(self):
         self.with_markers()
@@ -667,7 +737,7 @@ class NoteUpdateTest(unittest.TestCase):
         self.prepared_run()
         self.ok("propose", NOTE, "--file", self.lines_file(self.BACKLINK, self.MAP_LINE))
         before = self.git(self.vault, "rev-parse", "HEAD")
-        (commit,) = self.ok("land", NOTE, "--message-file", self.message(), "--edits", "2")["commits"]
+        (commit,) = self.ok(*self.land(NOTE, "--edits", "2"))["commits"]
         self.assertEqual((self.new_commits(before), self.origin_main()), ("1", commit))
         files = [f for f in self.git(self.vault, "show", "--name-only", "--format=", commit).splitlines() if ".claude" not in f]
         self.assertEqual(files, [MAP, NOTE])
@@ -682,12 +752,35 @@ class NoteUpdateTest(unittest.TestCase):
         hook = self.vault / ".git/hooks/pre-commit"
         works = hook.read_text()
         hook.write_text("#!/bin/sh\nexit 1\n")
-        land = ("land", NOTE, "--message-file", self.message(), "--edits", "all")
+        land = self.land(NOTE, "--edits", "all")
         self.refused(*land, why="commit")
         self.assertEqual((self.fingerprint(), self.read(self.HARNESS)), (before, FILES[self.HARNESS]))
         hook.write_text(works)
         self.ok(*land)
         self.assertIn(self.BACKLINK["text"], self.read(self.HARNESS))
+
+    def test_stop_takes_out_a_ticked_line_a_killed_landing_left(self):
+        self.prepared_run()
+        self.ok("propose", NOTE, "--file", self.lines_file(self.BACKLINK))
+        hook = self.vault / ".git/hooks/pre-commit"
+        hook.write_text("#!/bin/sh\nkill -9 $(cat \"" + str(self.base / "pid") + "\")\nsleep 1\nexit 1\n")
+        land = self.land(NOTE, "--edits", "all")
+        p = subprocess.Popen([sys.executable, "-B", str(SCRIPT), "--vault", str(self.vault), *land], env=self.env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        (self.base / "pid").write_text(str(p.pid))
+        self.assertEqual(p.wait(), -9)
+        self.wait_for_git()
+        self.assertIn(self.BACKLINK["text"], self.read(self.HARNESS))
+        self.ok("restore", NOTE)
+        self.assertEqual(self.read(self.HARNESS), FILES[self.HARNESS])
+
+    def wait_for_git(self):
+        """The killed script's own children run on for a moment; they unstage what they staged."""
+        for _ in range(100):
+            if not (self.vault / ".git/index.lock").exists() and not self.git(self.vault, "diff", "--cached", "--name-only"):
+                return
+            time.sleep(0.1)
+        self.fail("git still holds the index")
 
     def test_a_ticked_line_can_go_where_the_run_repointed_a_link(self):
         self.ok("snapshot", THEMES_NOTE)
@@ -697,7 +790,7 @@ class NoteUpdateTest(unittest.TestCase):
         self.ok("propose", THEMES_NOTE, "--file", self.lines_file(
             {"path": TOOLS_MAP, "kind": "map", "replace": "- [[Tools-Thesis-Themes#Brief Theme]] themes",
              "text": "- [[Tools-Thesis-Themes#Brief Theme]] themes, the brief one"}))
-        self.ok("land", THEMES_NOTE, "--message-file", self.message(), "--edits", "all")
+        self.ok(*self.land(THEMES_NOTE, "--edits", "all"))
         self.assertIn("themes, the brief one", self.git(self.origin, "show", f"main:{TOOLS_MAP}"))
         self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
 
@@ -706,13 +799,13 @@ class NoteUpdateTest(unittest.TestCase):
         self.ok("propose", NOTE, "--file", self.lines_file(self.BACKLINK))
         self.put(self.vault, self.HARNESS, page("atom", "Typed meanwhile.", aliases="[Harness]"))
         before = self.fingerprint()
-        self.refused("land", NOTE, "--message-file", self.message(), "--edits", "all", why="uncommitted changes")
+        self.refused(*self.land(NOTE, "--edits", "all"), why="uncommitted changes")
         self.assertEqual(self.fingerprint(), before)
 
     def test_land_refuses_a_run_nobody_has_checked(self):
         self.put(self.vault, NOTE, page("thesis", "My edit."))
         self.ok("snapshot", NOTE)
-        self.refused("land", NOTE, "--message-file", self.message(), why="edit-check")
+        self.refused(*self.land(NOTE), why="edit-check")
 
     def prepared_run(self):
         """A note with an instruction, snapshotted, carried out by the agent and checked: ready to land."""
@@ -722,6 +815,10 @@ class NoteUpdateTest(unittest.TestCase):
         check = self.ok("edit-check", NOTE)
         self.assertEqual((check["markers_left"], check["problems"]), (0, []))
 
+    def land(self, note, *options):
+        """The landing of what the review gate shows now."""
+        return ("land", note, "--approved", self.ok("review", note)["fingerprint"], "--message-file", self.message(), *options)
+
     def origin_main(self):
         return self.git(self.origin, "rev-parse", "main")
 
@@ -729,7 +826,7 @@ class NoteUpdateTest(unittest.TestCase):
         self.put(self.vault, ".obsidian/workspace.json", '{"open": 1}\n')
         self.prepared_run()
         before = self.git(self.vault, "rev-parse", "HEAD")
-        result = self.ok("land", NOTE, "--message-file", self.message())
+        result = self.ok(*self.land(NOTE))
         self.assertEqual((result["base"], result["rebased"], result["level"]), ("main", False, True))
         self.assertIn(" --direct ", agent_flow.calls(self.base, "agent-flow land push")[0])
         (commit,) = result["commits"]
@@ -747,25 +844,33 @@ class NoteUpdateTest(unittest.TestCase):
         self.with_markers()
         self.ok("snapshot", NOTE)
         before = self.fingerprint()
-        self.refused("land", NOTE, "--message-file", self.message(), why="marker line(s) are left")
+        self.refused(*self.land(NOTE), why="marker line(s) are left")
         self.assertEqual(self.fingerprint(), before)
         self.assertNotEqual(self.refs(), "")
 
     def test_land_refuses_after_a_late_edit(self):
         self.prepared_run()
+        land = self.land(NOTE)
         self.put(self.vault, NOTE, self.read(NOTE) + "A late line.\n")
         before = self.fingerprint()
-        result = self.refused("land", NOTE, "--message-file", self.message(), why="changed after the agent's last edit")
-        self.assertTrue(result["changed_since_agent"])
-        self.assertIn("+A late line.", result["difference"])
+        self.assertIn("+A late line.", self.refused(*land, why="not what was approved")["difference"])
         self.assertEqual(self.fingerprint(), before)
+        self.ok(*self.land(NOTE))
+        self.assertIn("A late line.", self.git(self.origin, "show", f"main:{NOTE}"), "shown at the next gate, so it lands")
+
+    def test_land_refuses_a_late_edit_in_a_note_it_repointed(self):
+        self.repointed_run()
+        land = self.land(THEMES_NOTE)
+        self.put(self.vault, MANY, self.read(MANY) + "Typed after the gate.\n")
+        self.refused(*land, why="not what was approved")
+        self.assertIn("+Typed after the gate.", self.ok("review", THEMES_NOTE)["changed_since_agent"])
 
     def test_land_refuses_with_a_foreign_staged_file(self):
         self.prepared_run()
         self.put(self.vault, "111.cs/CS-Harness.md", page("atom", "Someone else's.", aliases="[Harness]"))
         self.git(self.vault, "add", "111.cs/CS-Harness.md")
         before = self.fingerprint()
-        self.refused("land", NOTE, "--message-file", self.message(), why="already staged")
+        self.refused(*self.land(NOTE), why="already staged")
         self.assertEqual(self.fingerprint(), before)
         self.assertEqual(self.git(self.vault, "diff", "--cached", "--name-only"), "111.cs/CS-Harness.md")
 
@@ -773,30 +878,30 @@ class NoteUpdateTest(unittest.TestCase):
         self.ok("snapshot", NOTE)
         self.ok("edit-check", NOTE)
         before = self.fingerprint()
-        self.refused("land", NOTE, "--message-file", self.message(), why="nothing to land")
+        self.refused(*self.land(NOTE), why="nothing to land")
         self.assertEqual(self.fingerprint(), before)
         self.git(self.vault, "checkout", "-q", "--detach")
         self.put(self.vault, NOTE, self.read(NOTE) + "A line.\n")
         self.ok("edit-check", NOTE)
-        self.refused("land", NOTE, "--message-file", self.message(), why="detached HEAD")
+        self.refused(*self.land(NOTE), why="detached HEAD")
 
     def test_a_large_update_needs_the_users_go(self):
         self.prepared_run()
         self.put(self.vault, NOTE, self.read(NOTE).replace("Base, as instructed.", "A line.\n" * 310))
         self.ok("edit-check", NOTE)
         before = self.fingerprint()
-        self.refused("land", NOTE, "--message-file", self.message(), why="over 300")
+        self.refused(*self.land(NOTE), why="over 300")
         self.assertEqual(self.fingerprint(), before)
         self.assertEqual(self.git(self.vault, "diff", "--cached", "--name-only"), "")
         self.assertEqual(self.origin_main(), before[0])
-        self.ok("land", NOTE, "--message-file", self.message(), "--allow-large", "one long section")
+        self.ok(*self.land(NOTE, "--allow-large", "one long section"))
 
     def test_an_update_stopped_after_its_commit_is_finished_by_the_same_command(self):
         self.prepared_run()
         hook = self.origin / "hooks/pre-receive"
         hook.write_text("#!/bin/sh\nexit 1\n")
         hook.chmod(0o755)
-        land = ("land", NOTE, "--message-file", self.message())
+        land = self.land(NOTE)
         (commit,) = self.refused(*land, why="origin refused")["commits"]
         self.assertEqual(self.ok("state", NOTE)["next_step"], "land")
         self.refused("restore", NOTE, "--force", why="committed already")
@@ -810,25 +915,26 @@ class NoteUpdateTest(unittest.TestCase):
         self.git(self.vault, "commit", "-qn", "-am", "docs(cs): never pushed")
         self.prepared_run()
         before = self.fingerprint(), self.origin_main()
-        self.refused("land", NOTE, "--message-file", self.message(), why="origin lacks")
+        self.refused(*self.land(NOTE), why="origin lacks")
         self.assertEqual((self.fingerprint(), self.origin_main()), before)
 
     def test_one_landing_runs_at_a_time(self):
         self.prepared_run()
         with open(self.vault / ".git/zkfy-land.lock", "w") as held:
             fcntl.flock(held, fcntl.LOCK_EX)
-            self.refused("land", NOTE, "--message-file", self.message(), why="another landing is running")
-        self.ok("land", NOTE, "--message-file", self.message())
+            self.refused(*self.land(NOTE), why="another landing is running")
+        self.ok(*self.land(NOTE))
 
     def test_a_stopped_landing_is_put_on_top_of_an_origin_that_moved(self):
         self.prepared_run()
         hook = self.origin / "hooks/pre-receive"
         hook.write_text("#!/bin/sh\nexit 1\n")
         hook.chmod(0o755)
-        self.refused("land", NOTE, "--message-file", self.message(), why="origin refused")
+        land = self.land(NOTE)
+        self.refused(*land, why="origin refused")
         hook.unlink()
         self.second_clone_commits("docs/workflows/vault-authoring.md", "moved rules\n")
-        result = self.ok("land", NOTE, "--message-file", self.message())
+        result = self.ok(*land)
         self.assertTrue(result["rebased"])
         (commit,) = result["commits"]
         self.assertEqual(self.origin_main(), commit, "the id reported is the one on origin")
@@ -850,7 +956,7 @@ class NoteUpdateTest(unittest.TestCase):
     def test_land_when_origin_gained_a_note(self):
         self.prepared_run()
         self.note_from_another_machine()
-        result = self.ok("land", NOTE, "--message-file", self.message())
+        result = self.ok(*self.land(NOTE))
         self.assertTrue(result["level"])
         self.assertTrue((self.vault / "555.tools/Tools-Agent-Zebra.md").is_file())
         self.assertIn("Base, as instructed.", self.git(self.origin, "show", f"main:{NOTE}"))
@@ -859,7 +965,7 @@ class NoteUpdateTest(unittest.TestCase):
         self.prepared_run()
         self.second_clone_commits(NOTE, page("thesis", "Changed elsewhere."))
         before = self.fingerprint()
-        self.refused("land", NOTE, "--message-file", self.message(), why="sync: main stays behind")
+        self.refused(*self.land(NOTE), why="sync: main stays behind")
         self.assertEqual(self.fingerprint(), before)
         self.ok("restore", NOTE)
 
@@ -867,7 +973,7 @@ class NoteUpdateTest(unittest.TestCase):
         self.side_branch()
         self.prepared_run()
         before = self.fingerprint()
-        self.refused("land", NOTE, "--message-file", self.message(), why="docs/update-trust, not main")
+        self.refused(*self.land(NOTE), why="docs/update-trust, not main")
         self.assertEqual(self.fingerprint(), before)
 
 

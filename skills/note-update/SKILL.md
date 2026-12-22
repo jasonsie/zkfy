@@ -131,11 +131,7 @@ question in this step: the gate shows everything.
    - Keep every frontmatter key in its order, plus the filename, `Src` and `Link`. Only the lint tool adds a
      missing key.
    - Headings: 2–4 words; the vault's authoring rules apply.
-4. **Check the edit.** Run `NU edit-check "<N>"`, adding `--adds <key>` for each key the lint tool added.
-   Run it even when the agent changed nothing: it records the note the gate is about to show. If its
-   `problems` holds anything other than a `profile` change the instruction asked for, fix `<V>/<N>` and
-   rerun it.
-5. **Repoint broken links.** Run `NU links "<N>"`. For each `new` entry:
+4. **Repoint broken links.** Run `NU links "<N>"`. For each `new` entry:
    - Decide the heading's fate: renamed → its new heading; removed → the nearest heading that stays, or `""`
      for the note itself.
    - Run `NU repoint "<N>" --rename "<OLD>" "<NEW>"`, repeating `--rename`. It keeps every file it writes in
@@ -143,13 +139,18 @@ question in this step: the gate shows everything.
    - A link it lists as `left` (the note's own link to a removed heading) gets another heading by an edit of
      `<N>`.
    - A `block` or `frontmatter` entry stops the run: those are not repointed here.
-   - Rerun `NU links`, and `edit-check` when `<N>` changed.
-6. **Lines for other notes.** When the links tool proposed any, write them to a JSON file outside the vault
-   and run `NU propose "<N>" --file <json>`. Nothing is written to those notes. Each comes back with an
-   `anchor`: `ready`, `present` (the line is there already), or why its place was not found. Fix those and
-   propose again: the list is replaced whole.
+   - Rerun `NU links`.
+5. **Lines for other notes.** When the links tool proposed any, write them to a JSON file outside the vault
+   and run `NU propose "<N>" --file <json>`. Nothing is written to those notes. A refusal names the proposal
+   and what is wrong with it. Each one stored comes back with an `anchor`: `ready`, `present` (the line is
+   there already), or why its place was not found. Fix those and propose again: the list is replaced whole.
+6. **Check the edit, last.** Run `NU edit-check "<N>"`, adding `--adds <key>` for each key the lint tool
+   added, and `--tools <name>,<name>` for tools the user named after the snapshot. Run it even when the agent
+   changed nothing: it records the note as the agent left it, and from then on a later session goes straight
+   to the gate. If its `problems` holds anything other than a `profile` change the instruction asked for, fix
+   `<V>/<N>` and rerun it.
 
-Done when `edit-check`'s `problems` is clear and `NU links` lists no `new` entry.
+Done when `NU links` lists no `new` entry and `edit-check`, run after the last write, has no such problem.
 
 ### 7. Review gate
 
@@ -157,12 +158,12 @@ The user reads `<V>/<N>` in Obsidian. Run `NU review "<N>"` and show, in one gat
 
 - **Summary:** what changed, section by section, and any `budget.warnings`.
 - **Two differences**, leaving out an empty one: **your edit** (`typed`), what the user had typed before the
-  run, and **this run** (`changes`).
-  - `changed_since_agent` not empty: the user typed during the run. Show it, and run `edit-check` again: the
-    gate then covers it.
+  run, and **this run** (`changes`). `changed_since_agent` not empty: the user typed during the run, and it
+  lands too. Show it as a third.
 - **Tools:** what each one did, or why it was skipped. Then one line naming those that did not run, which
   the user can still ask for here.
-- **Repointed links:** the files in `files`, with the number of links in each.
+- **Repointed links:** the files in `files`, with the number of links in each. The whole file lands, so show
+  a file's `typed` difference when it has one: the user's own uncommitted edit there.
 - **Lines for other notes:** each of `proposals`, numbered by `id`: the file, and the line it adds or, for
   a map, the line it replaces and the new one. One whose `anchor` is not `ready` is shown as not applicable.
 - **Lint:** the note's remaining issues, in a line each. A `new` one has to be fixed first.
@@ -195,12 +196,13 @@ Ask:
 
 Then:
 
-- **A revision:** do step 6 again for what the user said, a tool they named included, and show this gate
-  again.
+- **A revision:** run `NU state "<N>"` first, before any edit: it records what the user typed since the
+  agent's last edit, which cannot be told apart later. Then do step 6 again for what the user said, a tool
+  they named included, and show this gate again.
 - **Stop:** `NU restore "<N>"` puts back every file the run wrote and drops the snapshot. The user's own
   edit is back as they typed it.
-  - Exit 2 with a `difference`: the user typed in the note after the agent's last edit. Show it and ask:
-    keep it (end the run; the snapshot stays for a later run), or put the snapshot back anyway
+  - Exit 2 with a `difference`: the user typed in one of those files during the run. Show it and ask: keep
+    it (end the run; the snapshot stays for a later run), or put the snapshot back anyway
     (`restore --force`).
 
 ### 8. Land
@@ -208,17 +210,19 @@ Then:
 "Approve" runs this whole step with no further questions. Write the message to a file outside the vault, then:
 
 ```bash
-NU land "<N>" --message-file <file> --edits <all | none | 1,3> [--allow-large "<reason>"]
+NU land "<N>" --approved <fingerprint> --message-file <file> --edits <all | none | 1,3> [--allow-large "<reason>"]
 ```
 
-`--allow-large` when the gate showed `over_limit`. It brings `<base>` level with origin, writes the ticked
+`<fingerprint>` is the one of the `review` the user approved. `--allow-large` when the gate showed
+`over_limit`. It brings `<base>` level with origin, writes the ticked
 lines, commits everything as one commit with the catalogs the vault's hook rebuilds, checks those, pushes,
 and drops the snapshot.
 
 Refusals:
 
 - **Before the commit** (`commits` absent): nothing was committed, and the ticked lines are out again.
-  - The note changed after the agent's last edit: show the `difference`, then step 7 again.
+  - "not what was approved any more": a file changed after the gate. Show the `difference`, then step 7
+    again. Never land with a newer fingerprint the user has not seen.
   - A proposal's place is gone, or its file has the user's own uncommitted edits: leave it out, or ask.
   - Origin changed `<N>` too, or one of the reasons `problems` lists: name it, and land again once it is
     fixed.

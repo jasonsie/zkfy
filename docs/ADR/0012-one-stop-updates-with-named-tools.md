@@ -21,16 +21,21 @@ words.
 3. **Each tool is defined once,** in `tools/<name>.md`: which notes it is for, what it changes, and the brief
    for its agent. A skill points there and adds only its own order and limits.
 4. **One stop.** The agent applies everything to the note in place, then asks once. Revisions happen at that
-   gate, a further tool included. Stop puts every file back, as before.
-5. **The gate tells two edits apart:** what the user had typed, and what the run changed.
+   gate, a further tool included. Stop puts every file back, as before, and asks first when the user typed in
+   one of them during the run. The snapshot records that typing before each revision, since afterwards it
+   cannot be told from the agent's edits.
+5. **The gate tells two edits apart,** in the note and in every other file the run changed: what the user had
+   typed, and what the run did.
 6. **Lines for other notes are tick boxes,** as for a new note: backlinks and a map line, kept as text in the
-   snapshot. The landing writes the ticked ones after it is level with origin, and takes them out again when
-   the commit is refused. `scripts/proposals.py` does this for both commands.
+   snapshot. Each must link the note, and its links must resolve. The landing writes the ticked ones after it
+   is level with origin, and takes them out again when the commit is refused; the snapshot keeps those files
+   too, so a killed landing is undone by the next command. `scripts/proposals.py` serves both commands.
 7. **One commit** holds the note, the repointed links and the ticked lines.
 8. **Two checks are not tools,** because no landing works without them: a link to a heading that changed is
    repointed, and a new lint issue stops the landing.
-9. **Only a checked note lands.** `land` refuses a note that changed after the last `edit-check`, or that had
-   none.
+9. **Only what was approved lands.** `review` gives a fingerprint of every file of the run and the proposals.
+   `land` takes the approved one and refuses when anything changed since, as `note-delete` does. It also
+   refuses a note that never had an `edit-check`.
 
 ## Consequences
 

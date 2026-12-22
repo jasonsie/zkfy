@@ -3,15 +3,17 @@
 commit pushed to the base branch. Nothing in the vault changes before the user's approve.
 
   deleted                            the notes the user deleted in the primary checkout and has not committed
-  plan NOTE [choices]                what the gate shows: each line that links NOTE and what it becomes,
-                                     `ambiguous` links that could mean it, the commit's size, `problems`
-                                     that would stop the landing, and a `fingerprint` of the whole change
+  plan NOTE [choices]                what the gate shows: each line that links NOTE and what it becomes, the
+                                     images only NOTE shows, `ambiguous` links that could mean it, the
+                                     commit's size, `problems` that would stop the landing, and a
+                                     `fingerprint` of the whole change
 
 The choices, each naming a link by its `id` in `plan`; a link with none gets the outcome `plan` shows:
   --drop ID              the line goes; a frontmatter field stays, empty
   --unlink ID            the line stays, with the link's words in its place
   --repoint ID OTHER     the link leads to the note OTHER; a heading OTHER lacks is left out
   --text ID LINE         LINE takes the line's place
+  --images               the images only NOTE shows go too
 
 NOTE is the exact vault-relative path, there or already deleted by the user. --vault is the primary
 checkout, never inferred from the current folder. Each subcommand prints one JSON object on stdout; a stop
@@ -189,6 +191,37 @@ def choices_of(root, corpus, note, args):
     return made
 
 
+# --- the images only it shows ---------------------------------------------------------------------------
+
+def mentions(root, name):
+    """The tracked files that hold the filename `name`, as typed or as a URL writes it; the catalogs and
+    Obsidian's own settings do not show an image."""
+    p = NU.git(root, "grep", "-lzF", "-e", name, "-e", quote(name), check=False)
+    if p.returncode > 1:
+        raise NU.GitError(f"git grep: {p.stderr.decode(errors='replace').strip()}")
+    return {path for path in p.stdout.decode("utf-8").split("\0") if path and not path.startswith((".claude/", ".obsidian/"))}
+
+
+def images_of(root, note, data):
+    """The files git tracks that only `note` shows, each found by its filename as Obsidian does, and the
+    assets.json of a clip's image folder once all its images are among them."""
+    shown = {PurePosixPath(unquote(target.partition("|")[0])).name
+             for target in re.findall(r"!\[\[([^\]\n]+)\]\]", data) + re.findall(r"!\[[^\]\n]*\]\(([^\s)]+)\)", data)}
+    tracked = NU.git(root, "ls-files", "-z").stdout.decode("utf-8").split("\0")
+    found = []
+    for name in sorted(shown):
+        paths = [path for path in tracked if PurePosixPath(path).name == name]
+        if len(paths) != 1 or PurePosixPath(name).suffix.lower() not in K.ASSETS:
+            continue
+        if mentions(root, name) <= {note, f"{PurePosixPath(paths[0]).parent}/assets.json"}:
+            found += paths
+    for folder in {PurePosixPath(path).parent for path in found}:
+        listing, others = f"{folder}/assets.json", {p for p in tracked if PurePosixPath(p).parent == folder}
+        if listing in others and others - {listing} <= set(found):
+            found.append(listing)
+    return sorted(found)
+
+
 # --- the whole change -----------------------------------------------------------------------------------
 
 def change_of(root, args):
@@ -215,7 +248,8 @@ def change_of(root, args):
         files[path] = "".join(lines).encode("utf-8")
     if choices:
         raise Refused(f"no link {', '.join(map(str, sorted(choices)))} to {note}; it has {len(links)}")
-    deletes = [note]
+    images = images_of(root, note, data.decode("utf-8"))
+    deletes = [note, *(images if args.images else [])]
     after = K.Corpus(Proposed(snapshot, {**files, note: None}))
     ambiguous = []
     for path in sorted(set(before.notes) - {note}):
@@ -230,7 +264,7 @@ def change_of(root, args):
     lines += sum(0 if b"\0" in old[path] else len(old[path].splitlines()) for path in deletes)
     files.update(dict.fromkeys(deletes))
     print_of = [[path, NU.sha256(old[path]), None if new is None else NU.sha256(new)] for path, new in sorted(files.items())]
-    shown = {"note": note, "profile": NU.profile_of(before.scope, before.notes[note]), "links": links,
+    shown = {"note": note, "profile": NU.profile_of(before.scope, before.notes[note]), "links": links, "images": images,
              "ambiguous": ambiguous, "deletes": deletes, "edits": sorted(set(files) - set(deletes)),
              "lines": lines, "limit": NU.COMMIT_LINE_LIMIT, "over_limit": lines > NU.COMMIT_LINE_LIMIT,
              "fingerprint": NU.sha256(json.dumps(print_of).encode("utf-8")),
@@ -272,6 +306,7 @@ def main(argv=None):
             command.add_argument(choice, action="append", type=int, default=[], metavar="ID")
         for choice, value in (("--repoint", "OTHER"), ("--text", "LINE")):
             command.add_argument(choice, nargs=2, action="append", default=[], metavar=("ID", value))
+        command.add_argument("--images", action="store_true", help="delete the images only this note shows")
     args = parser.parse_args(argv)
     try:
         for choice in ("repoint", "text"):

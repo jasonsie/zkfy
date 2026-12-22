@@ -160,6 +160,19 @@ class NoteDeleteTest(vault_case.VaultCase):
         self.assertEqual(plan["ambiguous"], [{"from": "555.tools/Tools-Says-Same.md", "link": "Same-Name",
                                               "then": "111.cs/Same-Name.md"}])
 
+    def test_images_only_this_note_shows(self):
+        plan = self.ok("plan", CLIP)
+        only = [f"{IMAGES}/CS-Clip-Page-01-a.png", f"{IMAGES}/CS-Clip-Page-02-b.png", f"{IMAGES}/assets.json"]
+        self.assertEqual((plan["images"], plan["deletes"]), (only, [CLIP]))
+        self.assertEqual(self.ok("plan", CLIP, "--images")["deletes"], [CLIP, *only])
+
+    def test_an_image_another_file_names_is_not_only_this_notes(self):
+        for name, text in (("raw/Kept Source.md", "![[CS-Clip-Page-01-a.png]]\n"),
+                           ("z.attachments/board.canvas", '{"file": "CS-Clip-Page-02-b.png"}\n')):
+            self.put(name, text)
+        self.git(self.vault, "add", "raw", "z.attachments")
+        self.assertEqual(self.ok("plan", CLIP)["images"], [])
+
     # --- what stops a delete ---
 
     def test_plan_names_what_would_stop_the_landing(self):

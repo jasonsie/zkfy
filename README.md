@@ -103,18 +103,18 @@ By hand, install it through each CLI's own plugin manager, at a release tag (`zk
 ```bash
 # Claude Code: both marketplaces at their tags, then zkfy; web-clipper comes with it as a dependency
 claude plugin marketplace add 'jasonsie/web-clipper#web-clipper--v2.3.0'
-claude plugin marketplace add 'jasonsie/zkfy#zkfy--v1.15.1'
+claude plugin marketplace add 'jasonsie/zkfy#zkfy--v1.16.0'
 claude plugin install zkfy@zkfy-marketplace
 
 # Codex
-codex plugin marketplace add jasonsie/zkfy --ref zkfy--v1.15.1
+codex plugin marketplace add jasonsie/zkfy --ref zkfy--v1.16.0
 codex plugin add zkfy@zkfy-marketplace
 
 # Pi
-pi install git:github.com/jasonsie/zkfy@zkfy--v1.15.1
+pi install git:github.com/jasonsie/zkfy@zkfy--v1.16.0
 
 # Antigravity
-agy plugin install https://github.com/jasonsie/zkfy/tree/zkfy--v1.15.1
+agy plugin install https://github.com/jasonsie/zkfy/tree/zkfy--v1.16.0
 ```
 
 To move Claude Code to a new release, change each marketplace's `ref` under
@@ -233,7 +233,7 @@ Change one existing note and land it on `main` without hand-running git.
 /zkfy:note-update [path | filename | alias] ["instruction"] [--vault <root>]
 ```
 
-Type instructions into the note as `<r:…>` lines, each above the block it is about, or give one in the command. With no note named, it takes the note you edited (those with `<r:` lines first; a pick list when there are several). The agent snapshots the note, edits it in place in your vault, and removes every `<r:` line, so Obsidian shows the final version at the one review gate. With no instruction after your own Obsidian edit, it lands that edit. With neither, it lists the note's structural defects for you to pick fixes from. Links to a heading the change renamed or removed are repointed in the same commit; one map line changes only when you approve it. "Approve" makes one commit (the ratchet hook and the small-commits check run) and pushes it to `main`. Stop puts every file back byte for byte. The vault must be on `main`, with no unpushed commits of its own. It needs agent-flow with `agent-flow land`, and its in-place paths for the vault (`/worktree-flow --in-place "<globs>"`). Design: `docs/ADR/0008-in-place-note-updates.md`.
+Type instructions into the note as `<r:…>` lines, each above the block it is about, or give one in the command. With no note named, it takes the note you edited (those with `<r:` lines first; a pick list when there are several). The agent snapshots the note, edits it in place in your vault, and removes every `<r:` line, so Obsidian shows the final version at the one review gate. With no instruction after your own Obsidian edit, it lands that edit. With neither, it lists the note's structural defects for you to pick fixes from. Links to a heading the change renamed or removed are repointed in the same commit; one map line changes only when you approve it. "Approve" makes one commit (the ratchet hook and the small-commits check run) and pushes it to `main`. Stop puts every file back byte for byte. The vault must be on `main`, with no unpushed commits of its own. It needs agent-flow 0.2.0 or later (`agent-flow land`), and its in-place paths for the vault (`/worktree-flow --in-place "<globs>"`). Design: `docs/ADR/0008-in-place-note-updates.md`.
 
 #### `note-refresh` — Refresh a note after your hand edit
 
@@ -359,7 +359,7 @@ The plugin follows agent-setup's `portable-plugin` rules; a feature a CLI cannot
 | | Claude Code | Codex | Pi | Antigravity |
 |---|---|---|---|---|
 | Skills (14) | yes, as `/zkfy:<skill>` | yes | yes, as `/skill:<skill>` | yes, as `/<skill>` |
-| `note-update`'s, `note-refresh`'s and `note-land`'s gates and landing (needs agent-flow with `agent-flow land` and its in-place paths; `note-land` also `gh`) | yes, gates as dialogs | yes, gates as plain-text replies | yes, gates as plain-text replies | yes, gates as plain-text replies |
+| `note-update`'s, `note-refresh`'s and `note-land`'s gates and landing (needs agent-flow 0.2.0 or later and its in-place paths; `note-land` also `gh`) | yes, gates as dialogs | yes, gates as plain-text replies | yes, gates as plain-text replies | yes, gates as plain-text replies |
 | `vault-knowledge` on PATH | the plugin's `bin/` | a link in `~/.local/bin`, as is the `zkfy-hook` its hooks need | a link in `~/.local/bin` | a link in `~/.local/bin` |
 | Hooks (vault guard, catalog reminder) | yes | yes, from `hooks/codex.json`: agent-setup puts them in `~/.codex/hooks.json`, and you trust them once in `/hooks` (they keep that trust through updates) | yes, through `extensions/zkfy.ts` | yes (`hooks.json`); the reminder arrives with the write's approval, since Antigravity's PostToolUse carries nothing back to the agent |
 | MCP server `notion` | yes (`.mcp.json`) | yes (`.mcp.json`) | yes, `extensions/zkfy.ts` registers it | yes (`mcp_config.json`) |

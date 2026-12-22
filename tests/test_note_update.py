@@ -762,8 +762,13 @@ class NoteUpdateTest(unittest.TestCase):
             self.refused("land", NOTE, "--message-file", self.message(), why="another landing is running")
         self.ok("land", NOTE, "--message-file", self.message())
 
-    def test_land_rebases_onto_an_origin_that_moved(self):
+    def test_a_stopped_landing_is_put_on_top_of_an_origin_that_moved(self):
         self.prepared_run()
+        hook = self.origin / "hooks/pre-receive"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        self.refused("land", NOTE, "--message-file", self.message(), why="origin refused")
+        hook.unlink()
         self.second_clone_commits("docs/workflows/vault-authoring.md", "moved rules\n")
         result = self.ok("land", NOTE, "--message-file", self.message())
         self.assertTrue(result["rebased"])
@@ -773,6 +778,32 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertEqual(self.git(self.origin, "show", "main:docs/workflows/vault-authoring.md"), "moved rules")
         self.assertIn("Base, as instructed.", self.git(self.origin, "show", f"main:{NOTE}"))
         self.assertEqual(self.refs(), "")
+
+    def note_from_another_machine(self, name="555.tools/Tools-Agent-Zebra.md"):
+        """A cloud session pushes a note with its rebuilt catalogs, the files the vault's hook rebuilds too."""
+        self.second_clone_commits(name, page("atom", "Written elsewhere."))
+        clone = self.base / "clone"
+        subprocess.run([sys.executable, "-B", str(SCRIPT.with_name("knowledge.py")), "--vault", str(clone), "build"],
+                       check=True, stdout=subprocess.PIPE)
+        self.git(clone, "add", ".")
+        self.git(clone, "commit", "-qm", "other: rebuild the catalogs")
+        self.git(clone, "push", "-q", "origin", "HEAD:main")
+
+    def test_land_when_origin_gained_a_note(self):
+        self.prepared_run()
+        self.note_from_another_machine()
+        result = self.ok("land", NOTE, "--message-file", self.message())
+        self.assertTrue(result["level"])
+        self.assertTrue((self.vault / "555.tools/Tools-Agent-Zebra.md").is_file())
+        self.assertIn("Base, as instructed.", self.git(self.origin, "show", f"main:{NOTE}"))
+
+    def test_land_refuses_before_its_commit_when_origin_changed_the_same_note(self):
+        self.prepared_run()
+        self.second_clone_commits(NOTE, page("thesis", "Changed elsewhere."))
+        before = self.fingerprint()
+        self.refused("land", NOTE, "--message-file", self.message(), why="sync: main stays behind")
+        self.assertEqual(self.fingerprint(), before)
+        self.ok("restore", NOTE)
 
     def test_land_refuses_on_a_side_branch(self):
         self.side_branch()

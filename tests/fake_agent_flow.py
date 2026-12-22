@@ -96,7 +96,9 @@ def sync(args, found):
     refuse_off_base()
     git("fetch", "-q", "origin", BASE)
     refuse_foreign(args.own, found)
-    git("merge", "-q", "--ff-only", f"origin/{BASE}")
+    code, _, err = run("git", "merge", "-q", "--ff-only", f"origin/{BASE}")
+    if code:
+        raise Stop(f"sync: {BASE} stays behind origin/{BASE}: {err}")
     found.update(base=BASE, head=git("rev-parse", "HEAD"))
 
 
@@ -116,6 +118,9 @@ def commit(args, found):
     found["commit"] = git("rev-parse", "HEAD")
     held = paths("diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", "HEAD")
     found.update(files=ours, by_hooks=[p for p in held if p not in ours])
+    lost = [p for p in ours if p not in held]
+    if lost:
+        raise Stop(f"commit: {found['commit'][:7]} lacks {', '.join(lost)}; look at it before it is pushed")
 
 
 def send(ref, check, found):

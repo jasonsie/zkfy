@@ -34,9 +34,10 @@ primary checkout, reviewed in the user's editor, then committed and pushed to th
   restore NOTE [--force]             put back every file the snapshot holds, byte for byte, and drop it;
                                      refuses when the note changed after the agent's last edit, unless --force
   land NOTE --message-file F [--backlinks PATH ... --backlinks-message-file G] [--allow-large REASON]
-                                     commit the run's files (the note, the files it tracked; backlinks as a
-                                     second commit), push the commits straight to the base branch, and drop
-                                     the snapshot. After a stop with `commits`, the same command goes on
+                                     bring the base branch level with origin, commit the run's files (the
+                                     note, the files it tracked; backlinks as a second commit), push the
+                                     commits straight to the base branch, and drop the snapshot. After a
+                                     stop with `commits`, the same command goes on
 
 --vault is the primary checkout, never inferred from the current folder. Each subcommand prints one
 JSON object on stdout; a stop also prints its reason on stderr (and a difference, when it has one).
@@ -844,6 +845,8 @@ def land(root, args):
     untracked = [p for p in backlinks if p not in manifest["files"]]
     if untracked:
         raise Refused(f"{', '.join(untracked)} not kept in the run's snapshot; track it before editing it")
+    if not commits:  # a commit made behind origin would rebuild catalogs that origin rebuilt too, and conflict
+        landing.step(root, "sync")
     others, _ = commit_groups(root, note, scope, manifest)
     edited = {note} if changed_lines(head_bytes(root, note), data) else set()
     main = [] if commits else sorted((edited | set(others)) - set(backlinks))

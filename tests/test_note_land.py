@@ -330,6 +330,12 @@ class NoteLandTest(unittest.TestCase):
         self.assertEqual((len(stop["commits"]), self.calls("agent-flow land push")), (1, []))
         self.refused(*self.land(), why="origin lacks")
 
+    def test_a_commit_that_lacks_a_file_is_reported_as_made(self):
+        self.draft()
+        self.hook(self.vault / ".git", "pre-commit", f'git rm -q --cached "{SOURCE}"')
+        stop = self.refused(*self.land(), why="lacks raw/New Source.md")
+        self.assertEqual(stop["commits"], [self.git(self.vault, "rev-parse", "HEAD")])
+
     def test_landing_needs_an_agent_flow_that_can_land(self):
         self.draft()
         for body, why in (("echo '[ERR] Unknown command: land' >&2; echo 'its usage, at length' >&2; exit 2", "Unknown command: land"), (None, "not installed")):

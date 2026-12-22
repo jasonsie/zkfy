@@ -61,6 +61,8 @@ def step(root, name, *args, own=()):
                       f"`agent-flow land`") from None
     if p.returncode:
         reason = result.pop("error")
+        if "commit" in result:  # made, then found wrong: callers tell "nothing was written" by `commits` alone
+            result["commits"] = [*own, result.pop("commit")]
         holders = runs_holding(root, result.get("foreign", ()))
         raise Refused(reason + (f". Finish landing {', '.join(holders)} first" if holders else ""), result)
     return result

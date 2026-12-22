@@ -17,14 +17,15 @@ zkfy automates the process of converting web content, YouTube videos, and raw te
 ### Multi-Phase Pipeline
 
 ```
-INPUT → [VIDEO TRANSCRIPTION] → MARKDOWN GENERATION → ANALYSIS → FORMATTING → CROSS-POLLINATION (PROPOSALS) → VALIDATE → OUTPUT
+INPUT → [VIDEO TRANSCRIPTION] → MARKDOWN GENERATION → ANALYSIS → FORMATTING → CROSS-POLLINATION (PROPOSALS) → VALIDATE → REVIEW GATE → LAND
 ```
 
 1. **Phase 0 (Conditional)**: Extract video transcripts from YouTube/Vimeo
 2. **Phase 1**: Convert content to clean, formatted Markdown
 3. **Phase 2**: Integrate into vault via `zk-note` skill — 4-agent Hybrid Atom/Thesis pipeline (zettelkasten-agent → conceptual-modeler-agent → diagram-agent → obsidian-formatter-agent); spinoff candidates are reported, never saved
-4. **Phase 2.5**: Cross-pollinate — propose backlinks for 5-10 existing related notes (dry run); apply only the ones you approve
-5. **Phase 3**: Validate — run `vault-knowledge lint`, then `vault-knowledge build` to regenerate the catalog
+4. **Phase 2.5**: Cross-pollinate — propose backlinks for 5-10 existing related notes (dry run); none is written yet
+5. **Phase 3**: Validate — run the structural lint on the new note
+6. **Phase 4**: Review gate — the note sits in the vault uncommitted, so you read it in Obsidian; approve lands it as one commit through a pull request merged at once, and writes the backlinks you ticked; discard removes what you name (`note-land`)
 
 ### Six Core Operations (LLM Wiki Pattern)
 
@@ -32,9 +33,10 @@ Each is a skill, invoked by its bare name: `/zkfy:source-to-zk` in Claude Code, 
 
 | Operation | Skill | Description |
 |-----------|-------|-------------|
-| **Ingest** | `source-to-zk` | Source → note → cross-pollinate (proposals) → lint + build |
-| **Clip** | `clip-to-zk` | File a source verbatim as a `Mode: clip` note, images renamed, backlinks proposed |
-| **Query** | `query-to-note` | Search vault → synthesize → file as permanent note → cross-pollinate (proposals) → lint + build |
+| **Ingest** | `source-to-zk` | Source → note in the vault, uncommitted → cross-pollinate (proposals) → lint → review gate → land |
+| **Clip** | `clip-to-zk` | File a source verbatim as a `Mode: clip` note, images renamed, backlinks proposed → review gate → land |
+| **Query** | `query-to-note` | Search vault → synthesize → permanent note in the vault, uncommitted → cross-pollinate (proposals) → lint → review gate → land |
+| **Land** | `note-land` | A new note's review gate: approve → one commit, a pull request merged at once, `main` fast-forwarded; or discard all or part of it. Also picks up a note left pending by an earlier session |
 | **Lint** | `vault-lint` | Detect contradictions, orphans, stale content, concept gaps → proposed fixes applied only on approval |
 | **Reorganize** | `vault-reorg` | Survey → interview → mapping → weave + ledger → apply → stage → confirm commit |
 | **Update** | `note-update` | One note to `main`: `<r:…>` lines in the note, your instruction, a fix you pick or your Obsidian edit → edited in place → one review gate in Obsidian → one commit, pushed |
@@ -56,7 +58,8 @@ Each is a skill, invoked by its bare name: `/zkfy:source-to-zk` in Claude Code, 
 - **Automatic domain detection**: Places notes in correct folders (cs/, web/, ai/, etc.)
 - **Navigation fields**: New notes carry empty `Before`/`Next`; neighbors are never rewired automatically
 - **Diagram generation**: Creates visual aids for complex topics
-- **Cross-pollination**: New notes propose backlinks to existing related notes; you approve what is applied
+- **Cross-pollination**: New notes propose backlinks to existing related notes; you tick them at the review gate and the landing writes them
+- **Local until approved**: a new note, and the source kept with it, stay uncommitted in the vault until you approve; nothing is committed, branched or pushed before that, and `/note-land` lands or discards a note left pending
 - **Vault catalog**: `.claude/index.md` and related catalog files are generated only by `vault-knowledge build`; `.claude/log.md` is frozen history and is no longer written
 - **Semantic linting**: 12 health checks (contradictions, staleness, orphans, missing pages, weak links, concept gaps, cross-ref gaps, Concept-First conformance, Hybrid Mode conformance)
 - **Note updates**: `/note-update [note]` takes one note from "change this" (typed into it as `<r:…>` lines, or given as an instruction) or "I already changed it" to pushed on `main`, edited in place so you review the final version in Obsidian, repoints the heading links the change breaks, and puts every file back on Stop
@@ -355,8 +358,8 @@ The plugin follows agent-setup's `portable-plugin` rules; a feature a CLI cannot
 
 | | Claude Code | Codex | Pi | Antigravity |
 |---|---|---|---|---|
-| Skills (13) | yes, as `/zkfy:<skill>` | yes | yes, as `/skill:<skill>` | yes, as `/<skill>` |
-| `note-update`'s and `note-refresh`'s gates and landing (needs agent-flow's in-place paths; `gh` for a side branch) | yes, gates as dialogs | yes, gates as plain-text replies | yes, gates as plain-text replies | yes, gates as plain-text replies |
+| Skills (14) | yes, as `/zkfy:<skill>` | yes | yes, as `/skill:<skill>` | yes, as `/<skill>` |
+| `note-update`'s, `note-refresh`'s and `note-land`'s gates and landing (needs agent-flow's in-place paths; `gh`; `note-land` also `agent-flow approve`) | yes, gates as dialogs | yes, gates as plain-text replies | yes, gates as plain-text replies | yes, gates as plain-text replies |
 | `vault-knowledge` on PATH | the plugin's `bin/` | a link in `~/.local/bin`, as is the `zkfy-hook` its hooks need | a link in `~/.local/bin` | a link in `~/.local/bin` |
 | Hooks (vault guard, catalog reminder) | yes | yes, from `hooks/codex.json`: agent-setup puts them in `~/.codex/hooks.json`, and you trust them once in `/hooks` (they keep that trust through updates) | yes, through `extensions/zkfy.ts` | yes (`hooks.json`); the reminder arrives with the write's approval, since Antigravity's PostToolUse carries nothing back to the agent |
 | MCP server `notion` | yes (`.mcp.json`) | yes (`.mcp.json`) | yes, `extensions/zkfy.ts` registers it | yes (`mcp_config.json`) |
@@ -406,6 +409,7 @@ zkfy/
 │   ├── vault-index/             # Catalog generation via vault-knowledge build
 │   ├── vault-lint/              # 12 semantic health checks (methods in references/checks.md)
 │   ├── vault-reorg/             # Reorganization passes: interview, weave, unit ledger, apply
+│   ├── note-land/               # A new note's review gate: land it through a pull request, or discard it
 │   ├── note-update/             # One note to main: plan and diff gates, worktree, ship, approve, land check
 │   ├── note-refresh/            # A hand-edited note's tags, diagram and links: refresh gate, landed through note-update
 │   ├── x-learn-study-sop/       # 4-phase study SOP
@@ -414,7 +418,8 @@ zkfy/
 │   ├── knowledge.py             # Scoped vault CLI: search, read, build, lint, reorg
 │   ├── reorg.py                 # Reorganization subcommands: survey, units, plan, ledger, apply
 │   ├── clip_note.py             # clip-to-zk's file operations
-│   └── note_update.py           # note-update's and note-refresh's mechanical steps: resolve, edited, state, snapshot, repoint, land
+│   ├── note_update.py           # note-update's and note-refresh's mechanical steps: resolve, edited, state, snapshot, repoint, land
+│   └── note_land.py             # note-land's mechanical steps: open, track, propose, pending, plan, land, discard
 ├── hooks/
 │   ├── claude.json              # PreToolUse / PostToolUse hooks (Claude Code; named in .claude-plugin/plugin.json)
 │   ├── codex.json               # The same hooks for ~/.codex/hooks.json: commands `~/.local/bin/zkfy-hook ...`

@@ -213,7 +213,11 @@ def uncommitted(manifest):
 def cmd_propose(root, args):
     manifest, entries = read_run(root, args.slug)
     uncommitted(manifest)
-    manifest["proposals"] = proposals.read(root, args.file)
+    found = proposals.read(root, args.file)
+    for proposal in found:
+        if "replace" in proposal:
+            raise Refused(f"proposal {proposal['id']}: a new note adds a line; it replaces none")
+    manifest["proposals"] = found
     write_run(root, manifest, entries)
     return {"slug": args.slug, "proposals": proposals.shown(root, manifest["proposals"])}
 

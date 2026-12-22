@@ -28,13 +28,14 @@ words.
    typed, and what the run did.
 6. **Lines for other notes are tick boxes,** as for a new note: backlinks and a map line, kept as text in the
    snapshot. Each must link the note, and its links must resolve. The landing writes the ticked ones after it
-   is level with origin, and takes them out again when the commit is refused; the snapshot keeps those files
+   is level with origin, and takes them out again when the commit is refused. An update's snapshot keeps those files
    too, so a killed landing is undone by the next command. `scripts/proposals.py` serves both commands.
 7. **One commit** holds the note, the repointed links and the ticked lines.
 8. **Two checks are not tools,** because no landing works without them: a link to a heading that changed is
    repointed, and a new lint issue stops the landing.
 9. **Only what was approved lands.** `review` gives a fingerprint of every file of the run and the proposals.
-   `land` takes the approved one and refuses when anything changed since, as `note-delete` does. It also
+   `land` takes the approved one, brings the branch level with origin, and then refuses when anything
+   changed since, as `note-delete` does. It also
    refuses a note that never had an `edit-check`.
 
 ## Consequences
@@ -44,6 +45,8 @@ words.
 - A bare update of a hand-edited note still lands the edit alone. The gate names the tools that did not run.
 - The skills that make a new note still carry their own briefs. They move to `tools/` with the two create
   doors.
+- A new note's landing that is killed between writing a ticked line and its commit still leaves that line in
+  the other note. The doors give it the same record.
 - `note_update.py` lost `track`, `map-line` and `commits`, and gained `propose` and `review`.
 
 ## Considered options

@@ -35,12 +35,13 @@ primary checkout, reviewed in the user's editor, then committed and pushed to th
   review NOTE                        what the review gate shows: the user's own edit (`typed`) and the run's
                                      (`changes`) as two differences, here and in each other file it changed;
                                      the proposed lines, the lint, the commit's size, `problems` (every
-                                     reason a landing would stop) and the `fingerprint` of it all
+                                     reason a landing would stop), `edit_problems` (the rule breaks the last
+                                     edit-check found, which do not stop it) and the `fingerprint` of it all
   restore NOTE [--force]             put back every file the snapshot holds, byte for byte, and drop it;
                                      refuses when the user typed in one during the run, unless --force
   land NOTE --approved FINGERPRINT --message-file F [--edits IDS] [--allow-large REASON]
-                                     after the user's approve: refuse when the change is no longer the one
-                                     approved, bring the base branch level with origin, add
+                                     after the user's approve: bring the base branch level with origin,
+                                     refuse when the change is no longer the one approved, add
                                      the ticked lines (IDS: all, none, or 1,3), commit them with the note and
                                      the files the run changed as one commit, push it straight to the base
                                      branch, and drop the snapshot. A refused commit takes the ticked lines
@@ -232,12 +233,13 @@ def read_snapshot(root, note):
     """(manifest, {entry: blob id}) of the run under way for `note`, or (None, {}). The manifest is
     {note, head, tools, proposals} and:
       files: {path: entry} as the run found them;  wrote: {path: entry} as the run last left them;
-      agent: the sha256 of the note as edit-check last saw it, kept as the entry `agent`, or None;
+      agent: the sha256 of the note as edit-check last saw it, kept as the entry `agent`, or None, and
+      edit_problems: what it found;
       typed: what the user typed on top of those during the run (typed_during);
       adding: {path: [entry, sha256]} of the notes a landing is writing ticked lines to (take_out_lines)."""
     manifest, entries = read_tree(root, snapshot_ref(note))
     if manifest is not None:  # a snapshot of an older version lacks the newer keys
-        manifest = {"tools": [], "proposals": [], "wrote": {}, "typed": [], "adding": {}, **manifest}
+        manifest = {"tools": [], "proposals": [], "edit_problems": [], "wrote": {}, "typed": [], "adding": {}, **manifest}
     return manifest, entries
 
 
@@ -493,7 +495,7 @@ def cmd_edit_check(root, args):
     left = markers_in(new_data)
     problems += [f"{left} `<r:` marker line(s) left; carry each out and remove it"] if left else []
     entries["agent"] = keep_bytes(root, new_data)
-    manifest["agent"] = sha256(new_data)
+    manifest["agent"], manifest["edit_problems"] = sha256(new_data), problems
     manifest["tools"] = tools_named(",".join([*manifest["tools"], args.tools or ""]))
     write_snapshot(root, note, manifest, entries)
     return {"note": note, "tools": manifest["tools"],
@@ -696,7 +698,8 @@ def cmd_review(root, args):
             "changed_since_agent": "".join(late), "files": {path: two_differences(path) for path in others},
             "fingerprint": fingerprint(root, manifest), "proposals": offered(root, note, manifest), "budget": budget(parsed, scope), "lint": lint,
             "lines": lines, "limit": COMMIT_LINE_LIMIT, "over_limit": lines > COMMIT_LINE_LIMIT,
-            "base": ahead["base"], "problems": [*problems, *ahead["problems"]]}
+            "base": ahead["base"], "problems": [*problems, *ahead["problems"]],
+            "edit_problems": manifest["edit_problems"]}
 
 
 # --- landing ------------------------------------------------------------------------------------------
@@ -709,7 +712,7 @@ def cmd_land(root, args):
 def land(root, args):
     note, _ = note_of(root, args.note)
     manifest, entries = require_snapshot(root, note, landing_it=True)
-    commits, data = commits_of(manifest), K.read_file(root, note)
+    commits = commits_of(manifest)
 
     def record(made):
         manifest["landing"], manifest["adding"] = {"commits": made}, {}
@@ -723,6 +726,10 @@ def land(root, args):
 
     if not commits:
         take_out_lines(root, note, manifest, entries)
+        # Before the commit, since one made behind origin would rebuild catalogs that origin rebuilt too, and
+        # conflict; before the checks, since it takes a while and the user may type meanwhile.
+        landing.step(root, "sync")
+        data = K.read_file(root, note)
         why = unready(note, manifest, data)
         if why:
             raise Refused(why[0])
@@ -738,7 +745,6 @@ def land(root, args):
             why = dead_link(corpus, note, proposal)
             if why:
                 raise Refused(f"proposal {proposal['id']}: {why}")
-        landing.step(root, "sync")  # a commit made behind origin would rebuild catalogs that origin rebuilt too, and conflict
         paths = [*([note] if changed_lines(head_bytes(root, note), data) else []), *run_changes(root, note, manifest)]
         if not paths and not ticked:
             raise Refused(f"{note} and the files the run kept are as HEAD has them; nothing to land")

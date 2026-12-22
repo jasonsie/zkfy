@@ -166,6 +166,8 @@ The user reads `<V>/<N>` in Obsidian. Run `NU review "<N>"` and show, in one gat
   a file's `typed` difference when it has one: the user's own uncommitted edit there.
 - **Lines for other notes:** each of `proposals`, numbered by `id`: the file, and the line it adds or, for
   a map, the line it replaces and the new one. One whose `anchor` is not `ready` is shown as not applicable.
+- **Rule breaks:** each of `edit_problems`, the ones the last `edit-check` found. They do not stop the
+  landing, so the user decides: a profile change they asked for is fine, anything else needs a fix first.
 - **Lint:** the note's remaining issues, in a line each. A `new` one has to be fixed first.
 - **Size:** `lines` against `limit`. When `over_limit` is true, say that the commit is over the
   small-commits limit and that approving allows it.
@@ -214,7 +216,7 @@ NU land "<N>" --approved <fingerprint> --message-file <file> --edits <all | none
 ```
 
 `<fingerprint>` is the one of the `review` the user approved. `--allow-large` when the gate showed
-`over_limit`. It brings `<base>` level with origin, writes the ticked
+`over_limit`. It brings `<base>` level with origin, checks the fingerprint, writes the ticked
 lines, commits everything as one commit with the catalogs the vault's hook rebuilds, checks those, pushes,
 and drops the snapshot.
 

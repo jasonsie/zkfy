@@ -697,6 +697,13 @@ class NoteUpdateTest(unittest.TestCase):
         self.ok("edit-check", NOTE, "--tools", "links")
         self.assertEqual(self.ok("review", NOTE)["tools"], ["links", "metadata"])
 
+    def test_review_repeats_what_edit_check_found(self):
+        self.ok("snapshot", NOTE)
+        self.put(self.vault, NOTE, self.read(NOTE).replace("Type: literature", "Type: literature\nExtra: x"))
+        found = self.ok("edit-check", NOTE)["problems"]
+        self.assertEqual(found, ["frontmatter keys added: Extra"])
+        self.assertEqual(self.ok("review", NOTE)["edit_problems"], found)
+
     def test_a_snapshot_an_older_version_took_still_works(self):
         self.prepared_run()
         ref = self.refs().split()[-1]
@@ -857,6 +864,16 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertEqual(self.fingerprint(), before)
         self.ok(*self.land(NOTE))
         self.assertIn("A late line.", self.git(self.origin, "show", f"main:{NOTE}"), "shown at the next gate, so it lands")
+
+    def test_land_refuses_what_the_user_types_while_it_syncs(self):
+        self.prepared_run()
+        land = self.land(NOTE)
+        tool = self.base / "bin/agent-flow"
+        tool.write_text(tool.read_text().replace(
+            "\nexec ", f'\n[ "$2" = sync ] && echo "Typed meanwhile." >> "{self.vault / NOTE}"\nexec '))
+        before = self.origin_main()
+        self.assertIn("+Typed meanwhile.", self.refused(*land, why="not what was approved")["difference"])
+        self.assertEqual((self.origin_main(), self.git(self.vault, "rev-parse", "HEAD")), (before, before))
 
     def test_land_refuses_a_late_edit_in_a_note_it_repointed(self):
         self.repointed_run()

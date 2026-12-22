@@ -19,34 +19,34 @@ The body is never edited by hand. Every file operation runs through one of three
 
 - `web-clipper` — the web-clipper plugin (2.3 or later); owns clip files: fetching, images, `--adopt`,
   `--release`, `--unadopt`, `--localize`, `--widgets`
-- `CLIP` = `python3 -B <zkfy-root>/scripts/clip_note.py --vault "<W>"`
-- `KNOW` = `python3 -B <zkfy-root>/scripts/knowledge.py --vault "<W>"`
+- `CLIP` = `python3 -B <zkfy-root>/scripts/clip_note.py --vault "<V>"`
+- `KNOW` = `python3 -B <zkfy-root>/scripts/knowledge.py --vault "<V>"`
+
+`NL` = `python3 -B <zkfy-root>/scripts/note_land.py --vault "<V>"` keeps the **run record**: the files this
+run creates in the vault, which stay **uncommitted** until the user approves at the `note-land` skill's
+review gate (`<zkfy-root>/skills/note-land/SKILL.md`, ADR-0009). No worktree, no commit and no push before
+that, and the session runs no git command that changes the vault.
 
 `web-clipper` and `CLIP` take `--json`: read the JSON line and act on the exit code as each step says.
-Run every command from the working checkout `<W>` (`cd "<W>" && …`, `git -C "<W>" …`, `--vault "<W>"`):
+Run every command from the vault's primary checkout `<V>` (`cd "<V>" && …`, `--vault "<V>"`):
 web-clipper resolves relative paths against the current folder, `<C>` and `<D>` below are vault-relative,
-and explicit `<W>` paths avoid relying on hook-injected `Cwd` steering (Antigravity `run_command` has no
-`Cwd` parameter). Never invoke bare `vault-knowledge` for writes (`build`) when `<W> != <V>` — its launcher
-hardcodes `<V>` and dirties the primary checkout. Paths web-clipper reports back are absolute; `CLIP` accepts
-those as they are.
+and explicit `<V>` paths avoid relying on hook-injected `Cwd` steering (Antigravity `run_command` has no
+`Cwd` parameter). Paths web-clipper reports back are absolute; `CLIP` accepts those as they are.
 
 ## Steps
 
-### 1. Vault & Worktree
+### 1. Vault & Run
 
 1. `<V>` is `--vault <root>` when given, else the `vault` value in `~/.config/zkfy/knowledge.json`. Neither →
    stop and say: pass `--vault <root>` or install the `vault-knowledge` binding. Never infer the vault from the
    current folder. Done when `<V>/docs/knowledge/scope.json` exists.
-2. Check `git -C "<V>" config --bool --get worktree-guard.flow`:
-   - **If `true`** (local vault with worktree flow enabled — even when `worktree-guard.inPlace` permits note edits for `note-update`, `clip-to-zk` always isolates new clip notes in a worktree):
-     1. Record baseline `git -C "<V>" status --porcelain` for the Step 11 zero-leak check.
-     2. Derive a short kebab-case `<slug>` (`[a-z0-9-]`, max ~40 chars) from the input without writing any file to `<V>`.
-     3. Create the worktree off `origin`'s default branch before any write, as a command of its own:
-        ```bash
-        agent-flow worktree new docs/clip-<slug> --repo "<V>"
-        ```
-        Store the printed path as `<W>`. Every step below targets `<W>`.
-   - **Otherwise** (cloud session `/opt/ai-plugins`, or non-worktree vault): set `<W> = <V>` and skip Steps 11–12.
+2. Open the run: `NL pending` first (a pending run for this source → go to the `note-land` skill with it
+   instead of clipping again), then derive a short kebab-case `<slug>` (`[a-z0-9-]`, 40 characters at most)
+   and run `NL open <slug>`.
+3. **Cloud session** (`/opt/ai-plugins` exists): no run record and no gate. Skip every `NL` call and step 11,
+   and follow the vault's `AGENTS.md` cloud contract.
+4. If `worktree-guard` refuses a write with "name this work", the vault's in-place paths do not cover that
+   folder (they need the note folders and `raw/*`): stop and name the missing glob.
 
 ### 2. Source kind
 
@@ -68,23 +68,23 @@ Exit 3 lists the notes that already record the source:
 
 ### 4. Capture
 
-- **URL**: `cd "<W>" && web-clipper "<url>" --vault "<W>" --out raw --json`.
+- **URL**: `cd "<V>" && web-clipper "<url>" --vault "<V>" --out raw --json`.
   - `0` → continue.
-  - `5` (some images remote) → run `cd "<W>" && web-clipper --localize "<note>" --vault "<W>" --json` once; keep every URL still remote for the report.
+  - `5` (some images remote) → run `cd "<V>" && web-clipper --localize "<note>" --vault "<V>" --json` once; keep every URL still remote for the report.
   - `2` (bot wall, login, paywall) → ask the user to save the page from their browser, then rerun with `--html <file>`.
   - `3` (a clip already exists) → ask whether to adopt that existing clip; yes → continue with it as the capture.
   - `1` or `4` → stop and show the message.
-- **Existing `raw/` clip (adoption)**: if the file sits only in `<V>/raw/` (untracked from Obsidian Web Clipper) and `<W> != <V>`, copy the clip and its attachment folder (`assets.json` directory) into `<W>` at the same vault-relative paths so `<V>` stays untouched; note the untouched `<V>/raw/` copy in the final report.
-- **Video**: delegate to `<zkfy-root>/agents/video-agent.md` (Task tool, `subagent_type: general-purpose`, prompt: read that file, Mode STRICT, output `<W>/raw/src-<kebab-title>.md`). Any failure aborts the whole run.
-- **File**: `cp` it to `<W>/raw/src-<kebab-title>.md`. The original stays where it is.
-- **Text**: write it to `<W>/raw/src-<kebab-title>.md` with a quoted heredoc (`cat > … <<'EOF'`).
+- **Existing `raw/` clip (adoption)**: the clip in `<V>/raw/` is the capture as it stands. It is the user's file: step 9 keeps it until the note has landed.
+- **Video**: delegate to `<zkfy-root>/agents/video-agent.md` (Task tool, `subagent_type: general-purpose`, prompt: read that file, Mode STRICT, output `<V>/raw/src-<kebab-title>.md`). Any failure aborts the whole run.
+- **File**: `cp` it to `<V>/raw/src-<kebab-title>.md`. The original stays where it is.
+- **Text**: write it to `<V>/raw/src-<kebab-title>.md` with a quoted heredoc (`cat > … <<'EOF'`).
 
 Done when `<C>` exists. For a clip, also keep the capture's attachment folder: `assets_dir` in the clipper's
 JSON summary, or, for an existing `raw/` clip, the folder whose `assets.json` lists the clip's images.
 
 **Scripted blocks.** Obsidian never runs a script, so a capture's scripted blocks (raw HTML holding a
 `<script>`, such as a widget in a README) become static snapshots here, before any later step reads `<C>`
-(ADR-0007). Run `cd "<W>" && web-clipper --widgets "<C>" --dry-run --json` and read `widgets.found`:
+(ADR-0007). Run `cd "<V>" && web-clipper --widgets "<C>" --dry-run --json` and read `widgets.found`:
 
 - `0` → there is no source edit; continue.
 - `1` or more → run the same command without `--dry-run`:
@@ -101,8 +101,8 @@ web-clipper 2.3.
 
 Delegate to `<zkfy-root>/agents/zettelkasten-agent.md` (same Task pattern) with:
 
-- the capture path `<C>` inside `<W>`;
-- the domains from `<W>/docs/knowledge/scope.json` (`domains`: key → folder) and, for each, its existing sub-folders (`find "<W>/<folder>" -type d -not -path '*/.*'`, listed vault-relative);
+- the capture path `<C>` inside `<V>`;
+- the domains from `<V>/docs/knowledge/scope.json` (`domains`: key → folder) and, for each, its existing sub-folders (`find "<V>/<folder>" -type d -not -path '*/.*'`, listed vault-relative);
 - related-note candidates from `KNOW search "<title or concept terms>" --limit 10`;
 - the domain argument, when the user gave one.
 
@@ -147,7 +147,7 @@ needs undoing.
 
 ### 7. Place (clips only)
 
-`cd "<W>" && web-clipper --adopt "<C>" --to "<D>" --vault "<W>" --dry-run --json`, then the same without `--dry-run`. It
+`cd "<V>" && web-clipper --adopt "<C>" --to "<D>" --vault "<V>" --dry-run --json`, then the same without `--dry-run`. It
 copies the note and the renamed images (`<stem of D>-NN-<name>`) and leaves `<C>` in place. Keep the JSON's
 `assets_dir` as `<A>` (null when the clip has no local images). Exit `3` (destination, image folder or an
 earlier adoption exists) or `4` (an image does not match its sha256) → stop and report; nothing was written.
@@ -162,72 +162,68 @@ CLIP format --kind <kind> --source "<D for clips, C otherwise>" --dest "<D>" --o
 ```
 
 After a clean preview, the only expected failure here is exit `2`: the adopted body or renamed images differ
-from the capture. Then undo the adoption with `cd "<W>" && web-clipper --unadopt "<C>" --vault "<W>" --json` (it deletes
+from the capture. Then undo the adoption with `cd "<V>" && web-clipper --unadopt "<C>" --vault "<V>" --json` (it deletes
 only the adopted copy; `<C>` stays) and stop. Exit `6` → keep the note **and** `<C>`, report each issue, skip
 step 9. Any other exit → `--unadopt` the same way, then stop and report.
 
-### 9. Cleanup
+### 9. Record & Cleanup
 
-Only after step 8 exits `0`. A clip → `cd "<W>" && web-clipper --release "<C>" --vault "<W>" --json`. A video, file or text
-capture → `CLIP release "<C>" --json`. Only this run's capture in `<W>` goes; a user's original file is never touched.
+Only after step 8 exits `0`.
+
+1. Record the note in the run: `NL track <slug> "<D>" --note`, and `NL track <slug> "<A>"` when `<A>` is
+   non-null (the folder stands for its images).
+2. Remove the capture:
+   - **A capture this run made** (a URL clip, or a video, file or text capture): a clip →
+     `cd "<V>" && web-clipper --release "<C>" --vault "<V>" --json`; the others → `CLIP release "<C>" --json`.
+   - **An existing `raw/` clip** (the user's file): leave it for now, so a discard can undo the adoption
+     with `--unadopt` and lose nothing. Release it the same way only after `note-land` reports the landing;
+     when git tracks `<C>`, never release it, and say that it stays in `raw/`.
+
+A user's original file outside `raw/` is never touched.
 
 ### 10. Integrate
 
-1. Delegate to `<zkfy-root>/agents/cross-pollinator-agent.md` with the new note in `<W>`, `Vault root: <W>`, the
-   step 5 candidates and `Dry run: true`. Show its proposals; apply only the ones the user approves, strictly inside `<W>`.
-   (If a subagent write inside `<W>` is refused by `worktree-guard`, apply the approved edits from the main session.)
-2. Map suggestions: read the vault's maps (`maps` in `<W>/docs/knowledge/scope.json`) and propose a line and a place for the new
-   note, as in `obsidian-formatter-agent.md` Step 5. Apply only if the user explicitly approves (inside `<W>`); never create a map.
-3. `KNOW lint` (report issues touching the new or edited notes). If worktree flow is active and `git -C "<W>" config --get zkfy.knowledgeHookMode` is `ratchet`, do **not** run `KNOW build` ahead of commit (the ratchet hook builds and stages `<W>/.claude/*` atomically); otherwise run `KNOW build`.
+1. Delegate to `<zkfy-root>/agents/cross-pollinator-agent.md` with the new note, `Vault root: <V>`, the
+   step 5 candidates and `Dry run: true`. Write none of its proposals.
+2. Map suggestions: read the vault's maps (`maps` in `<V>/docs/knowledge/scope.json`) and propose a line and a place for the new
+   note, as in `obsidian-formatter-agent.md` Step 5. Never create a map.
+3. Store the backlinks and the map lines in the run as one list: `NL propose <slug> --file <json>` (the
+   `note-land` skill's "Propose" step gives the format). The user ticks them at the review gate, and the
+   landing writes the ticked ones.
+4. `KNOW lint`: the new note must have no issue. Do **not** run `KNOW build`: the vault's hook generates
+   the catalog at commit.
 
-Failures here are warnings: the note already exists.
+Failures in 1–3 are warnings: the note already exists.
 
-### 11. Commit, Open PR & Verify Zero Leaks (when worktree flow is active)
+### 11. Review gate
 
-Skip Steps 11–12 when `worktree-guard.flow` is not `true` (`<W> = <V>`).
+Run the `note-land` skill for `<slug>`, from its review gate. The user reads `<D>` in Obsidian.
 
-1. **Stage & commit inside `<W>`:**
-   - Remove any stray `.claude/` working-tree edits before staging when `ratchet` mode is active: `git -C "<W>" restore --` any path listed by `git -C "<W>" diff --name-only -- .claude/index.md .claude/index .claude/QUALITY.md .claude/lint-baseline.json`.
-   - Stage `<D>`, `<A>` (if non-null), and any user-approved backlinks/MOC edits (plus `<W>/.claude/*` only if no ratchet hook is active).
-   - Write the commit message outside `<V>` and `<W>` (scratchpad or `mktemp`) per `small-commits` (`docs(<scope>): clip <title>` + `Why:`, `Scope:`, `Verified:` trailers).
-   - **Single commit by default** when staged changes are under 300 lines: `git -C "<W>" commit -F "<msg-file>"`. If staged changes exceed 300 lines, split approved backlinks/MOC into a second commit (for a verbatim clip note whose body alone exceeds 300 lines, stop and ask the user — never bypass hooks on your own).
-2. **Verify catalog freshness in `<W>`:** `KNOW build --check` must return `differences: []`.
-3. **Push, open PR & delete `<W>`:** write the PR body (per the `matt-pr` skill) outside `<V>` and `<W>`, then run:
-   ```bash
-   cd "<W>" && agent-flow ship-pr --title "<PR title>" --body-file "<body-file>"
-   ```
-   Store PR number `<n>` and URL. `ship-pr` runs the vault's Verify block, pushes `docs/clip-<slug>`, opens PR `#<n>`, and deletes `<W>`.
-4. **Zero-Leak Check (mandatory):** confirm `<W>` is absent from `git -C "<V>" worktree list` and `git -C "<V>" status --porcelain` matches the Step 1 baseline. If any file leaked into `<V>`, stop and report the exact paths.
-5. **Wait for user approval:** never run `agent-flow approve <n>` automatically. Present PR `#<n>` and pause for refactors (Step 12) or `approve <n>`.
+- **A revision** touches only the frontmatter and `### Links`: a clip note's body stays verbatim. Track the
+  note again after it.
+- **Approve** lands the run: one commit holding `<D>`, `<A>` and the ticked link edits, pushed as
+  `docs/note-<slug>`, a pull request merged at once. A verbatim clip is often over the commit size limit:
+  the gate says so, and the approve covers it.
+- **Discard** deletes `<D>` and `<A>`. For an adopted existing `raw/` clip, undo the adoption first:
+  `cd "<V>" && web-clipper --unadopt "<C>" --vault "<V>" --json`.
+- **No answer** leaves the run pending for a later session.
 
-### 12. In-PR Refactors (same PR before approval)
-
-When the user requests changes to open PR `#<n>` before approving:
-
-1. `agent-flow worktree pr <n> --repo "<V>"` → `<W_pr>`.
-2. Apply requested edits strictly inside `<W_pr>` (remember: a clip note's body stays verbatim; edit only frontmatter, `### Links`, backlinks, or map lines).
-3. Validate with `python3 -B <zkfy-root>/scripts/knowledge.py --vault "<W_pr>" lint`.
-4. Stage and commit inside `<W_pr>` (`git -C "<W_pr>" add …` + `git -C "<W_pr>" commit -F "<msg-file>"`).
-5. Push onto the **same PR `#<n>`** and delete `<W_pr>`:
-   ```bash
-   cd "<W_pr>" && agent-flow ship-pr
-   ```
-6. Re-run the Step 11 Zero-Leak Check (`<W_pr>` absent, `<V>` unchanged) and wait for approval (`approve <n>`).
+Never run `NL land` before the user's approve. After a landing, release an existing `raw/` clip as step 9
+says.
 
 ## Report
 
 ```
-✅ Clip note filed
-🔀 PR: <PR URL (#n) — awaiting review/refactors or `approve <n>`>   ← when worktree flow is active
+✅ Clip note <landed | discarded | pending review as run <slug>>
+🔀 PR: <PR URL, merged>                                      ← when landed
 📄 Location: <D>
 🧬 Mode: clip
 🖼  Images: <n> saved · <m> left remote: <urls>
 🧩 Source edits: <E, or none> · <each widget warning>
 🔗 Links: <related>
-🔄 Backlinks: <n> proposed · <k> applied (user-approved)
-📑 Map suggestions: <map path + line>
-🧹 Removed: <C> in <W> (and its old image folder)
+🔄 Backlinks: <n> proposed · <k> applied (ticked at the gate)
+📑 Map lines: <map path + line — applied | proposed>
+🧹 Removed: <C> (and its old image folder) | kept: <C>, why
 🧪 Lint: <result>
-📇 Catalog: <verified via ratchet hook & build --check | rebuilt via KNOW build>
-🧹 Worktree & main check: <W removed; V untouched>                  ← when worktree flow is active
+📇 Catalog: <built by the commit hook and verified on HEAD>   ← when landed
 ```

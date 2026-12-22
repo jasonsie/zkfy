@@ -42,7 +42,7 @@ JSON object on stdout; a stop also prints its reason on stderr.
 
 Exit codes: 0 ok · 1 usage, git or environment · 2 refused ("error" says why; a land refused after a
 commit says what it left: "commits", "branch", "pr").
-Python 3.9+: the standard library, note_update.py (git and record storage) and knowledge.py; git; when
+Python 3.9+: the standard library, checkout.py (git and record storage) and knowledge.py; git; when
 landing, agent-flow (`agent-flow land`, through landing.py) and gh, which agent-flow calls.
 """
 from __future__ import annotations
@@ -56,10 +56,10 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import note_update as NU  # noqa: E402  (same folder: git and the record's storage)
+import checkout as C  # noqa: E402  (same folder: git, paths and the record's storage)
 import landing  # noqa: E402  (same folder: the landing's git steps, which agent-flow does)
 
-K, Refused = NU.K, NU.Refused
+K, Refused = C.K, C.Refused
 RECORD = "refs/note-land"  # refs/note-land/<slug>: a tree holding the run's manifest and its files' blobs
 SLUG = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 SLUG_MAX = 40
@@ -78,19 +78,19 @@ def record_ref(slug):
 def read_run(root, slug):
     """(manifest, {entry: blob id}) of a pending run. The manifest is {slug, opened, note, files:
     {path: {entry, sha256, user?}}, proposals, landing}."""
-    manifest, entries = NU.read_tree(root, record_ref(slug))
+    manifest, entries = C.read_tree(root, record_ref(slug))
     if manifest is None:
         raise Refused(f"no run named {slug} is pending")
     return manifest, entries
 
 
 def write_run(root, manifest, entries):
-    NU.write_tree(root, record_ref(manifest["slug"]), manifest, entries)
+    C.write_tree(root, record_ref(manifest["slug"]), manifest, entries)
 
 
 def runs(root):
     """Every pending run's name."""
-    refs = NU.out(root, "for-each-ref", "--format=%(refname)", RECORD).splitlines()
+    refs = C.out(root, "for-each-ref", "--format=%(refname)", RECORD).splitlines()
     return [ref[len(RECORD) + 1:] for ref in refs]
 
 
@@ -101,7 +101,7 @@ def entry_of(path):
 def created_paths(root, value):
     """`value` as the vault-relative paths of files this run may own: there, and unknown to git. A
     folder gives every file under it."""
-    path = NU.vault_relative(root, value)
+    path = C.vault_relative(root, value)
     if path.split("/")[0] in NEVER_OWNED:
         raise Refused(f"{path} is the repo's own; a run never owns it")
     target = K.safe_path(root, path)
@@ -110,7 +110,7 @@ def created_paths(root, value):
     if not found:
         raise Refused(f"no file at {path}")
     for name in found:
-        if NU.git(root, "ls-files", "--error-unmatch", "--", name, check=False).returncode == 0:
+        if C.git(root, "ls-files", "--error-unmatch", "--", name, check=False).returncode == 0:
             raise Refused(f"git already tracks {name}; a run owns only the files it created")
     return found
 
@@ -119,7 +119,7 @@ def recorded(root, manifest, values):
     """The record's files that `values` name: a file itself, or every one under a folder."""
     found = []
     for value in values:
-        path = NU.vault_relative(root, value)
+        path = C.vault_relative(root, value)
         under = [name for name in sorted(manifest["files"]) if name == path or name.startswith(path.rstrip("/") + "/")]
         if not under:
             raise Refused(f"{path} is not in the run's record")
@@ -132,7 +132,7 @@ def state_of(root, path, entry):
     target = K.safe_path(root, path)
     if not target.is_file():
         return "missing"
-    return "same" if NU.sha256(target.read_bytes()) == entry["sha256"] else "changed"
+    return "same" if C.sha256(target.read_bytes()) == entry["sha256"] else "changed"
 
 
 def stage_of(progress):
@@ -151,7 +151,7 @@ def drop(manifest, entries, paths):
 
 def cmd_open(root, args):
     ref = record_ref(args.slug)
-    if NU.read_tree(root, ref)[0] is not None:
+    if C.read_tree(root, ref)[0] is not None:
         raise Refused(f"a run named {args.slug} is pending already: land it, discard it, or pick another name")
     manifest = {"slug": args.slug, "opened": int(time.time()), "note": None, "files": {}, "proposals": [],
                 "landing": {}}
@@ -172,9 +172,9 @@ def cmd_track(root, args):
             raise Refused(f"{sorted(taken)[0]} belongs to the pending run {other}")
     for path in paths:
         data = K.read_file(root, path)
-        entries[entry_of(path)] = NU.keep_bytes(root, data)
+        entries[entry_of(path)] = C.keep_bytes(root, data)
         user = args.user_file or manifest["files"].get(path, {}).get("user", False)
-        manifest["files"][path] = {"entry": entry_of(path), "sha256": NU.sha256(data), **({"user": True} if user else {})}
+        manifest["files"][path] = {"entry": entry_of(path), "sha256": C.sha256(data), **({"user": True} if user else {})}
     if args.note:
         manifest["note"] = paths[0]
     write_run(root, manifest, entries)
@@ -215,8 +215,8 @@ def proposal_of(root, raw, number):
             or len(anchors) != 1:
         raise Refused(f"proposal {number} needs a kind (backlink or map), a one-line text, and either "
                       f"heading or after")
-    path = NU.vault_relative(root, str(raw.get("path") or ""))
-    if NU.git(root, "ls-files", "--error-unmatch", "--", path, check=False).returncode:
+    path = C.vault_relative(root, str(raw.get("path") or ""))
+    if C.git(root, "ls-files", "--error-unmatch", "--", path, check=False).returncode:
         raise Refused(f"proposal {number}: {path} is not a file git tracks; a proposal edits an existing note")
     return {"id": number, "path": path, "kind": raw["kind"], "text": text, anchors[0]: raw[anchors[0]]}
 
@@ -285,10 +285,10 @@ def cmd_plan(root, args):
         note = manifest["note"]
         total = sum(f["lines"] for f in files.values()) + len(manifest["proposals"])
         found.append({"slug": slug, "note": note, "stage": stage_of(manifest["landing"]), "files": files,
-                      "note_sha256": NU.sha256(K.read_file(root, note)) if note and files[note]["state"] != "missing"
+                      "note_sha256": C.sha256(K.read_file(root, note)) if note and files[note]["state"] != "missing"
                       else None,
                       "proposals": [{**p, "anchor": placed(root, p)} for p in manifest["proposals"]],
-                      "lines": total, "limit": NU.COMMIT_LINE_LIMIT, "over_limit": total > NU.COMMIT_LINE_LIMIT})
+                      "lines": total, "limit": C.COMMIT_LINE_LIMIT, "over_limit": total > C.COMMIT_LINE_LIMIT})
     progress = [read_run(root, run["slug"])[0]["landing"] for run in found]
     paths = [path for run in found for path, file in run["files"].items() if file["state"] != "missing"]
     paths += [proposal["path"] for run in found for proposal in run["proposals"]]
@@ -304,10 +304,10 @@ def cmd_discard(root, args):
                                             if path not in named and not entry.get("user"))
     changed = [path for path in doomed if state_of(root, path, manifest["files"][path]) == "changed"]
     if changed and not args.force:
-        now, was = K.read_file(root, changed[0]), NU.kept(root, entries, manifest["files"][changed[0]]["entry"])
+        now, was = K.read_file(root, changed[0]), C.kept(root, entries, manifest["files"][changed[0]]["entry"])
         raise Refused(f"{changed[0]} changed after it was last tracked; deleting it would drop that change. "
                       f"Nothing was deleted",
-                      {"changed": changed, "difference": NU.difference(was, now, "last tracked", changed[0])})
+                      {"changed": changed, "difference": C.difference(was, now, "last tracked", changed[0])})
     deleted = []
     for path in doomed:
         target = K.safe_path(root, path)
@@ -317,7 +317,7 @@ def cmd_discard(root, args):
     left = sorted(set(manifest["files"]) - set(doomed))
     closed = not (args.only and left)
     if closed:
-        NU.git(root, "update-ref", "-d", record_ref(args.slug))
+        C.git(root, "update-ref", "-d", record_ref(args.slug))
     else:
         drop(manifest, entries, doomed)
         write_run(root, manifest, entries)
@@ -340,11 +340,11 @@ def ready(root, manifest, entries, seen):
         if state == "changed" and path != note:
             raise Refused(f"{path} changed after it was last tracked; track it again if the change is meant")
     now = K.read_file(root, note)
-    if NU.sha256(now) not in (manifest["files"][note]["sha256"], seen):
-        was = NU.kept(root, entries, manifest["files"][note]["entry"])
+    if C.sha256(now) not in (manifest["files"][note]["sha256"], seen):
+        was = C.kept(root, entries, manifest["files"][note]["entry"])
         raise Refused(f"{note} changed after the agent's last write; show the change and ask again",
-                      {"changed_since_agent": True, "slug": slug, "sha256": NU.sha256(now),
-                       "difference": NU.difference(was, now, "agent's last write", note)})
+                      {"changed_since_agent": True, "slug": slug, "sha256": C.sha256(now),
+                       "difference": C.difference(was, now, "agent's last write", note)})
 
 
 def chosen(manifest, spec):
@@ -365,7 +365,7 @@ def with_edits(root, proposals):
     changed = {}
     for proposal in proposals:
         path = proposal["path"]
-        if path not in changed and NU.out(root, "status", "--porcelain", "--", path):
+        if path not in changed and C.out(root, "status", "--porcelain", "--", path):
             raise Refused(f"{path} has uncommitted changes, which proposal {proposal['id']} would carry into "
                           f"the commit; commit or restore them, or leave the proposal out")
         first, current = changed.get(path) or (K.read_file(root, path),) * 2
@@ -379,15 +379,15 @@ def with_edits(root, proposals):
 
 def commit_run(root, manifest, entries, edits, message, own, allow_large):
     """One commit: the run's files and the ticked edits. A refusal puts the edited notes back."""
-    changed, before = with_edits(root, edits), NU.out(root, "rev-parse", "HEAD")
+    changed, before = with_edits(root, edits), C.out(root, "rev-parse", "HEAD")
     try:
         for path, (_, new) in changed.items():
-            NU.write_atomic(K.safe_path(root, path), new)
+            C.write_atomic(K.safe_path(root, path), new)
         commit = landing.commit(root, sorted(set(manifest["files"]) | set(changed)), message, own, allow_large)
     except BaseException:
-        if NU.out(root, "rev-parse", "HEAD") == before:
+        if C.out(root, "rev-parse", "HEAD") == before:
             for path, (old, _) in changed.items():
-                NU.write_atomic(K.safe_path(root, path), old)
+                C.write_atomic(K.safe_path(root, path), old)
         raise
     manifest["landing"].update(commit=commit, edits=[p["id"] for p in edits])
     write_run(root, manifest, entries)
@@ -414,7 +414,7 @@ def land(root, args):
     loaded = {slug: read_run(root, slug) for slug in slugs}
     progress = {slug: manifest["landing"] for slug, (manifest, _) in loaded.items()}
     todo = [slug for slug in slugs if not progress[slug].get("commit")]
-    history = NU.out(root, "rev-list", "--reverse", "HEAD").split() if len(todo) < len(slugs) else []
+    history = C.out(root, "rev-list", "--reverse", "HEAD").split() if len(todo) < len(slugs) else []
     order = sorted(set(slugs) - set(todo), key=lambda slug: history.index(progress[slug]["commit"]))
     if not order:  # the proposals go into the notes as origin has them; later, the push catches up with it
         landing.step(root, "sync")
@@ -444,7 +444,7 @@ def land(root, args):
             record(e.data)
         raise
     for slug in slugs:
-        NU.git(root, "update-ref", "-d", record_ref(slug))
+        C.git(root, "update-ref", "-d", record_ref(slug))
     return {"runs": order, **landed}
 
 
@@ -492,11 +492,11 @@ def main(argv=None):
     land.add_argument("--reviewer", metavar="LOGIN", help="the GitHub login that approves; agent-flow keeps it")
     args = parser.parse_args(argv)
     try:
-        root = NU.primary(args.vault)
+        root = C.primary(args.vault)
         code, result = 0, COMMANDS[args.command](root, args)
     except Refused as e:
         code, result = e.code, {**e.data, "error": e.reason}
-    except (K.KnowledgeError, NU.GitError, OSError) as e:
+    except (K.KnowledgeError, C.GitError, OSError) as e:
         code, result = 1, {"error": str(e)}
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     if code:

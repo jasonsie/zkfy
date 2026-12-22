@@ -19,9 +19,9 @@ primary checkout, reviewed in the user's editor, then committed and pushed to th
                                      refs/note-update/<id> (a tree, so git never prunes it), and the tools
                                      the user asked for: links, lint, diagram, metadata, or all
   edit-check NOTE [--adds KEY ...]   the note now against its snapshot: each section same, changed, added or
-                                     removed; frontmatter keys; Src and Link; a clip body; markers left; the
-                                     budget after. Records the note as the agent left it. `problems` lists
-                                     rule breaks
+  [--tools T,...]                    removed; frontmatter keys; Src and Link; a clip body; markers left; the
+                                     budget after. Records the note as the agent left it, and tools the user
+                                     named since the snapshot. `problems` lists rule breaks
   links NOTE                         the inbound links the update breaks, from the ratchet's own issues;
                                      `new` marks one HEAD does not break
   repoint NOTE --rename OLD NEW ...  rewrite the anchor of each broken link to heading OLD as NEW, the
@@ -30,15 +30,17 @@ primary checkout, reviewed in the user's editor, then committed and pushed to th
   propose NOTE --file JSON           replace the lines the run would add to other notes: a list of {path, kind
                                      (backlink or map), text (one line)} with heading (append to that
                                      section), after (insert below that exact line) or, on a map, replace
-                                     (that exact line, whose links the new one keeps). Nothing is written
+                                     (that exact line, whose links the new one keeps). Each line links the
+                                     note, and every link in it resolves. Nothing is written
   review NOTE                        what the review gate shows: the user's own edit (`typed`) and the run's
-                                     (`changes`) as two differences, the other files it changed, the
-                                     proposed lines, the lint, the commit's size, and `problems`: every
-                                     reason a landing would stop
+                                     (`changes`) as two differences, here and in each other file it changed;
+                                     the proposed lines, the lint, the commit's size, `problems` (every
+                                     reason a landing would stop) and the `fingerprint` of it all
   restore NOTE [--force]             put back every file the snapshot holds, byte for byte, and drop it;
-                                     refuses when the note changed after the agent's last edit, unless --force
-  land NOTE --message-file F [--edits IDS] [--allow-large REASON]
-                                     after the user's approve: bring the base branch level with origin, add
+                                     refuses when the user typed in one during the run, unless --force
+  land NOTE --approved FINGERPRINT --message-file F [--edits IDS] [--allow-large REASON]
+                                     after the user's approve: refuse when the change is no longer the one
+                                     approved, bring the base branch level with origin, add
                                      the ticked lines (IDS: all, none, or 1,3), commit them with the note and
                                      the files the run changed as one commit, push it straight to the base
                                      branch, and drop the snapshot. A refused commit takes the ticked lines
@@ -228,9 +230,15 @@ def snapshot_ref(note):
 
 def read_snapshot(root, note):
     """(manifest, {entry: blob id}) of the run under way for `note`, or (None, {}). The manifest is
-    {note, head, tools, files: {path: entry}, agent: sha256 or None, proposals}; the entry `agent` keeps
-    the note as the agent last left it."""
-    return read_tree(root, snapshot_ref(note))
+    {note, head, tools, proposals} and:
+      files: {path: entry} as the run found them;  wrote: {path: entry} as the run last left them;
+      agent: the sha256 of the note as edit-check last saw it, kept as the entry `agent`, or None;
+      typed: what the user typed on top of those during the run (typed_during);
+      adding: {path: [entry, sha256]} of the notes a landing is writing ticked lines to (take_out_lines)."""
+    manifest, entries = read_tree(root, snapshot_ref(note))
+    if manifest is not None:  # a snapshot of an older version lacks the newer keys
+        manifest = {"tools": [], "proposals": [], "wrote": {}, "typed": [], "adding": {}, **manifest}
+    return manifest, entries
 
 
 def write_snapshot(root, note, manifest, entries):
@@ -248,20 +256,50 @@ def require_snapshot(root, note, landing_it=False):
         raise Refused(f"no run is under way for {note}; take its snapshot first")
     if commits_of(manifest) and not landing_it:
         raise Refused(f"{note} is committed already ({commits_of(manifest)[0][:7]}); finish its landing")
+    if manifest["adding"] and not landing_it:
+        with landing.one_at_a_time(root):
+            manifest, entries = read_snapshot(root, note)
+            take_out_lines(root, note, manifest, entries)
     return manifest, entries
 
 
-def keep_files(root, note, paths):
-    """Keep each of `paths`, as it is now, in the run's snapshot, unless it is kept already."""
-    manifest, entries = require_snapshot(root, note)
-    added = [path for path in dict.fromkeys(paths) if path not in manifest["files"]]
-    for path in added:
-        name = f"file-{len(manifest['files'])}"
-        entries[name] = keep_bytes(root, K.read_file(root, path))
-        manifest["files"][path] = name
-    if added:
+def take_out_lines(root, note, manifest, entries):
+    """Take the ticked lines a killed landing left out of the other notes. A note that is committed with
+    its line, or that changed since, stays as it is."""
+    for path, (entry, written) in manifest["adding"].items():
+        now = K.read_file(root, path)
+        if sha256(now) == written and now != head_bytes(root, path):
+            write_atomic(K.safe_path(root, path), kept(root, entries, entry))
+    if manifest["adding"]:
+        manifest["adding"] = {}
         write_snapshot(root, note, manifest, entries)
-    return added
+
+
+def typed_during(root, note, manifest, entries, paths=None):
+    """What the user typed during the run, on top of the agent's last edit of each file (or of `paths`):
+    [{path, since: that edit's blob, difference}]. It is recorded here, before the agent edits again and
+    the two can no longer be told apart; Stop asks before it drops any of it."""
+    left = {**manifest["wrote"], **({note: "agent"} if manifest["agent"] else {})}
+    left = {path: entry for path, entry in left.items() if paths is None or path in paths}
+    found = [t for t in manifest["typed"] if t["since"] != entries.get(left.get(t["path"]))]
+    for path, entry in left.items():
+        old, target = kept(root, entries, entry), K.safe_path(root, path)
+        now = target.read_bytes() if target.is_file() else b""
+        if now != old:
+            found.append({"path": path, "since": entries[entry], "difference": difference(old, now, "agent's last edit", path)})
+    if found != manifest["typed"]:
+        manifest["typed"] = found
+        write_snapshot(root, note, manifest, entries)
+    return found
+
+
+def keep_files(root, manifest, entries, paths):
+    """Keep each of `paths`, as it is now, among the files of the run's snapshot, unless it is kept already."""
+    for path in paths:
+        if path not in manifest["files"]:
+            name = f"file-{len(manifest['files'])}"
+            entries[name] = keep_bytes(root, K.read_file(root, path))
+            manifest["files"][path] = name
 
 
 def cmd_snapshot(root, args):
@@ -271,7 +309,7 @@ def cmd_snapshot(root, args):
         raise Refused(f"a run for {note} is under way already: go on with it, or restore {note} to drop it")
     data, tools = K.read_file(root, note), tools_named(args.tools)
     manifest = {"note": note, "head": out(root, "rev-parse", "HEAD"), "tools": tools, "files": {note: "file-0"},
-                "agent": None, "proposals": []}
+                "agent": None}
     write_snapshot(root, note, manifest, {"file-0": keep_bytes(root, data)})
     return {"note": note, "ref": snapshot_ref(note), "sha256": sha256(data), "markers": markers_in(data), "tools": tools}
 
@@ -288,11 +326,11 @@ def tools_named(value):
 def cmd_restore(root, args):
     note, _ = note_of(root, args.note)
     manifest, entries = require_snapshot(root, note)
-    data = K.read_file(root, note)
-    if manifest["agent"] and sha256(data) != manifest["agent"] and not args.force:
-        raise Refused(f"{note} changed after the agent's last edit; putting it back would drop that change. "
-                      f"Nothing was touched",
-                      {"difference": difference(kept(root, entries, "agent"), data, "agent's last edit", note)})
+    typed = typed_during(root, note, manifest, entries)
+    if typed and not args.force:
+        paths = ", ".join(dict.fromkeys(t["path"] for t in typed))
+        raise Refused(f"you typed in {paths} during the run; putting the snapshot back would drop that. "
+                      f"Nothing was touched", {"difference": "".join(t["difference"] for t in typed)})
     restored = []
     for path, name in sorted(manifest["files"].items()):
         old, target = kept(root, entries, name), K.safe_path(root, path)
@@ -318,11 +356,13 @@ def cmd_state(root, args):
         return {**result, "commits": commits_of(manifest), "next_step": "land",
                 "reason": f"{note} is committed and not on origin yet; land it again"}
     if manifest is not None:
+        manifest, entries = require_snapshot(root, note)
         late = bool(manifest["agent"]) and sha256(data) != manifest["agent"]
+        typed_during(root, note, manifest, entries)
         result["snapshot"] = {"ref": snapshot_ref(note), "files": sorted(manifest["files"]),
                               "agent_edited": bool(manifest["agent"]), "changed_since_agent": late,
                               "tools": manifest["tools"]}
-        result["proposals"] = proposals.shown(root, manifest["proposals"])
+        result["proposals"] = offered(root, note, manifest)
         asked = args.instruction_given or manifest["tools"]
         step = "edit" if markers or (asked and not manifest["agent"]) else "review"
     else:
@@ -439,7 +479,7 @@ def cmd_edit_check(root, args):
     found = section_changes(old, old_data, new, new_data)
     profile = {"before": profile_of(scope, old), "after": profile_of(scope, new)}
     # Mode is the profile: a conversion's new or changed Mode is reported once, as the profile change.
-    # A key a picked case-C fix adds (--adds) is the user's repair, not a backfill.
+    # A key the lint tool adds (--adds) is a repair the user asked for, not a backfill.
     allowed = {"added": {"Mode", *(args.adds or [])}, "removed": {"Mode"}}
     problems = [f"frontmatter keys {how}: {', '.join(k for k in keys[how] if k not in allowed[how])}"
                 for how in ("added", "removed") if [k for k in keys[how] if k not in allowed[how]]]
@@ -454,8 +494,9 @@ def cmd_edit_check(root, args):
     problems += [f"{left} `<r:` marker line(s) left; carry each out and remove it"] if left else []
     entries["agent"] = keep_bytes(root, new_data)
     manifest["agent"] = sha256(new_data)
+    manifest["tools"] = tools_named(",".join([*manifest["tools"], args.tools or ""]))
     write_snapshot(root, note, manifest, entries)
-    return {"note": note,
+    return {"note": note, "tools": manifest["tools"],
             "frontmatter": "same" if frontmatter_block(old_data) == frontmatter_block(new_data) else "changed",
             "keys": keys, "provenance_changed": provenance, "sections": found, "profile": profile,
             "markers_left": left, "budget": budget(new, scope), "problems": problems}
@@ -499,7 +540,7 @@ def rename_anchor(text, renames):
 
 def cmd_repoint(root, args):
     note, _ = note_of(root, args.note)
-    require_snapshot(root, note)
+    manifest, entries = require_snapshot(root, note)
     corpus = K.Corpus(K.Snapshot(root))
     headings = {K.anchor_slug(h) for _, h in corpus.notes[note].headings}
     for _, new in args.rename:
@@ -513,7 +554,10 @@ def cmd_repoint(root, args):
             edits[path].append((line, text, new_text))
         elif status == "anchor":
             left.append({"from": path, "line": line, "link": link})
-    keep_files(root, note, list(edits))  # Stop puts each back
+    others = [path for path in edits if path != note]
+    typed_during(root, note, manifest, entries, others)
+    keep_files(root, manifest, entries, edits)  # Stop puts each back
+    write_snapshot(root, note, manifest, entries)
     originals = {path: K.read_file(root, path) for path in edits}
     for path, changes in edits.items():
         raw = originals[path].decode("utf-8").splitlines(keepends=True)
@@ -534,6 +578,10 @@ def cmd_repoint(root, args):
             write_atomic(K.safe_path(root, path), data)
         raise Refused(f"repointing would leave links broken or point them elsewhere ({sorted(still) or moved}); "
                       f"every file was put back")
+    for path in others:
+        manifest["wrote"][path] = f"wrote-{manifest['files'][path]}"
+        entries[manifest["wrote"][path]] = keep_bytes(root, K.read_file(root, path))
+    write_snapshot(root, note, manifest, entries)
     return {"note": note, "repointed": [{"from": path, "line": line, "old": old, "new": new}
                                         for path, changes in edits.items() for line, old, new in changes],
             "files": sorted(edits), "left": left}
@@ -547,26 +595,69 @@ def run_changes(root, note, manifest):
 
 
 def cmd_propose(root, args):
-    note, _ = note_of(root, args.note)
+    note, scope = note_of(root, args.note)
     manifest, entries = require_snapshot(root, note)
-    found = proposals.read(root, args.file)
-    if any(proposal["path"] == note for proposal in found):
-        raise Refused(f"a proposal is a line for another note; {note} is the run's own, edit it in place")
+    found, corpus = proposals.read(root, args.file), K.Corpus(K.Snapshot(root))
+    for proposal in found:
+        why = misplaced(scope, note, proposal) or dead_link(corpus, note, proposal)
+        if why:
+            raise Refused(f"proposal {proposal['id']}: {why}")
     manifest["proposals"] = found
     write_snapshot(root, note, manifest, entries)
     return {"note": note, "proposals": proposals.shown(root, found)}
 
 
+def misplaced(scope, note, proposal):
+    """Why the proposal's file is not one a line about `note` goes to, or None."""
+    path = proposal["path"]
+    if path == note:
+        return f"it is a line for another note; {note} is the run's own, edit it in place"
+    if proposal["kind"] == "map" and not scope.is_map(path):
+        return f"{path} is not a map"
+    return refusal(scope, path)
+
+
+def dead_link(corpus, note, proposal):
+    """What is wrong with the proposal's links, or None: its line links `note`, and each link in it
+    resolves, or the ratchet hook would refuse the commit after the user's approve."""
+    def links_of(line):
+        parsed = K.Note.parse(proposal["path"], line.encode("utf-8"), corpus.scope)
+        return [(target, *corpus.resolve(target, proposal["path"])) for _, target, _ in parsed.sites]
+
+    links = links_of(proposal["text"])
+    broken = [target for target, status, _ in links if status not in ("ok", "outside")]
+    if broken:
+        return f"its link to {', '.join(broken)} does not resolve"
+    for line in filter(None, (proposal["text"], proposal.get("replace"))):
+        if not any(hits == [note] for _, _, hits in links_of(line)):
+            return f"the line {line!r} does not link {note}"
+    return None
+
+
+def offered(root, note, manifest):
+    """The proposals as the gate shows them: `anchor` also says when a link in one stopped resolving."""
+    if not manifest["proposals"]:
+        return []
+    corpus = K.Corpus(K.Snapshot(root))
+    return [{**proposal, "anchor": dead_link(corpus, note, proposal) or proposal["anchor"]}
+            for proposal in proposals.shown(root, manifest["proposals"])]
+
+
 def unready(note, manifest, data):
-    """Why the note as it stands is not one the user can have approved: a list, empty when it is."""
+    """Why the note as it stands may not land, whatever the user says: a list, empty when it may."""
     left, why = markers_in(data), []
     if left:
         why.append(f"{left} `<r:` marker line(s) are left in {note}; none may land")
     if not manifest["agent"]:
         why.append(f"{note} has not been checked in this run; run edit-check, then show the review gate")
-    elif sha256(data) != manifest["agent"]:
-        why.append(f"{note} changed after the agent's last edit; show the change and ask again")
     return why
+
+
+def fingerprint(root, manifest):
+    """One hash of what the review gate shows and a landing commits: every file of the run as it is now, and
+    the proposals."""
+    files = {path: sha256(K.read_file(root, path)) for path in manifest["files"]}
+    return sha256(json.dumps([files, manifest["proposals"]], sort_keys=True).encode("utf-8"))
 
 
 def lint_of(root, note, paths):
@@ -586,18 +677,24 @@ def cmd_review(root, args):
     data, found = K.read_file(root, note), kept(root, entries, manifest["files"][note])
     head, others = head_bytes(root, note), run_changes(root, note, manifest)
     parsed, lint = K.Note.parse(note, data, scope), lint_of(root, note, others)
+
+    def two_differences(path):
+        before = kept(root, entries, manifest["files"][path])
+        return {"typed": difference(head_bytes(root, path), before, "HEAD", "as the run found it"),
+                "changes": difference(before, K.read_file(root, path), "as the run found it", "now")}
+
     lines = changed_lines(head, data) + sum(others.values())
     lines += sum(2 if "replace" in proposal else 1 for proposal in manifest["proposals"])
     ahead = landing.plan(root, [note, *others, *(proposal["path"] for proposal in manifest["proposals"])])
-    late = manifest["agent"] and sha256(data) != manifest["agent"]
+    current = {entries[name] for name in ("agent", *manifest["wrote"].values()) if name in entries}
+    late = [t["difference"] for t in typed_during(root, note, manifest, entries) if t["since"] in current]
     problems = unready(note, manifest, data) + [f"a new lint issue in {issue['path']}: {issue['rule']} {issue['detail']}"
                                                 for issue in lint if issue["new"]]
     return {"note": note, "profile": profile_of(scope, parsed), "tools": manifest["tools"],
             "typed": difference(head, found, "HEAD", "as the run found it"),
             "changes": difference(found, data, "as the run found it", "now"),
-            "changed_since_agent": difference(kept(root, entries, "agent"), data, "agent's last edit", "now") if late else "",
-            "files": {path: difference(head_bytes(root, path), K.read_file(root, path), "HEAD", "now") for path in others},
-            "proposals": proposals.shown(root, manifest["proposals"]), "budget": budget(parsed, scope), "lint": lint,
+            "changed_since_agent": "".join(late), "files": {path: two_differences(path) for path in others},
+            "fingerprint": fingerprint(root, manifest), "proposals": offered(root, note, manifest), "budget": budget(parsed, scope), "lint": lint,
             "lines": lines, "limit": COMMIT_LINE_LIMIT, "over_limit": lines > COMMIT_LINE_LIMIT,
             "base": ahead["base"], "problems": [*problems, *ahead["problems"]]}
 
@@ -615,22 +712,38 @@ def land(root, args):
     commits, data = commits_of(manifest), K.read_file(root, note)
 
     def record(made):
-        manifest["landing"] = {"commits": made}
+        manifest["landing"], manifest["adding"] = {"commits": made}, {}
+        write_snapshot(root, note, manifest, entries)
+
+    def keep(changed):
+        for number, (path, (old, _)) in enumerate(changed.items()):
+            entries[f"adding-{number}"] = keep_bytes(root, old)
+        manifest["adding"] = {path: [f"adding-{number}", sha256(new)] for number, (path, (_, new)) in enumerate(changed.items())}
         write_snapshot(root, note, manifest, entries)
 
     if not commits:
+        take_out_lines(root, note, manifest, entries)
         why = unready(note, manifest, data)
         if why:
-            late = manifest["agent"] and sha256(data) != manifest["agent"]
-            raise Refused(why[0], {"changed_since_agent": True, "difference": difference(
-                kept(root, entries, "agent"), data, "agent's last edit", note)} if late else {})
+            raise Refused(why[0])
+        if not (args.approved and args.message_file):
+            raise Refused("--approved and --message-file are needed: this update has no commit yet")
+        if fingerprint(root, manifest) != args.approved:
+            typed = typed_during(root, note, manifest, entries)
+            raise Refused(f"the update of {note} is not what was approved any more; show its review again",
+                          {"difference": "".join(t["difference"] for t in typed)})
         message = Path(args.message_file).resolve(strict=True)
-        ticked = proposals.chosen(manifest["proposals"], args.edits)
+        ticked, corpus = proposals.chosen(manifest["proposals"], args.edits), K.Corpus(K.Snapshot(root))
+        for proposal in ticked:
+            why = dead_link(corpus, note, proposal)
+            if why:
+                raise Refused(f"proposal {proposal['id']}: {why}")
         landing.step(root, "sync")  # a commit made behind origin would rebuild catalogs that origin rebuilt too, and conflict
         paths = [*([note] if changed_lines(head_bytes(root, note), data) else []), *run_changes(root, note, manifest)]
         if not paths and not ticked:
             raise Refused(f"{note} and the files the run kept are as HEAD has them; nothing to land")
-        commits = [proposals.commit(root, paths, ticked, message, (), args.allow_large, ours=manifest["files"])]
+        commits = [proposals.commit(root, paths, ticked, message, (), args.allow_large,
+                                    ours=manifest["files"], keep=keep)]
         record(commits)
     try:
         landed = landing.push(root, commits, "--direct")
@@ -665,7 +778,8 @@ def main(argv=None):
     check = sub.add_parser("edit-check")
     check.add_argument("note")
     check.add_argument("--adds", action="append", metavar="KEY",
-                       help="a frontmatter key a picked case-C fix adds; repeatable")
+                       help="a frontmatter key the lint tool adds; repeatable")
+    check.add_argument("--tools", metavar="T,...", help="tools the user named after the snapshot")
     command = sub.add_parser("repoint")
     command.add_argument("note")
     command.add_argument("--rename", nargs=2, action="append", required=True, metavar=("OLD", "NEW"),
@@ -678,7 +792,8 @@ def main(argv=None):
     r.add_argument("--force", action="store_true", help="put the snapshot back even over a later change")
     land = sub.add_parser("land")
     land.add_argument("note")
-    land.add_argument("--message-file", required=True, help="the commit's message")
+    land.add_argument("--approved", metavar="FINGERPRINT", help="the review the user approved")
+    land.add_argument("--message-file", help="the commit's message")
     land.add_argument("--edits", metavar="IDS", help="the proposals the user ticked: all, none (the default), or 1,3")
     land.add_argument("--allow-large", metavar="REASON", help="the user's go for a commit over the size limit")
     args = parser.parse_args(argv)

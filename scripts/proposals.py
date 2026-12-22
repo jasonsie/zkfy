@@ -118,9 +118,11 @@ def with_edits(root, ticked, ours=()):
     return changed
 
 
-def commit(root, paths, ticked, message, own, allow_large, ours=()):
-    """One commit: the run's `paths` and the ticked lines. A refusal puts the edited notes back."""
+def commit(root, paths, ticked, message, own, allow_large, ours=(), keep=lambda changed: None):
+    """One commit: the run's `paths` and the ticked lines. A refusal puts the edited notes back. `keep` is
+    told what is about to be written (as with_edits gives it), and {} once that is put back."""
     changed, before = with_edits(root, ticked, ours), C.out(root, "rev-parse", "HEAD")
+    keep(changed)
     try:
         for path, (_, new) in changed.items():
             C.write_atomic(K.safe_path(root, path), new)
@@ -129,4 +131,5 @@ def commit(root, paths, ticked, message, own, allow_large, ours=()):
         if C.out(root, "rev-parse", "HEAD") == before:
             for path, (old, _) in changed.items():
                 C.write_atomic(K.safe_path(root, path), old)
+            keep({})
         raise

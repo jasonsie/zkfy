@@ -42,7 +42,7 @@ JSON object on stdout; a stop also prints its reason on stderr.
 
 Exit codes: 0 ok · 1 usage, git or environment · 2 refused ("error" says why; a land refused after a
 commit says what it left: "commits", "branch", "pr").
-Python 3.9+: the standard library, checkout.py (git and record storage) and knowledge.py; git; when
+Python 3.9+: the standard library, checkout.py (git and record storage), proposals.py and knowledge.py; git; when
 landing, agent-flow (`agent-flow land`, through landing.py) and gh, which agent-flow calls.
 """
 from __future__ import annotations
@@ -58,6 +58,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import checkout as C  # noqa: E402  (same folder: git, paths and the record's storage)
 import landing  # noqa: E402  (same folder: the landing's git steps, which agent-flow does)
+import proposals  # noqa: E402  (same folder: the lines a run would add to existing notes)
 
 K, Refused = C.K, C.Refused
 RECORD = "refs/note-land"  # refs/note-land/<slug>: a tree holding the run's manifest and its files' blobs
@@ -203,50 +204,6 @@ def cmd_pending(root, args):
 
 # --- proposals: edits of existing notes, written only at landing ----------------------------------------
 
-KINDS = ("backlink", "map")
-HEADING = re.compile(r"#{1,6} ")
-
-
-def proposal_of(root, raw, number):
-    raw = raw if isinstance(raw, dict) else {}
-    anchors = [key for key in ("heading", "after") if raw.get(key)]
-    text = raw.get("text")
-    if raw.get("kind") not in KINDS or not isinstance(text, str) or not text.strip() or "\n" in text \
-            or len(anchors) != 1:
-        raise Refused(f"proposal {number} needs a kind (backlink or map), a one-line text, and either "
-                      f"heading or after")
-    path = C.vault_relative(root, str(raw.get("path") or ""))
-    if C.git(root, "ls-files", "--error-unmatch", "--", path, check=False).returncode:
-        raise Refused(f"proposal {number}: {path} is not a file git tracks; a proposal edits an existing note")
-    return {"id": number, "path": path, "kind": raw["kind"], "text": text, anchors[0]: raw[anchors[0]]}
-
-
-def locate(lines, proposal):
-    """The index in `lines` where the proposal's text goes, or None when the line is there already."""
-    if proposal["text"] in lines:
-        return None
-    anchor = proposal.get("after") or proposal["heading"]
-    found = [i for i, line in enumerate(lines) if line == anchor]
-    if len(found) != 1:
-        raise Refused(f"proposal {proposal['id']}: {proposal['path']} holds the line {anchor!r} "
-                      f"{len(found)} times, not once")
-    if "after" in proposal:
-        return found[0] + 1
-    end = next((i for i in range(found[0] + 1, len(lines)) if HEADING.match(lines[i])), len(lines))
-    while end > found[0] + 1 and not lines[end - 1].strip():  # above the section's trailing blank lines
-        end -= 1
-    return end
-
-
-def placed(root, proposal):
-    """A proposal against its file now: ready, present (the line is there already), or why it cannot go in."""
-    try:
-        lines = K.read_file(root, proposal["path"]).decode("utf-8").split("\n")
-        return "present" if locate(lines, proposal) is None else "ready"
-    except (Refused, OSError, UnicodeDecodeError) as e:
-        return getattr(e, "reason", None) or str(e)
-
-
 def uncommitted(manifest):
     commit = manifest["landing"].get("commit")
     if commit:
@@ -256,15 +213,9 @@ def uncommitted(manifest):
 def cmd_propose(root, args):
     manifest, entries = read_run(root, args.slug)
     uncommitted(manifest)
-    try:
-        raw = json.loads(Path(args.file).read_text(encoding="utf-8"))
-    except ValueError as e:
-        raise Refused(f"{args.file} is not JSON: {e}") from None
-    if not isinstance(raw, list):
-        raise Refused(f"{args.file} must hold a list of proposals")
-    manifest["proposals"] = [proposal_of(root, item, number) for number, item in enumerate(raw, 1)]
+    manifest["proposals"] = proposals.read(root, args.file)
     write_run(root, manifest, entries)
-    return {"slug": args.slug, "proposals": [{**p, "anchor": placed(root, p)} for p in manifest["proposals"]]}
+    return {"slug": args.slug, "proposals": proposals.shown(root, manifest["proposals"])}
 
 
 # --- the review gate's data, and discard --------------------------------------------------------------
@@ -287,7 +238,7 @@ def cmd_plan(root, args):
         found.append({"slug": slug, "note": note, "stage": stage_of(manifest["landing"]), "files": files,
                       "note_sha256": C.sha256(K.read_file(root, note)) if note and files[note]["state"] != "missing"
                       else None,
-                      "proposals": [{**p, "anchor": placed(root, p)} for p in manifest["proposals"]],
+                      "proposals": proposals.shown(root, manifest["proposals"]),
                       "lines": total, "limit": C.COMMIT_LINE_LIMIT, "over_limit": total > C.COMMIT_LINE_LIMIT})
     progress = [read_run(root, run["slug"])[0]["landing"] for run in found]
     paths = [path for run in found for path, file in run["files"].items() if file["state"] != "missing"]
@@ -347,48 +298,8 @@ def ready(root, manifest, entries, seen):
                        "difference": C.difference(was, now, "agent's last write", note)})
 
 
-def chosen(manifest, spec):
-    """The proposals the user ticked: `all`, `none`, or ids as 1,3."""
-    known = {p["id"]: p for p in manifest["proposals"]}
-    if spec in (None, "none"):
-        return []
-    if spec == "all":
-        return list(known.values())
-    ids = [int(x) for x in spec.split(",") if x.strip().isdigit()]
-    if not ids or len(ids) != len(spec.split(",")) or any(i not in known for i in ids):
-        raise Refused(f"--edits {manifest['slug']} {spec}: ids are all, none, or numbers among {sorted(known)}")
-    return [known[i] for i in dict.fromkeys(ids)]
-
-
-def with_edits(root, proposals):
-    """{path: (bytes now, bytes with the ticked lines in)}; nothing is written."""
-    changed = {}
-    for proposal in proposals:
-        path = proposal["path"]
-        if path not in changed and C.out(root, "status", "--porcelain", "--", path):
-            raise Refused(f"{path} has uncommitted changes, which proposal {proposal['id']} would carry into "
-                          f"the commit; commit or restore them, or leave the proposal out")
-        first, current = changed.get(path) or (K.read_file(root, path),) * 2
-        lines = current.decode("utf-8").split("\n")
-        at = locate(lines, proposal)
-        if at is not None:
-            lines.insert(at, proposal["text"])
-            changed[path] = (first, "\n".join(lines).encode("utf-8"))
-    return changed
-
-
 def commit_run(root, manifest, entries, edits, message, own, allow_large):
-    """One commit: the run's files and the ticked edits. A refusal puts the edited notes back."""
-    changed, before = with_edits(root, edits), C.out(root, "rev-parse", "HEAD")
-    try:
-        for path, (_, new) in changed.items():
-            C.write_atomic(K.safe_path(root, path), new)
-        commit = landing.commit(root, sorted(set(manifest["files"]) | set(changed)), message, own, allow_large)
-    except BaseException:
-        if C.out(root, "rev-parse", "HEAD") == before:
-            for path, (old, _) in changed.items():
-                C.write_atomic(K.safe_path(root, path), old)
-        raise
+    commit = proposals.commit(root, manifest["files"], edits, message, own, allow_large)
     manifest["landing"].update(commit=commit, edits=[p["id"] for p in edits])
     write_run(root, manifest, entries)
 
@@ -418,10 +329,10 @@ def land(root, args):
     order = sorted(set(slugs) - set(todo), key=lambda slug: history.index(progress[slug]["commit"]))
     if not order:  # the proposals go into the notes as origin has them; later, the push catches up with it
         landing.step(root, "sync")
-    ticked = {slug: chosen(loaded[slug][0], edits.get(slug)) for slug in todo}
+    ticked = {slug: proposals.chosen(loaded[slug][0]["proposals"], edits.get(slug)) for slug in todo}
     for slug in todo:
         ready(root, *loaded[slug], seen.get(slug))
-        with_edits(root, ticked[slug])
+        proposals.with_edits(root, ticked[slug])
     for slug in todo:
         commit_run(root, *loaded[slug], ticked[slug], messages[slug], [progress[s]["commit"] for s in order], args.allow_large)
         order.append(slug)

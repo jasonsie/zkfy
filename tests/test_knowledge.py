@@ -214,6 +214,21 @@ class VaultTest(unittest.TestCase):
         for name in stale:
             self.assertIn(name, last)
 
+    def test_build_check_can_read_the_commit_a_landing_is_about_to_push(self):
+        self.initialize_catalog()
+        self.put("333.ai/AI-Harness.md", note("Committed without a rebuild."))
+        self.git("commit", "-qnam", "a hook was skipped")
+        c = self.corpus()
+        k.write_outputs(c.snapshot, c.outputs())  # the files on disk are fresh; the commit is not
+        tool = Path(__file__).parents[1] / "scripts/knowledge.py"
+
+        def build(*args):
+            return subprocess.run([sys.executable, "-B", str(tool), "--vault", str(self.root), "build", *args],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertEqual(build("--check").returncode, 0)
+        self.assertEqual(build("--check", "--snapshot", "head").returncode, 1)
+        self.assertIn("needs --check", build("--snapshot", "head").stderr)
+
     def initialize_catalog(self):
         c = self.corpus()
         k.write_outputs(c.snapshot, c.outputs())

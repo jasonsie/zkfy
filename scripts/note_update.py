@@ -75,18 +75,14 @@ def _load_knowledge():
 
 
 K = sys.modules.get("knowledge") or _load_knowledge()
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import landing  # noqa: E402  (same folder; it takes the knowledge module loaded above)
+
+Refused = landing.Refused
 
 COMMIT_LINE_LIMIT = 300  # the small-commits hook's limit on one commit's changed lines
 MARKER = re.compile(rb"^[ \t]*<r:", re.M)  # a line the user typed as an instruction to the run
 SNAPSHOT = "refs/note-update"  # refs/note-update/<id>: a tree holding the run's manifest and kept blobs
-
-
-class Refused(Exception):
-    """A step's rule said no; nothing was changed. `data` joins the JSON beside the reason."""
-
-    def __init__(self, reason, data=None, code=2):
-        super().__init__(reason)
-        self.reason, self.data, self.code = reason, data or {}, code
 
 
 class GitError(Exception):

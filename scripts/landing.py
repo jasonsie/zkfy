@@ -1,0 +1,105 @@
+"""zkfy's side of a landing. Every git step that commits, pushes, opens a pull request or moves the base
+branch is agent-flow's (`agent-flow land`, docs/ADR/0010-landing-through-agent-flow.md); this module calls
+it for note_land.py and note_update.py, and adds what only zkfy knows: the vault's own check, which files
+the ratchet hook may add to a commit, and which run a commit belongs to.
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+
+try:
+    import fcntl
+except ImportError:  # Windows: landings there are not kept apart
+    fcntl = None
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import knowledge as K  # noqa: E402  (same folder)
+
+RECORDS = ("refs/note-land", "refs/note-update")  # each ref: a tree whose manifest.json may name its commits
+
+
+class Refused(Exception):
+    """A step's rule said no. `data` joins the JSON beside the reason."""
+
+    def __init__(self, reason, data=None, code=2):
+        super().__init__(reason)
+        self.reason, self.data, self.code = reason, data or {}, code
+
+
+@contextmanager
+def one_at_a_time(root):
+    """One landing in a vault at a time, a note's or an update's: each moves the base branch, over several
+    agent-flow steps that lock only themselves."""
+    with open(root / ".git" / "zkfy-land.lock", "w") as stream:
+        try:
+            if fcntl:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Refused("another landing is running in this vault; land again when it ends") from None
+        yield
+
+
+def step(root, name, *args, own=()):
+    """The result of one `agent-flow land` step; its refusal is raised with what exists by then."""
+    exe = shutil.which("agent-flow")
+    if not exe:
+        raise Refused("agent-flow is not installed; a landing needs its `agent-flow land`")
+    owned = [word for commit in own for word in ("--own", commit)]
+    p = subprocess.run([exe, "land", name, "--repo", str(root), *owned, *map(str, args)],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        result = json.loads(p.stdout)
+    except ValueError:
+        said = (p.stderr.strip().splitlines() or [f"exit {p.returncode}"])[0]
+        raise Refused(f"agent-flow land {name} gave no result ({said}); a landing needs an agent-flow with "
+                      f"`agent-flow land`") from None
+    if p.returncode:
+        reason = result.pop("error")
+        holders = runs_holding(root, result.get("foreign", ()))
+        raise Refused(reason + (f". Finish landing {', '.join(holders)} first" if holders else ""), result)
+    return result
+
+
+def runs_holding(root, commits):
+    """The pending runs, by name, that made any of `commits`."""
+    def git(*args):
+        return subprocess.run(["git", "-C", str(root), *args], stdout=subprocess.PIPE, check=True).stdout.decode("utf-8")
+    found = []
+    for ref in git("for-each-ref", "--format=%(refname)", *RECORDS).splitlines() if commits else ():
+        manifest = json.loads(git("cat-file", "blob", f"{ref}:manifest.json"))
+        landing = manifest.get("landing") or {}
+        if {landing.get("commit"), *landing.get("commits", ())} & set(commits):
+            found.append(manifest.get("slug") or manifest["note"])
+    return sorted(found)
+
+
+def plan(root, paths, own=(), branch=None):
+    """What a landing of `paths` would meet. An agent-flow that cannot land is a problem like any other."""
+    try:
+        return step(root, "plan", *(("--pr", branch) if branch else ()), "--", *paths, own=own)
+    except Refused as e:
+        return {"base": None, "branch": branch, "problems": [e.reason]}
+
+
+def commit(root, paths, message_file, own=(), allow_large=None):
+    """One commit of exactly `paths`; its id. The ratchet hook may add the catalogs it rebuilds, nothing else."""
+    large = ("--allow-large", allow_large) if allow_large else ()
+    made = step(root, "commit", "-F", message_file, *large, "--", *paths, own=own)
+    stray = [path for path in made["by_hooks"] if not K.owned_path(path)]
+    if stray:
+        raise Refused(f"commit {made['commit'][:7]} also holds {', '.join(stray)}, which a hook added; nothing was "
+                      f"pushed: look at it with git show --stat {made['commit'][:7]}", {"commits": [*own, made["commit"]]})
+    return made["commit"]
+
+
+def push(root, commits, *ending):
+    """These commits to origin, `ending` saying how, after the vault's Verify on what is pushed."""
+    check = shlex.join([sys.executable, "-B", str(Path(K.__file__).resolve()), "--vault", str(root),
+                        "build", "--check", "--snapshot", "head"])
+    return step(root, "push", *ending, "--check", check, "--", *commits)

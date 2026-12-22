@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -35,7 +36,8 @@ class VaultKnowledgeTest(unittest.TestCase):
         code, out, err = self.run_cmd("bind", "--vault", str(self.vault))
         self.assertEqual((code, err), (0, ""), out)
         binding = json.loads(self.config.read_text())
-        self.assertEqual(set(binding), {"python", "vault"})
+        self.assertEqual(set(binding), {"python", "tool", "vault"})
+        self.assertEqual(binding["tool"], str(LAUNCHER.parents[1] / "scripts" / "knowledge.py"))
         self.assertEqual(binding["vault"], str(self.vault.resolve()))
         self.assertTrue(Path(binding["python"]).exists(), binding["python"])
         self.assertIn("written", out)
@@ -43,6 +45,35 @@ class VaultKnowledgeTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("unchanged", out)
         self.assertNotIn("written", out)
+
+    def test_binds_a_tool_path_that_outlives_an_update(self):
+        # agent-setup's layout: ~/.local/bin link -> current/ (a folder link) -> one folder per release
+        share = Path(self.tmp.name) / "share"
+        for release in ("1.0", "2.0"):
+            for name in ("bin/vault-knowledge", "scripts/knowledge.py"):
+                target = share / release / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(LAUNCHER.parents[1] / name, target)
+        current = share / "current"
+        current.symlink_to("1.0")
+        self.link.unlink()
+        self.link.symlink_to(current / "bin/vault-knowledge")
+        code, _, err = self.run_cmd("bind", "--vault", str(self.vault))
+        self.assertEqual(code, 0, err)
+        tool = Path(json.loads(self.config.read_text())["tool"])
+        self.assertEqual(tool, current / "scripts/knowledge.py")
+        current.unlink()
+        current.symlink_to("2.0")
+        shutil.rmtree(share / "1.0")
+        self.assertTrue(tool.is_file())
+        self.assertIn("unchanged", self.run_cmd("bind", "--vault", str(self.vault))[1])
+
+    def test_bind_adds_the_tool_to_a_binding_without_one(self):
+        self.run_cmd("bind", "--vault", str(self.vault))
+        binding = json.loads(self.config.read_text())
+        self.config.write_text(json.dumps({k: v for k, v in binding.items() if k != "tool"}))
+        self.assertIn("written", self.run_cmd("bind", "--vault", str(self.vault))[1])
+        self.assertEqual(json.loads(self.config.read_text()), binding)
 
     def test_runs_the_tool_through_the_link(self):
         self.run_cmd("bind", "--vault", str(self.vault))

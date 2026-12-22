@@ -2,7 +2,7 @@
 written only when the run lands with the ones the user ticked.
 
 A proposal is {id, path, kind (backlink or map), text (one line)} and its place: `heading` appends to that
-section, `after` inserts below that exact line.
+section, `after` inserts below that exact line, `replace` puts the text in place of that exact map line.
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import landing  # noqa: E402  (same folder: the commit, which agent-flow makes)
 
 K, Refused = C.K, C.Refused
 KINDS = ("backlink", "map")
+PLACES = ("heading", "after", "replace")
 HEADING = re.compile(r"#{1,6} ")
 
 
@@ -33,27 +34,40 @@ def read(root, file):
 
 def proposal_of(root, raw, number):
     raw = raw if isinstance(raw, dict) else {}
-    anchors = [key for key in ("heading", "after") if raw.get(key)]
+    places = [key for key in PLACES if raw.get(key)]
     text = raw.get("text")
     if raw.get("kind") not in KINDS or not isinstance(text, str) or not text.strip() or "\n" in text \
-            or len(anchors) != 1:
+            or len(places) != 1:
         raise Refused(f"proposal {number} needs a kind (backlink or map), a one-line text, and either "
-                      f"heading or after")
+                      f"heading, after or replace")
+    if "replace" in places:
+        if raw["kind"] != "map":
+            raise Refused(f"proposal {number}: only a map line is replaced; a backlink is a line of its own")
+        if linked(raw["replace"]) != linked(text):
+            raise Refused(f"proposal {number}: a map line keeps the links it had, and gains none")
     path = C.vault_relative(root, str(raw.get("path") or ""))
     if C.git(root, "ls-files", "--error-unmatch", "--", path, check=False).returncode:
         raise Refused(f"proposal {number}: {path} is not a file git tracks; a proposal edits an existing note")
-    return {"id": number, "path": path, "kind": raw["kind"], "text": text, anchors[0]: raw[anchors[0]]}
+    return {"id": number, "path": path, "kind": raw["kind"], "text": text, places[0]: raw[places[0]]}
+
+
+def linked(line):
+    """The names of the notes `line` links, aliases and headings left out."""
+    wiki = {m[1].partition("|")[0].rstrip("\\").partition("#")[0].strip() for m in K.WIKI.finditer(line)}
+    return wiki | {m[1].partition("#")[0] for m in K.MDLINK.finditer(line)}
 
 
 def locate(lines, proposal):
     """The index in `lines` where the proposal's text goes, or None when the line is there already."""
     if proposal["text"] in lines:
         return None
-    anchor = proposal.get("after") or proposal["heading"]
+    anchor = next(proposal[key] for key in PLACES if key in proposal)
     found = [i for i, line in enumerate(lines) if line == anchor]
     if len(found) != 1:
         raise Refused(f"proposal {proposal['id']}: {proposal['path']} holds the line {anchor!r} "
                       f"{len(found)} times, not once")
+    if "replace" in proposal:
+        return found[0]
     if "after" in proposal:
         return found[0] + 1
     end = next((i for i in range(found[0] + 1, len(lines)) if HEADING.match(lines[i])), len(lines))
@@ -86,26 +100,27 @@ def chosen(proposals, spec):
     return [known[i] for i in dict.fromkeys(ids)]
 
 
-def with_edits(root, ticked):
-    """{path: (bytes now, bytes with the ticked lines in)}; nothing is written."""
+def with_edits(root, ticked, ours=()):
+    """{path: (bytes now, bytes with the ticked lines in)}; nothing is written. `ours` are files the run
+    itself changed, whose uncommitted edits land with it anyway."""
     changed = {}
     for proposal in ticked:
         path = proposal["path"]
-        if path not in changed and C.status_of(root, path):
+        if path not in changed and path not in ours and C.status_of(root, path):
             raise Refused(f"{path} has uncommitted changes, which proposal {proposal['id']} would carry into "
                           f"the commit; commit or restore them, or leave the proposal out")
         first, current = changed.get(path) or (K.read_file(root, path),) * 2
         lines = current.decode("utf-8").split("\n")
         at = locate(lines, proposal)
         if at is not None:
-            lines.insert(at, proposal["text"])
+            lines[at:at + ("replace" in proposal)] = [proposal["text"]]
             changed[path] = (first, "\n".join(lines).encode("utf-8"))
     return changed
 
 
-def commit(root, paths, ticked, message, own, allow_large):
+def commit(root, paths, ticked, message, own, allow_large, ours=()):
     """One commit: the run's `paths` and the ticked lines. A refusal puts the edited notes back."""
-    changed, before = with_edits(root, ticked), C.out(root, "rev-parse", "HEAD")
+    changed, before = with_edits(root, ticked, ours), C.out(root, "rev-parse", "HEAD")
     try:
         for path, (_, new) in changed.items():
             C.write_atomic(K.safe_path(root, path), new)

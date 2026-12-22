@@ -214,13 +214,17 @@ The options: Approve (Recommended), plus Approve with the map line when one is p
      edit, or for any of `landing.problems` (step 4). For a change after the agent's edit, show the
      `difference` at the review gate again.
    - **Otherwise, in order:**
-     1. It commits the note and the run's other files. The vault's ratchet hook checks them and adds its
+     1. It brings `<base>` level with origin. It stops here, with nothing written, when origin changed `<N>`
+        too.
+     2. It commits the note and the run's other files. The vault's ratchet hook checks them and adds its
         catalogs.
-     2. It puts the commit on top of `origin/<base>` when that moved, and verifies the catalogs in it.
-     3. It pushes the commit to `<base>`.
+     3. It verifies the catalogs in the commit and pushes it to `<base>`.
      4. It drops the snapshot.
    - **Exit 2 with `commits` in the result:** those commits exist and were not pushed. Report them and the
-     error; never undo them. Once the cause is fixed, the same command goes on from there.
+     error; never undo them. Once the cause is fixed, the same command goes on from there. When the error
+     is `rebase: …`, origin gained a note meanwhile and both changed the catalogs: running it again does not
+     help. Say so, and that `<base>` has to be rebased and the catalogs rebuilt by hand; do not try it
+     yourself.
 
 ### 9. Report
 

@@ -26,7 +26,9 @@ archive tag and the merge.
 2. **Two endings.** A new note lands through a pull request that is reviewed, tagged and merged at once. An
    update goes straight to the base branch: no branch, no pull request, no tag.
 3. **One set of rules for both.** A landing starts from the base branch, takes only its own commits along,
-   goes on after a stop with the same command, and runs one at a time per vault.
+   goes on after a stop with the same command, and runs one at a time per vault. It brings the base branch
+   level with origin before its commit: the ratchet hook rebuilds the catalogs in that commit, and a commit
+   made behind origin would conflict with the catalogs origin rebuilt.
 4. **zkfy keeps what only it knows.** That is: which files belong to a run, the ticked proposals, the
    catalog check, and which files the ratchet hook may add to a commit. It hands the catalog check to
    `agent-flow land push`, which runs it on the commits it is about to push, again after a rebase.
@@ -37,6 +39,9 @@ archive tag and the merge.
 
 ## Consequences
 
+- Known gap: a landing that stopped after its commit can meet a newer note on origin when it is run again.
+  When both changed the same catalog file, the rebase conflicts and the landing stops again. The commit is
+  safe, and someone has to rebase the base branch and rebuild the catalogs by hand.
 - An update no longer lands from a side branch. Switch the vault to its base branch first.
 - An update no longer pushes other unpushed commits on the base branch. Push or drop them first.
 - `note_update.py land` reports `base`, `commits`, `rebased` and `level`. `branch`, `pushed`, `merged_via`

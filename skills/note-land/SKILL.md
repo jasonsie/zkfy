@@ -159,7 +159,9 @@ Refusals:
   message and land again.
 - **After a commit** (`commits`, `branch`, `pr` in the result): those exist. Report them and the error,
   never undo them, and land again once the cause is fixed: the done stages are skipped. The ids in
-  `commits` change when the commit was put on top of a moved `<base>`.
+  `commits` change when the commit was put on top of a moved `<base>`. When the error is `rebase: …`,
+  origin gained a note meanwhile and both changed the catalogs: landing again does not help. Say so, and
+  that `<base>` has to be rebased and the catalogs rebuilt by hand; do not try it yourself.
 
 **Several runs as one pull request.** When the user approves several pending runs together, show each
 run's gate data in one gate, then pass `--run <slug> <message-file>` once per run, in the order they

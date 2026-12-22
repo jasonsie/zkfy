@@ -119,6 +119,14 @@ _Avoid_: move, sync, apply
 The last step after the merge: the primary checkout is fast-forwarded only when its copy of the target note is clean, byte-identical to what merged, or byte-identical to a version the merge brought, which a later commit in it superseded (that copy is then brought to the merged version); a copy edited again is refused with the difference and left alone.
 _Avoid_: pull, cleanup, sync
 
+### Note delete
+
+**Outcome**:
+What a delete does to one line that links the deleted note: the line is dropped, keeps its words without the link, is repointed at another note, or is replaced by a line the user gave.
+_Avoid_: fate, action, resolution
+
+### New note
+
 **Run**:
 One new note being made, from its first file written into the vault until it is landed or discarded.
 _Avoid_: job, session, task

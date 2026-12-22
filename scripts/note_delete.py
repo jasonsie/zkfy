@@ -1,0 +1,447 @@
+#!/usr/bin/env python3
+"""The mechanical steps of the note-delete skill: one note leaves the vault, with every link to it, as one
+commit pushed to the base branch. Nothing in the vault changes before the user's approve.
+
+  deleted                            `deleted`: the notes the user deleted in the primary checkout and has
+                                     not committed; `unfinished`: those a stopped landing committed, which
+                                     `land NOTE` alone finishes
+  plan NOTE [choices]                what the gate shows: each line that links NOTE and what it becomes, the
+                                     images only NOTE shows, `ambiguous` links that could mean it, the
+                                     commit's size, `problems` that would stop the landing, and a
+                                     `fingerprint` of the whole change
+  land NOTE [choices] --approved FINGERPRINT --message-file F [--allow-large REASON]
+                                     after the user's approve: bring the base branch level with origin,
+                                     refuse when the change is no longer the one approved, make it, commit
+                                     it and push. A refused commit puts every file back. After a stop with
+                                     `commits`, `land NOTE` goes on, in any session
+
+The choices, each naming a link by its `id` in `plan`; a link with none gets the outcome `plan` shows:
+  --drop ID              the line goes; a frontmatter field stays, empty
+  --unlink ID            the line stays, with the link's words in its place
+  --repoint ID OTHER     the link leads to the note OTHER; a heading OTHER lacks is left out, and
+                         `repeats` says that the file links OTHER already
+  --text ID LINE         LINE takes the line's place
+  --images               the images only NOTE shows go too
+
+NOTE is the exact vault-relative path, there or already deleted by the user. --vault is the primary
+checkout, never inferred from the current folder. Each subcommand prints one JSON object on stdout; a stop
+also prints its reason on stderr.
+
+Exit codes: 0 ok · 1 usage, git or environment · 2 refused ("error" says why).
+Python 3.9+: the standard library, note_update.py, knowledge.py and reorg.py; git; agent-flow
+(`agent-flow land`, through landing.py) when landing.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import re
+import sys
+from urllib.parse import quote, unquote
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import note_update as NU  # noqa: E402  (same folder: git, the note's path rules, the record's storage)
+import landing  # noqa: E402  (same folder: the landing's git steps, which agent-flow does)
+import reorg  # noqa: E402  (same folder: what a list line and a code span are)
+
+K, Refused = NU.K, NU.Refused
+RECORD = "refs/note-delete"  # refs/note-delete/<id>: the commit of a delete that is not on origin yet
+NAVIGATION = re.compile(r"\s*(Before|Next):")
+
+
+class Proposed:
+    """A snapshot of the vault with `files` in place of what it holds; None stands for a deleted file."""
+
+    def __init__(self, snapshot, files):
+        self.snapshot, self.files = snapshot, files
+        self.root, self.scope = snapshot.root, snapshot.scope
+
+    def paths(self):
+        kept = set(self.snapshot.paths()) - set(self.files)
+        return sorted(kept | {path for path, data in self.files.items() if data is not None and self.scope.eligible(path)})
+
+    def read(self, name):
+        return self.files[name] if name in self.files else self.snapshot.read(name)
+
+
+# --- the note -------------------------------------------------------------------------------------------
+
+def spelled(root, value):
+    """The note's path as the vault has it, for a note that may be gone already."""
+    return NU.note_path(root, K.Snapshot(root).scope, value)
+
+
+def target(root, value):
+    """(note, its bytes) of the committed note `value`, a map left out."""
+    scope = K.Snapshot(root).scope
+    note = spelled(root, value)
+    if scope.is_map(note) or note in scope.files:
+        raise Refused(f"{note} is a map, which the vault's scope policy names; delete it by hand")
+    if NU.status_of(root, note) == "??":
+        raise Refused(f"{note} has not landed yet; discard it with the note-land skill")
+    if not NU.blob(root, "HEAD", note):
+        raise Refused(f"no note at {note}")
+    return note, held(root, note)
+
+
+def held(root, path):
+    """The bytes of a file git tracks, from HEAD once the user has deleted it."""
+    return K.read_file(root, path) if K.safe_path(root, path).is_file() else NU.head_bytes(root, path)
+
+
+def cmd_deleted(root, args):
+    scope = K.Snapshot(root).scope
+    gone = NU.git(root, "ls-files", "--deleted", "-z").stdout.decode("utf-8").split("\0")
+    refs = NU.out(root, "for-each-ref", "--format=%(refname)", RECORD).splitlines()
+    return {"deleted": sorted(path for path in gone if path and scope.eligible(path) and not scope.is_map(path)),
+            "unfinished": sorted(NU.read_tree(root, ref)[0]["note"] for ref in refs)}
+
+
+# --- the links to it ------------------------------------------------------------------------------------
+
+def link_target(match):
+    """The target a wiki or Markdown link's match names, anchor included."""
+    return match[1].partition("|")[0].strip() if match[0].endswith("]]") else unquote(match[1])
+
+
+def leads_to(note):
+    return lambda status, hits: hits == [note] and status in ("ok", "anchor")
+
+
+def links_in(corpus, path, wanted):
+    """[(line number, line, its links that `wanted(status, hits)` takes)]: prose and frontmatter, code left out."""
+    note, lines = corpus.notes[path], corpus.snapshot.read(path).decode("utf-8").splitlines()
+    first = note.lines[0][0] if note.lines else len(lines) + 1
+    prose = {number for number, _ in K.prose_lines(note.lines)}
+    found = []
+    for number, line in enumerate(lines, 1):
+        if number >= first and number not in prose:
+            continue
+        code = reorg.inline_code_spans(line) if number >= first else []
+        patterns = (K.WIKI, K.MDLINK) if number >= first else (K.WIKI,)
+        links = [m for pattern in patterns for m in pattern.finditer(line)
+                 if not any(a <= m.start() < b for a, b in code) and wanted(*corpus.resolve(link_target(m), path))]
+        if links:
+            found.append((number, line, sorted(links, key=lambda m: m.start())))
+    return found
+
+
+def words(match):
+    """What a reader sees of a link; an embedded note shows no words of its own."""
+    if not match[0].endswith("]]"):
+        return match[0][1:match[0].rindex("](")]
+    name, _, alias = match[1].partition("|")
+    if match[0].startswith("!"):
+        return ""
+    return alias or PurePosixPath(name.rstrip("\\").partition("#")[0].strip()).name.removesuffix(".md")
+
+
+def with_links(line, links, text_of):
+    for match in reversed(links):
+        line = line[:match.start()] + text_of(match) + line[match.end():]
+    return line
+
+
+def link_name(corpus, note, other):
+    """How a wiki link names `other` once `note` is gone: its filename, or its path when that is shared."""
+    stem = PurePosixPath(other).stem
+    return stem if corpus.names[stem.casefold()] - {note} == {other} else other.removesuffix(".md")
+
+
+def pointed_at(corpus, note, other):
+    """The text of a link to `note` once it leads to `other`; its alias or label stays."""
+    headings = {K.anchor_slug(heading) for _, heading in corpus.notes[other].headings}
+
+    def text(match):
+        anchor = link_target(match).rstrip("\\").partition("#")[2]
+        kept = anchor if K.anchor_slug(anchor) in headings else ""
+        if not match[0].endswith("]]"):
+            return f"{match[0][:match[0].rindex('](')]}]({quote(other)}{'#' + quote(kept) if kept else ''})"
+        name, bar, alias = match[1].partition("|")
+        escape = "\\" if name.endswith("\\") else ""  # a table cell's escaped pipe
+        return (f"{match[0][:match[0].index('[[')]}[[{link_name(corpus, note, other)}{'#' + kept if kept else ''}"
+                f"{escape}{bar}{alias}]]")
+    return text
+
+
+def usual_outcome(line, links, frontmatter, has_children):
+    """drop for a line that is there only for the link, unlink for one that says more."""
+    if frontmatter:
+        return "drop" if NAVIGATION.match(line) or reorg.LIST.match(line) else "unlink"
+    if has_children:
+        return "unlink"
+    if not with_links(line, links, lambda _: "").strip():
+        return "drop"
+    elsewhere = [m for pattern in (K.WIKI, K.MDLINK) for m in pattern.finditer(line) if not link_target(m).startswith("#")]
+    return "drop" if reorg.LIST.match(line) and len(elsewhere) == 1 else "unlink"
+
+
+def line_after(corpus, note, line, links, frontmatter, choice, value):
+    """The line once `choice` is made; None when the line goes."""
+    if choice == "text":
+        return value
+    if choice == "repoint":
+        return with_links(line, links, pointed_at(corpus, note, value))
+    if choice == "drop" and not (frontmatter and not reorg.LIST.match(line)):
+        return None
+    new = with_links(line, links, words if choice == "unlink" else lambda _: "")
+    return new if new.strip() else None
+
+
+def choices_of(root, corpus, note, args):
+    """{link id: (choice, value)} as the command line gives them."""
+    made = {}
+    given = [(number, "drop", None) for number in args.drop] + [(number, "unlink", None) for number in args.unlink]
+    given += [(number, "repoint", other) for number, other in args.repoint]
+    given += [(number, "text", line) for number, line in args.text]
+    for number, choice, value in given:
+        if number in made:
+            raise Refused(f"link {number} has more than one choice")
+        if choice == "repoint":
+            value = NU.note_path(root, corpus.scope, value)
+            if value == note:
+                raise Refused(f"link {number}: {note} is being deleted")
+            if value not in corpus.notes:
+                raise Refused(f"link {number}: no note at {value}")
+        if choice == "text" and re.search(r"[\r\n]", value):
+            raise Refused(f"link {number}: --text takes one line")
+        made[number] = (choice, value)
+    return made
+
+
+# --- the images only it shows ---------------------------------------------------------------------------
+
+def mentions(root, name):
+    """The files, drafts included, that hold the filename `name`, as typed or as a URL writes it; the
+    catalogs and Obsidian's own settings do not show an image."""
+    p = NU.git(root, "grep", "--untracked", "-lzF", "-e", name, "-e", quote(name), check=False)
+    if p.returncode > 1:
+        raise NU.GitError(f"git grep: {p.stderr.decode(errors='replace').strip()}")
+    return {path for path in p.stdout.decode("utf-8").split("\0") if path and not path.startswith((".claude/", ".obsidian/"))}
+
+
+def images_of(root, note, data):
+    """The files git tracks that only `note` shows, each found by its filename as Obsidian does, and the
+    assets.json of a clip's image folder once all its images are among them."""
+    shown = {PurePosixPath(unquote(target.partition("|")[0])).name
+             for target in re.findall(r"!\[\[([^\]\n]+)\]\]", data) + re.findall(r"!\[[^\]\n]*\]\(([^\s)]+)\)", data)}
+    tracked = NU.git(root, "ls-files", "-z").stdout.decode("utf-8").split("\0")
+    found = []
+    for name in sorted(shown):
+        paths = [path for path in tracked if PurePosixPath(path).name == name]
+        if len(paths) != 1 or PurePosixPath(name).suffix.lower() not in K.ASSETS:
+            continue
+        if mentions(root, name) <= {note, f"{PurePosixPath(paths[0]).parent}/assets.json"}:
+            found += paths
+    for folder in {PurePosixPath(path).parent for path in found}:
+        listing, others = f"{folder}/assets.json", {p for p in tracked if PurePosixPath(p).parent == folder}
+        if listing in others and others - {listing} <= set(found):
+            found.append(listing)
+    return sorted(found)
+
+
+# --- the whole change -----------------------------------------------------------------------------------
+
+def change_of(root, args):
+    """(what the gate shows, {path: new bytes, or None when it goes}); nothing is written."""
+    note, data = target(root, args.note)
+    snapshot = K.Snapshot(root)
+    before = K.Corpus(Proposed(snapshot, {note: data}))  # the note included when the user deleted it already
+    choices, links, files = choices_of(root, before, note, args), [], {}
+    for path in sorted(before.notes):
+        found = [] if path == note else links_in(before, path, leads_to(note))
+        if not found:
+            continue
+        lines = before.snapshot.read(path).decode("utf-8").splitlines(keepends=True)
+        body = before.notes[path].lines[0][0] if before.notes[path].lines else len(lines) + 1
+        for number, line, matches in found:
+            below = lines[number] if number < len(lines) else ""
+            indent = len(line) - len(line.lstrip())
+            children = bool(reorg.LIST.match(line) and below.strip() and len(below) - len(below.lstrip()) > indent)
+            choice, value = choices.pop(len(links) + 1, None) or (usual_outcome(line, matches, number < body, children), None)
+            if choice == "repoint" and value == path:
+                raise Refused(f"link {len(links) + 1} is in that note itself; it cannot lead to {value}")
+            new = line_after(before, note, line, matches, number < body, choice, value)
+            links.append({"id": len(links) + 1, "from": path, "line": number, "map": before.scope.is_map(path),
+                          "outcome": choice, "old": line, "new": new,
+                          "repeats": choice == "repoint" and bool(links_in(before, path, leads_to(value)))})
+            lines[number - 1] = "" if new is None else new + lines[number - 1][len(line):]
+        files[path] = "".join(lines).encode("utf-8")
+    if choices:
+        raise Refused(f"no link {', '.join(map(str, sorted(choices)))} to {note}; it has {len(links)}")
+    images = images_of(root, note, data.decode("utf-8"))
+    deletes = [note, *(images if args.images else [])]
+    after = K.Corpus(Proposed(snapshot, {**files, note: None}))
+    ambiguous = []
+    for path in sorted(set(before.notes) - {note}):
+        for _, _, matches in links_in(before, path, lambda status, hits: status == "ambiguous" and note in hits):
+            for match in matches:
+                status, hits = after.resolve(link_target(match), path)
+                ambiguous.append({"from": path, "link": link_target(match), "then": hits[0] if status == "ok" else None})
+    known = {K.issue_key(issue) for issue in before.issues()}
+    broken = [f"{issue['path']}: {issue['rule']} {issue['detail']}" for issue in after.issues() if K.issue_key(issue) not in known]
+    old = {path: held(root, path) for path in [*files, *deletes]}
+    lines = sum(NU.changed_lines(old[path], new) for path, new in files.items())
+    lines += sum(0 if b"\0" in old[path] else len(old[path].splitlines()) for path in deletes)
+    files.update(dict.fromkeys(deletes))
+    print_of = [[path, NU.sha256(old[path]), None if new is None else NU.sha256(new)] for path, new in sorted(files.items())]
+    shown = {"note": note, "profile": NU.profile_of(before.scope, before.notes[note]), "links": links, "images": images,
+             "ambiguous": ambiguous, "deletes": deletes, "edits": sorted(set(files) - set(deletes)),
+             "lines": lines, "limit": NU.COMMIT_LINE_LIMIT, "over_limit": lines > NU.COMMIT_LINE_LIMIT,
+             "fingerprint": NU.sha256(json.dumps(print_of).encode("utf-8")),
+             "problems": [*unkept(root, note, files), *broken]}
+    return shown, files
+
+
+def unkept(root, note, files):
+    """The uncommitted work a delete would meet: in the files it touches, where git could not bring it back,
+    and in a file whose committed version still links the note, which the commit would leave as it is."""
+    found = []
+    if NU.read_snapshot(root, note)[0] is not None:
+        found.append(f"an update of {note} is under way; land or stop it first (the note-update skill)")
+    for path in sorted(files):
+        gone_already = files[path] is None and not K.safe_path(root, path).exists()
+        if NU.status_of(root, path) and not gone_already:
+            found.append(f"{path} has uncommitted edits; land or undo them first")
+    differing = NU.git(root, "diff", "--name-only", "--no-renames", "-z", "HEAD").stdout.decode("utf-8").split("\0")
+    if set(differing) - {"", *files}:
+        head = K.Corpus(K.Snapshot(root, "head"))
+        found += [f"{path} has an uncommitted edit that took out a link to {note}; land or undo it first"
+                  for path in sorted(set(differing) & set(head.notes) - set(files)) if links_in(head, path, leads_to(note))]
+    return found
+
+
+def cmd_plan(root, args):
+    made = commits_of(root, spelled(root, args.note))
+    if made:
+        raise Refused(f"{args.note} is committed already ({made[0][:7]}); land it again to finish")
+    shown, files = change_of(root, args)
+    ahead = landing.plan(root, sorted(files))
+    return {**shown, "base": ahead["base"], "problems": [*shown["problems"], *ahead["problems"]]}
+
+
+# --- the landing ----------------------------------------------------------------------------------------
+
+def record_ref(note):
+    return f"{RECORD}/{hashlib.sha1(note.encode('utf-8')).hexdigest()[:16]}"
+
+
+def commits_of(root, note):
+    """The commit a stopped landing of this delete left on the base branch."""
+    return ((NU.read_tree(root, record_ref(note))[0] or {}).get("landing") or {}).get("commits", [])
+
+
+def record(root, note, commits):
+    NU.write_tree(root, record_ref(note), {"note": note, "landing": {"commits": commits}}, {})
+
+
+def make(root, files):
+    """Write and delete `files`; returns what puts every one of them back."""
+    originals = {}
+    for path in files:
+        place = K.safe_path(root, path)
+        originals[place] = (place.read_bytes(), place.stat().st_mode) if place.is_file() else None
+
+    def put_back():
+        for place, was in originals.items():
+            if was and not (place.is_file() and place.read_bytes() == was[0]):
+                place.parent.mkdir(parents=True, exist_ok=True)
+                place.write_bytes(was[0])
+                place.chmod(was[1])
+
+    try:
+        for path, new in files.items():
+            place = K.safe_path(root, path)
+            if new is not None:
+                NU.write_atomic(place, new)
+            elif originals[place]:
+                place.unlink()
+                if not path.endswith(".md") and not any(place.parent.iterdir()):
+                    place.parent.rmdir()  # a clip's image folder, once empty
+    except BaseException:
+        put_back()
+        raise
+    return put_back
+
+
+def cmd_land(root, args):
+    with landing.one_at_a_time(root):
+        return land(root, args)
+
+
+def land(root, args):
+    note = spelled(root, args.note)
+    commits = commits_of(root, note)
+    if not commits:
+        if not (args.approved and args.message_file):
+            raise Refused("--approved and --message-file are needed: this delete has no commit yet")
+        message = Path(args.message_file).resolve(strict=True)
+        landing.step(root, "sync")
+        shown, files = change_of(root, args)
+        if shown["problems"]:
+            raise Refused(shown["problems"][0], {"plan": shown})
+        if shown["fingerprint"] != args.approved:
+            raise Refused(f"deleting {note} is not what was approved any more: the note or a link to it changed; "
+                          f"show the gate again", {"plan": shown})
+        start, put_back = NU.out(root, "rev-parse", "HEAD"), make(root, files)
+        try:
+            commits = [landing.commit(root, sorted(files), message, (), args.allow_large)]
+        except BaseException as e:
+            if NU.out(root, "rev-parse", "HEAD") == start:
+                put_back()
+            else:
+                record(root, note, getattr(e, "data", {}).get("commits") or [NU.out(root, "rev-parse", "HEAD")])
+            raise
+        record(root, note, commits)
+    try:
+        landed = landing.push(root, commits, "--direct")
+    except Refused as e:
+        record(root, note, e.data.get("commits") or commits)  # a push that put it on a moved base gave it a new id
+        raise
+    NU.git(root, "update-ref", "-d", record_ref(note))
+    return {"note": note, **{key: landed[key] for key in ("base", "commits", "rebased", "level")}}
+
+
+# --- the command line -----------------------------------------------------------------------------------
+
+COMMANDS = {"deleted": cmd_deleted, "plan": cmd_plan, "land": cmd_land}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--vault", required=True, help="the vault's primary checkout; never inferred from cwd")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("deleted", help="the notes deleted in the primary checkout and not committed")
+    for name in ("plan", "land"):
+        command = sub.add_parser(name)
+        command.add_argument("note", help="the note's exact vault-relative path")
+        for choice in ("--drop", "--unlink"):
+            command.add_argument(choice, action="append", type=int, default=[], metavar="ID")
+        for choice, value in (("--repoint", "OTHER"), ("--text", "LINE")):
+            command.add_argument(choice, nargs=2, action="append", default=[], metavar=("ID", value))
+        command.add_argument("--images", action="store_true", help="delete the images only this note shows")
+    command.add_argument("--approved", metavar="FINGERPRINT", help="the plan the user approved")
+    command.add_argument("--message-file", help="the commit's message")
+    command.add_argument("--allow-large", metavar="REASON", help="the user's go for a commit over the size limit")
+    args = parser.parse_args(argv)
+    try:
+        for choice in ("repoint", "text"):
+            pairs = getattr(args, choice, [])
+            if not all(number.isdigit() for number, _ in pairs):
+                parser.error(f"--{choice} takes a link's id first")
+            setattr(args, choice, [(int(number), value) for number, value in pairs])
+        code, result = 0, COMMANDS[args.command](NU.primary(args.vault), args)
+    except Refused as e:
+        code, result = e.code, {**e.data, "error": e.reason}
+    except (K.KnowledgeError, NU.GitError, OSError) as e:
+        code, result = 1, {"error": str(e)}
+    print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    if code:
+        print(f"note_delete {args.command}: {result['error']}", file=sys.stderr)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

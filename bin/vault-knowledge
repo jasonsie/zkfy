@@ -37,6 +37,18 @@ def fail(message: str) -> int:
     return 2
 
 
+def bound_tool() -> Path:
+    """knowledge.py's path for the binding, which a vault's git hook runs directly.
+
+    Follows links to this file but not links among its folders: agent-setup's `current` folder
+    link moves to each new release and the old release is deleted, so TOOL would go stale.
+    """
+    launcher = Path(os.path.abspath(__file__))
+    while launcher.is_symlink():
+        launcher = Path(os.path.abspath(launcher.parent / os.readlink(launcher)))
+    return launcher.parents[1] / "scripts" / "knowledge.py"
+
+
 def bind(args: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="vault-knowledge bind", description="Write the machine-local binding.")
     parser.add_argument("--vault", required=True, help=f"vault root holding {POLICY}; never inferred from the current folder")
@@ -49,7 +61,7 @@ def bind(args: list[str]) -> int:
         return fail(f"{a.vault}: {e}")
     if not (root / POLICY).is_file():
         return fail(f"{root} has no {POLICY}; the vault must carry its scope policy")
-    binding = {"python": str(Path(a.python).expanduser()), "vault": str(root)}
+    binding = {"python": str(Path(a.python).expanduser()), "tool": str(bound_tool()), "vault": str(root)}
     path = config_path()
     current = None
     if path.is_file():

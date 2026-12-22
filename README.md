@@ -137,7 +137,7 @@ add the vault-side hook: see [docs/cloud-session.md](docs/cloud-session.md).
 ### Bind the vault
 
 ```bash
-# Writes ~/.config/zkfy/knowledge.json (python, vault); idempotent; --dry-run; `unbind` removes it
+# Writes ~/.config/zkfy/knowledge.json (python, tool, vault; the vault's commit hook reads it); idempotent; --dry-run; `unbind` removes it
 vault-knowledge bind --vault /path/to/your/vault
 ```
 

@@ -71,10 +71,15 @@ Create a task list to track pipeline progress: Where the CLI has no task-list to
 
 4. **Validate**
    - Subject: "Validate"
-   - Description: "Run vault-knowledge lint, then vault-knowledge build to regenerate the catalog"
+   - Description: "Run vault-knowledge lint; the new note must have no issue"
    - ActiveForm: "Validating"
 
-5. **Report completion**
+5. **Review gate, then land or discard**
+   - Subject: "Review gate, then land or discard"
+   - Description: "Run the note-land skill: approve lands the note as one commit through a pull request, discard removes it"
+   - ActiveForm: "Waiting at the review gate"
+
+6. **Report completion**
    - Subject: "Report completion"
    - Description: "Output final location, domain, backlinks, suggested MOC entries, spinoff candidates, and lint result"
    - ActiveForm: "Reporting completion"
@@ -183,8 +188,12 @@ Clean excessive whitespace (max 2 consecutive newlines).
 
 **Update task**: Mark "Integrate into Zettelkasten" as `in_progress`
 
+**The run.** The note is written into the vault's primary checkout and left **uncommitted**, so the user reads it in Obsidian; it lands only after the user approves at the `note-land` skill's review gate (`<zkfy-root>/skills/note-land/SKILL.md`, ADR-0009). `NL` = `python3 -B <zkfy-root>/scripts/note_land.py --vault "<vault root>"`, with the vault root from `~/.config/zkfy/knowledge.json`. In a cloud session (`/opt/ai-plugins` exists) there is no run and no gate: skip every `NL` call and the gate, and follow the vault's `AGENTS.md` cloud contract.
+
+Open the run first: pick a kebab-case `<slug>` for the note (40 characters at most) and run `NL open <slug>`. A refusal that the name is pending means the note already waits for review: go to the `note-land` skill with that run.
+
 Use the `zk-note` skill to orchestrate the integration:
-- Pass the staging file path from Phase 0
+- Pass the staging file path from Phase 0 and `--run <slug>`, so it records the note and its proposals in this run and returns here
 - The skill drives the 4-agent Hybrid Atom/Thesis pipeline internally (see `docs/ADR/0001-concept-first-pipeline.md` for the 3-stage shape and `docs/ADR/0002-hybrid-atom-thesis-mode.md` for mode branching):
   1. `zettelkasten-agent` (Discover) — atomic concept, domain, metadata, related notes
   2. `conceptual-modeler-agent` (Distill) — classifies `note_mode` (atom vs thesis) at the start of distillation per ADR-0002 D2, then branches output: atom → one-line definition + optional Why/Boundary/Code (≤500-char body budget); thesis → executive summary (`### Abstract`) + theme chapters + optional appendix (per-chapter 200–1500-char soft target). Emits mental model (for `### Map`), spinoff candidates (atom-spinoffs and thesis-chapter-overflow spinoffs are reported together), and a mode-aware char-budget self-check.
@@ -200,10 +209,18 @@ Use the `zk-note` skill to orchestrate the integration:
 
 **Update task**: Mark "Validate" as `in_progress`
 
-1. Run `vault-knowledge lint` and report violations touching the new or edited files
-2. Run `vault-knowledge build` to regenerate the catalog
+1. Run `vault-knowledge lint` and fix every issue on the new note, then `NL track <slug> <note>` again: the vault's commit hook refuses a new issue
+2. Do **not** run `vault-knowledge build`: the vault's hook generates the catalog at commit
 
 **Update task**: Mark "Validate" as `completed`
+
+### Phase 4: Review Gate
+
+**Update task**: Mark "Review gate, then land or discard" as `in_progress`
+
+Run the `note-land` skill for `<slug>`, from its review gate: the user reads the note in Obsidian; a revision is edited in place and tracked again; **approve** lands the run as one commit through a pull request merged at once; **discard** deletes what the user names; no answer leaves the run pending for a later session. Never run `NL land` before the user's approve.
+
+**Update task**: Mark "Review gate, then land or discard" as `completed`
 
 ### Step 3: Report
 
@@ -211,14 +228,15 @@ Use the `zk-note` skill to orchestrate the integration:
 
 Output:
 ```
-✅ Zettelkasten note created from Notion
+✅ Zettelkasten note from Notion <landed | discarded | pending review as run <slug>>
+🔀 PR: <PR URL, merged>                                      ← when landed
 📄 Location: <domain>/<filename>.md
 🧬 Mode: <atom | thesis>                        ← from zk-note skill report
 🏷️  Domain: <detected domain> (<keyword matches>)
 🔗 Links: <backlinks added>
-📑 Suggested MOC entries: <MOC path + line>
+📑 MOC entries: <MOC path + line — applied | proposed>
 🧪 Lint: <result>
-📇 Catalog: rebuilt via vault-knowledge build
+📇 Catalog: <built by the commit hook and verified on HEAD>   ← when landed
 🪴 Spinoff candidates (not saved): <concept — rationale list>   ← only if any
 ```
 

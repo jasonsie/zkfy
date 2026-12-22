@@ -4,8 +4,10 @@ uncommitted files, where the user's editor shows it, until the user approves or 
 
   open SLUG                      start a run: an empty run record under refs/note-land/SLUG
   track SLUG PATH ... [--note]   record files the run created, as they are now (again after a revision);
-                                 --note marks the one path as the run's note
-  forget SLUG PATH ...           drop files from the record and leave them where they are
+                                 a folder stands for every file under it; --note marks the one path as
+                                 the run's note
+  forget SLUG PATH ...           drop files from the record and leave them where they are; a folder stands
+                                 for the recorded files under it, here and in discard
   pending                        every run not yet landed or discarded: its note, its stage, and each
                                  file as same, changed (since it was last tracked) or missing
   propose SLUG --file JSON       replace the run's proposed edits of existing notes: a list of {path, kind
@@ -99,16 +101,33 @@ def entry_of(path):
     return "file-" + hashlib.sha1(path.encode("utf-8")).hexdigest()[:16]
 
 
-def created_path(root, value):
-    """`value` as the vault-relative path of a file this run may own: there, and unknown to git."""
+def created_paths(root, value):
+    """`value` as the vault-relative paths of files this run may own: there, and unknown to git. A
+    folder gives every file under it."""
     path = NU.vault_relative(root, value)
     if path.split("/")[0] in NEVER_OWNED:
         raise Refused(f"{path} is the repo's own; a run never owns it")
-    if not K.safe_path(root, path).is_file():
+    target = K.safe_path(root, path)
+    found = sorted(f.relative_to(root).as_posix() for f in target.rglob("*") if f.is_file()) if target.is_dir() \
+        else [path] if target.is_file() else []
+    if not found:
         raise Refused(f"no file at {path}")
-    if NU.git(root, "ls-files", "--error-unmatch", "--", path, check=False).returncode == 0:
-        raise Refused(f"git already tracks {path}; a run owns only the files it created")
-    return path
+    for name in found:
+        if NU.git(root, "ls-files", "--error-unmatch", "--", name, check=False).returncode == 0:
+            raise Refused(f"git already tracks {name}; a run owns only the files it created")
+    return found
+
+
+def recorded(root, manifest, values):
+    """The record's files that `values` name: a file itself, or every one under a folder."""
+    found = []
+    for value in values:
+        path = NU.vault_relative(root, value)
+        under = [name for name in sorted(manifest["files"]) if name == path or name.startswith(path.rstrip("/") + "/")]
+        if not under:
+            raise Refused(f"{path} is not in the run's record")
+        found += under
+    return list(dict.fromkeys(found))
 
 
 def state_of(root, path, entry):
@@ -147,7 +166,7 @@ def cmd_track(root, args):
     manifest, entries = read_run(root, args.slug)
     if manifest["landing"].get("commit"):
         raise Refused(f"{args.slug} is committed already; finish its landing")
-    paths = list(dict.fromkeys(created_path(root, value) for value in args.paths))
+    paths = list(dict.fromkeys(path for value in args.paths for path in created_paths(root, value)))
     if args.note and len(paths) != 1:
         raise Refused("--note marks one file: the run's note")
     for other in runs(root):
@@ -166,10 +185,7 @@ def cmd_track(root, args):
 
 def cmd_forget(root, args):
     manifest, entries = read_run(root, args.slug)
-    paths = list(dict.fromkeys(NU.vault_relative(root, value) for value in args.paths))
-    unknown = [path for path in paths if path not in manifest["files"]]
-    if unknown:
-        raise Refused(f"{unknown[0]} is not in the run's record")
+    paths = recorded(root, manifest, args.paths)
     drop(manifest, entries, paths)
     write_run(root, manifest, entries)
     return {"slug": args.slug, "forgotten": paths, "note": manifest["note"]}
@@ -285,10 +301,7 @@ def cmd_plan(root, args):
 def cmd_discard(root, args):
     manifest, entries = read_run(root, args.slug)
     uncommitted(manifest)
-    named = list(dict.fromkeys(NU.vault_relative(root, value) for value in args.only or args.keep or ()))
-    unknown = [path for path in named if path not in manifest["files"]]
-    if unknown:
-        raise Refused(f"{unknown[0]} is not in the run's record")
+    named = recorded(root, manifest, args.only or args.keep or ())
     doomed = named if args.only else sorted(path for path in manifest["files"] if path not in named)
     changed = [path for path in doomed if state_of(root, path, manifest["files"][path]) == "changed"]
     if changed and not args.force:

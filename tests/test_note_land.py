@@ -148,6 +148,16 @@ exit 97''')
         self.refused("track", "new-note", NOTE, "raw/Other.md", "--note", why="one file")
         self.refused("track", "absent", NOTE, why="no run named absent")
 
+    def test_a_folder_stands_for_the_files_under_it(self):
+        self.draft()
+        for name in ("a.png", "deep/b.png"):
+            self.put(f"raw/assets/new/{name}", "image\n")
+        images = ["raw/assets/new/a.png", "raw/assets/new/deep/b.png"]
+        self.assertEqual(self.ok("track", "new-note", "raw/assets/new")["tracked"], images)
+        self.assertEqual(self.ok("forget", "new-note", "raw/assets/new/deep")["forgotten"], images[1:])
+        kept = self.ok("discard", "new-note", "--keep", "raw/assets")
+        self.assertEqual((kept["deleted"], kept["left"]), ([NOTE, SOURCE], images[:1]))
+
     def test_a_revision_is_tracked_again(self):
         self.draft()
         self.put(NOTE, page("Revised."))

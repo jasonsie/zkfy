@@ -3,6 +3,7 @@
 AGENT_FLOW_CHECKOUT=<an agent-flow checkout> runs the same tests against its `agent-flow land`, with its own
 stand-in for gh. Do that when either side of the contract changes.
 """
+import json
 import os
 from pathlib import Path
 import sys
@@ -29,6 +30,20 @@ def install(base):
         _command(folder / "gh", log, "exit 97")  # zkfy never calls it
     return {**os.environ, "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}", "FAKE_GH": str(base),
             "WORKTREE_GUARD_STATE": str(base / "guard-state")}
+
+
+def outdate(base, env):
+    """Make the installed `agent-flow` part of a plugin older than any zkfy accepts."""
+    manifest = base / ".claude-plugin" / "plugin.json"
+    manifest.parent.mkdir()
+    manifest.write_text(json.dumps({"name": "agent-flow", "version": "0.1.0"}))
+
+
+def remove(base, env):
+    """Take `agent-flow` off the PATH of `env`, this machine's own one too."""
+    (base / "bin" / "agent-flow").unlink()
+    env["PATH"] = os.pathsep.join(folder for folder in env["PATH"].split(os.pathsep)
+                                  if not (Path(folder) / "agent-flow").exists())
 
 
 def calls(base, start=""):

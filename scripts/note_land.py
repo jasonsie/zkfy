@@ -151,6 +151,7 @@ def drop(manifest, entries, paths):
 
 
 def cmd_open(root, args):
+    landing.require_agent_flow()
     ref = record_ref(args.slug)
     if C.read_tree(root, ref)[0] is not None:
         raise Refused(f"a run named {args.slug} is pending already: land it, discard it, or pick another name")

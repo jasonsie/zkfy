@@ -416,6 +416,16 @@ class NoteUpdateTest(unittest.TestCase):
         self.refused("snapshot", NOTE, why="under way already")
         self.assertEqual(self.refs().count("refs/note-update/"), 1)
 
+    def test_a_run_needs_agent_flow_to_start_but_never_to_be_dropped(self):
+        self.ok("snapshot", NOTE)
+        self.put(self.vault, NOTE, page("atom", "Half an edit."))
+        for change, why in ((agent_flow.outdate, "0.1.0 is too old"), (agent_flow.remove, "not installed")):
+            change(self.base, self.env)
+            self.refused("snapshot", THEMES_NOTE, why=why)
+        self.assertEqual(self.ok("state", NOTE)["case"], "B")
+        self.ok("restore", NOTE)
+        self.assertEqual((self.git(self.vault, "status", "--porcelain"), self.refs()), ("", ""))
+
     def test_restore_puts_back_the_note_and_a_repointed_file_byte_for_byte(self):
         original = (THEMES.rstrip("\n") + "\n字 no newline at the end").encode("utf-8")
         many = (MANY_LINKS.rstrip("\n") + "\n字 also no newline").encode("utf-8")

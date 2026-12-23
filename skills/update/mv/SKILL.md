@@ -1,8 +1,8 @@
 ---
 name: mv
-description: "Update one vault note and land it on main with one stop: carries out the `<r:…>` lines you typed into the note or an instruction you give, runs the tools you name (links, lint, diagram, metadata, or all to refresh the note), or lands your own Obsidian edit as it stands. Edited in place so Obsidian shows the result, then one review gate with the lines it would add to other notes as tick boxes, one commit and a push."
+description: "Update one vault note and land it on main with one stop: carries out the `<r:…>` lines you typed into the note or an instruction you give, renames or moves the note and rewrites every link to it, runs the tools you name (links, lint, diagram, metadata, or all to refresh the note), or lands your own Obsidian edit as it stands. Edited in place so Obsidian shows the result, then one review gate with the lines it would add to other notes as tick boxes, one commit and a push."
 disable-model-invocation: true
-argument-hint: "[note: path, filename or alias] [links | lint | diagram | metadata | all] [instruction] [--vault <root>]"
+argument-hint: "[note: path, filename or alias] [new name or folder] [links | lint | diagram | metadata | all] [instruction] [--vault <root>]"
 ---
 
 # mv: change a note
@@ -25,11 +25,12 @@ What the user can ask for, alone or together:
   | `diagram` | redraws the diagram | `<zkfy-root>/tools/diagram/diagram.md` |
   | `metadata` | sets tags, aliases and categories | `<zkfy-root>/tools/metadata/metadata.md` |
 
+- **A new name or folder:** "rename to …", "move to …". Every link to the note follows it.
 - **Nothing more than their own edit:** the user changed the note by hand, and the run lands it as typed.
 
 Two checks run every time, named or not: links to a heading the update renamed or removed are repointed, and
-no new lint issue may land. No other note changes, except by such a repoint or by a line the user ticked at
-the gate.
+no new lint issue may land. No other note changes, except by such a repoint, by the links a rename rewrites, or by a line the user
+ticked at the gate.
 
 `<zkfy-root>` is this plugin's root: three levels above the folder this file was loaded from. Resolve every
 `<zkfy-root>/…` path to an absolute path before you run it or hand it to a subagent.
@@ -98,7 +99,8 @@ Stop, with the reason and before any write, when:
 
 - the change would touch a clip note (`profile` clip) outside its frontmatter and `### Links`: its body
   stays verbatim (`<zkfy-root>/docs/ADR/0004-clip-mode-verbatim-notes.md`);
-- the change would rename, move or merge the note (the `vault-reorg` skill), or rebuild it from its source;
+- the change would merge the note into another, or rebuild it from its source. No skill merges: `mv` the
+  text into one note, then the `rm` skill takes the other;
 - `landing.problems` is not empty: the vault is off its base branch, that branch holds commits origin lacks,
   other changes are staged, `<N>` is outside the in-place paths, or agent-flow cannot land. The user fixes
   these first.
@@ -128,7 +130,7 @@ question in this step: the gate shows everything.
      stays byte-identical.
    - Keep the profile, unless the instruction converts it. A conversion follows the target profile's
      skeleton in `<zkfy-root>/agents/obsidian-formatter-agent.md` (step 4a atom, 4b thesis) and sets `Mode`.
-   - Keep every frontmatter key in its order, plus the filename, `Src` and `Link`. Only the lint tool adds a
+   - Keep every frontmatter key in its order, plus `Src` and `Link`. The filename changes only by item 6. Only the lint tool adds a
      missing key.
    - Headings: 2–4 words; the vault's authoring rules apply.
 4. **Repoint broken links.** Run `NU links "<N>"`. For each `new` entry:
@@ -144,7 +146,12 @@ question in this step: the gate shows everything.
    and run `NU propose "<N>" --file <json>`. Nothing is written to those notes. A refusal names the proposal
    and what is wrong with it. Each one stored comes back with an `anchor`: `ready`, `present` (the line is
    there already), or why its place was not found. Fix those and propose again: the list is replaced whole.
-6. **Check the edit, last.** Run `NU edit-check "<N>"`, adding `--adds <key>` for each key the lint tool
+6. **Rename or move**, when asked for: run `NU rename "<N>" --to <path>`; a bare filename keeps the folder.
+   The name follows `Domain-Concept-Name-In-Train-Case.md`; when the user gave none, propose one. Nothing
+   moves now: the landing does it. A refusal says why (the name is taken, the folder is not there, a
+   relative link would break): settle it with the user. `--clear` takes the rename back. A `map` and a
+   change of letter case only are refused.
+7. **Check the edit, last.** Run `NU edit-check "<N>"`, adding `--adds <key>` for each key the lint tool
    added, and `--tools <name>,<name>` for tools the user named after the snapshot. Run it even when the agent
    changed nothing: it records the note as the agent left it, and from then on a later session goes straight
    to the gate. If its `problems` holds anything other than a `profile` change the instruction asked for, fix
@@ -164,7 +171,10 @@ The user reads `<V>/<N>` in Obsidian. Run `NU review "<N>"` and show, in one gat
   the user can still ask for here.
 - **Repointed links:** the files in `files`, with the number of links in each. The whole file lands, so show
   a file's `typed` difference when it has one: the user's own uncommitted edit there.
-- **Lines for other notes:** each of `proposals`, numbered by `id`: the file, and the line it adds or, for
+- **Rename:** `rename.from` and `rename.to`, then each of `rename.links`: the file, the line now and the
+  line after. Every one is rewritten on approve; there is no ticking. `<N>` stays where it is until then.
+- **Lines for other notes:** each of `proposals`, numbered by `id`: the file, and the line it adds (`lands_as`,
+  when the note is renamed) or, for
   a map, the line it replaces and the new one. One whose `anchor` is not `ready` is shown as not applicable.
 - **Rule breaks:** each of `edit_problems`, the ones the last `edit-check` found. They do not stop the
   landing, so the user decides: a profile change they asked for is fine, anything else needs a fix first.
@@ -176,7 +186,7 @@ The user reads `<V>/<N>` in Obsidian. Run `NU review "<N>"` and show, in one gat
 - **Commit message**, in the form of `<zkfy-root>/git/message.md`:
   - Outcome: what the update achieves
   - `Why:` the update's reason, in the user's terms
-  - `Scope:` `<N>, <k> links repointed, <m> lines in other notes`
+  - `Scope:` `<N>, <k> links repointed, <m> lines in other notes`; a rename names the old and new path
   - `Verified:` `structural lint, no new issue`
 
 Ask:
@@ -208,7 +218,7 @@ NU land "<N>" --approved <fingerprint> --message-file <file> --edits <all | none
 
 `<fingerprint>` is the one of the `review` the user approved. `--allow-large` when the gate showed
 `over_limit`. It brings `<base>` level with origin, checks the fingerprint, writes the ticked
-lines, commits everything as one commit with the catalogs the vault's hook rebuilds, checks those, pushes,
+lines, renames the note, commits everything as one commit with the catalogs the vault's hook rebuilds, checks those, pushes,
 and drops the snapshot.
 
 Refusals:

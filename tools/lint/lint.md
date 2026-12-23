@@ -23,4 +23,5 @@ from `mv.py state` as `defects`, with `pickable` saying whether the run may fix 
 - **A missing diagram heading:** add it and draw the diagram with `<zkfy-root>/tools/diagram/diagram.md`.
 - **A broken link:** point it at the note it meant when one note clearly is it; otherwise keep the words and
   drop the brackets.
-- **Not here:** a bad filename. A rename belongs to the `vault-reorg` skill; name it in the report.
+- **A bad filename:** the run renames the note with `mv.py rename`, to a name the user agrees to. Propose
+  the one the defect suggests.

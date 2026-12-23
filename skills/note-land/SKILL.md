@@ -34,8 +34,6 @@ Rules for the whole run:
   and push through `agent-flow land` (`<zkfy-root>/docs/ADR/0010-landing-through-agent-flow.md`).
 - **`NL land` runs only after the user's approve** in this conversation. An approve covers the runs it
   names and nothing else.
-- **Cloud session** (`/opt/ai-plugins` exists): this skill does not apply. Follow the vault's `AGENTS.md`
-  cloud contract instead.
 
 **Stop.** An `NL` exit of 1 or 2 ends the step, unless a step below says what to do with it. Report the
 step, the last error line and one proposed fix. No `--no-verify`, no stash, no reset.

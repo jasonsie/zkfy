@@ -961,7 +961,7 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertEqual(self.refs(), "")
 
     def note_from_another_machine(self, name="555.tools/Tools-Agent-Zebra.md"):
-        """A cloud session pushes a note with its rebuilt catalogs, the files the vault's hook rebuilds too."""
+        """Another computer pushes a note with its rebuilt catalogs, the files the vault's hook rebuilds too."""
         self.second_clone_commits(name, page("atom", "Written elsewhere."))
         clone = self.base / "clone"
         subprocess.run([sys.executable, "-B", str(SCRIPT.with_name("knowledge.py")), "--vault", str(clone), "build"],

@@ -55,3 +55,5 @@ archive tag and the merge.
   rule and the merge are its own.
 - **Updates through a pull request too.** Rejected by the user: only a new note needs the full line.
 - **Keep the old code as a fallback when agent-flow is missing.** Rejected: two landings to keep correct.
+
+Amended 2026-12-23: cloud sessions were dropped. The text above about them no longer applies.

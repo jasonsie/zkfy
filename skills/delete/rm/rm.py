@@ -28,7 +28,7 @@ checkout, never inferred from the current folder. Each subcommand prints one JSO
 also prints its reason on stderr.
 
 Exit codes: 0 ok · 1 usage, git or environment · 2 refused ("error" says why).
-Python 3.9+: the standard library, checkout.py, note_update.py, knowledge.py and reorg.py; git; agent-flow
+Python 3.9+: the standard library, checkout.py, knowledge.py and reorg.py; git; agent-flow
 (`agent-flow land`, through landing.py) when landing.
 """
 from __future__ import annotations
@@ -41,11 +41,11 @@ import re
 import sys
 from urllib.parse import quote, unquote
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import checkout as C  # noqa: E402  (same folder: git, the note's path rules, the record's storage)
-import landing  # noqa: E402  (same folder: the landing's git steps, which agent-flow does)
-import note_update as NU  # noqa: E402  (same folder: whether an update is under way)
-import reorg  # noqa: E402  (same folder: what a list line and a code span are)
+PLUGIN = Path(__file__).resolve().parents[3]
+sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scripts")]
+import checkout as C  # noqa: E402  (git, the note's path rules, the records' storage)
+import landing  # noqa: E402  (the landing's git steps, which agent-flow does)
+import reorg  # noqa: E402  (what a list line and a code span are)
 
 K, Refused = C.K, C.Refused
 RECORD = "refs/note-delete"  # refs/note-delete/<id>: the commit of a delete that is not on origin yet
@@ -300,7 +300,7 @@ def unkept(root, note, files):
     """The uncommitted work a delete would meet: in the files it touches, where git could not bring it back,
     and in a file whose committed version still links the note, which the commit would leave as it is."""
     found = []
-    if NU.read_snapshot(root, note)[0] is not None:
+    if C.read_snapshot(root, note)[0] is not None:
         found.append(f"an update of {note} is under way; land or stop it first (the mv skill)")
     for path in sorted(files):
         gone_already = files[path] is None and not K.safe_path(root, path).exists()
@@ -440,7 +440,7 @@ def main(argv=None):
         code, result = 1, {"error": str(e)}
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     if code:
-        print(f"note_delete {args.command}: {result['error']}", file=sys.stderr)
+        print(f"rm.py {args.command}: {result['error']}", file=sys.stderr)
     return code
 
 

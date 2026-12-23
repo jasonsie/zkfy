@@ -34,7 +34,7 @@ the gate.
 `<zkfy-root>` is this plugin's root: three levels above the folder this file was loaded from. Resolve every
 `<zkfy-root>/…` path to an absolute path before you run it or hand it to a subagent.
 
-- `NU` = `python3 -B <zkfy-root>/scripts/note_update.py --vault "<V>"`. It prints one JSON object.
+- `NU` = `python3 -B <zkfy-root>/skills/update/mv/mv.py --vault "<V>"`. It prints one JSON object.
   Exit 0 is done, 1 is an error, 2 is a refusal, 3 is resolve's several matches; `error` says why.
 - `KNOW` = `python3 -B <zkfy-root>/scripts/knowledge.py --vault "<V>"`.
 
@@ -173,20 +173,11 @@ The user reads `<V>/<N>` in Obsidian. Run `NU review "<N>"` and show, in one gat
   small-commits limit and that approving allows it.
 - **Landing:** "one commit, pushed to `<base>`". When `problems` is not empty, list them: the landing will
   stop until each is fixed.
-- **Commit message**, per the `small-commits` rules:
-
-  ```text
-  docs(<folder scope>): <what the update achieves>
-
-  Why: <the update's reason, in the user's terms>
-  Scope: <N>, <k> links repointed, <m> lines in other notes
-  Verified: structural lint, no new issue; ratchet hook and catalog check at commit
-  Large-commit: <the reason, only when over_limit>
-  Co-Authored-By: <the CLI's own co-author line, if it adds one>
-  ```
-
-  The folder scope is the note's top folder without its number prefix (`111.cs` → `cs`). Leave out a count
-  that is zero. The trailers form the message's last paragraph.
+- **Commit message**, in the form of `<zkfy-root>/git/message.md`:
+  - Outcome: what the update achieves
+  - `Why:` the update's reason, in the user's terms
+  - `Scope:` `<N>, <k> links repointed, <m> lines in other notes`
+  - `Verified:` `structural lint, no new issue`
 
 Ask:
 

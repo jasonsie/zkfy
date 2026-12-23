@@ -11,12 +11,12 @@ import unittest
 sys.path.insert(0, str(Path(__file__).parent))
 import agent_flow  # noqa: E402
 
-SCRIPTS = Path(__file__).parents[1] / "scripts"
-KNOWLEDGE = SCRIPTS / "knowledge.py"
+ROOT = Path(__file__).parents[1]
+KNOWLEDGE = ROOT / "scripts/knowledge.py"
 
 
 class VaultCase(unittest.TestCase):
-    SCRIPT = None  # the script under test, in scripts/
+    SCRIPT = None  # the script under test, from the plugin's root
     FILES = {}     # the vault as first committed: {path: text, or bytes}
 
     def setUp(self):
@@ -66,7 +66,7 @@ class VaultCase(unittest.TestCase):
         return p.stdout.strip()
 
     def run_script(self, *args):
-        p = subprocess.run([sys.executable, "-B", str(SCRIPTS / self.SCRIPT), "--vault", str(self.vault), *args],
+        p = subprocess.run([sys.executable, "-B", str(ROOT / self.SCRIPT), "--vault", str(self.vault), *args],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env)
         lines = p.stdout.splitlines()
         self.assertEqual(len(lines), 1, f"one JSON object expected: {p.stdout!r} {p.stderr!r}")

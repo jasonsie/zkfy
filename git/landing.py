@@ -1,6 +1,6 @@
 """zkfy's side of a landing. Every git step that commits, pushes, opens a pull request or moves the base
 branch is agent-flow's (`agent-flow land`, docs/ADR/0010-landing-through-agent-flow.md); this module calls
-it for note_land.py, note_update.py and note_delete.py, and adds what only zkfy knows: the vault's own
+it for note_land.py, mv.py and rm.py, and adds what only zkfy knows: the vault's own
 check, which files the ratchet hook may add to a commit, and which run a commit belongs to.
 """
 from __future__ import annotations
@@ -18,9 +18,10 @@ try:
 except ImportError:  # Windows: landings there are not kept apart
     fcntl = None
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import knowledge as K  # noqa: E402  (same folder)
-import needs  # noqa: E402  (same folder)
+PLUGIN = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scripts")]
+import knowledge as K  # noqa: E402
+import needs  # noqa: E402
 
 RECORDS = ("refs/note-land", "refs/note-update", "refs/note-delete")  # each ref: a tree whose manifest.json may name its commits
 

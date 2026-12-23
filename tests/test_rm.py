@@ -1,5 +1,5 @@
-"""note_delete.py through its command line only, the way the rm skill runs it.
-Run: python3 -B -m unittest discover -s tests -p 'test_note_delete.py' -v"""
+"""rm.py through its command line only, the way the rm skill runs it.
+Run: python3 -B -m unittest discover -s tests -p 'test_rm.py' -v"""
 import json
 from pathlib import Path
 import sys
@@ -55,7 +55,7 @@ FILES = {
 
 
 class NoteDeleteTest(vault_case.VaultCase):
-    SCRIPT, FILES = "note_delete.py", FILES
+    SCRIPT, FILES = "skills/delete/rm/rm.py", FILES
 
     # --- helpers ---
 

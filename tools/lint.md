@@ -11,7 +11,7 @@ the vault's commit hook refuses one. Meaning (a contradiction, an outdated claim
 ## Find
 
 The entries whose `path` is `<N>` in `KNOW lint`, each with its `rule`, `detail` and `fix`. An update has them
-from `note_update.py state` as `defects`, with `pickable` saying whether the run may fix it.
+from `mv.py state` as `defects`, with `pickable` saying whether the run may fix it.
 
 ## Fix, in the note itself
 

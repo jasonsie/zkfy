@@ -55,10 +55,11 @@ import re
 import sys
 import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import checkout as C  # noqa: E402  (same folder: git, paths and the record's storage)
-import landing  # noqa: E402  (same folder: the landing's git steps, which agent-flow does)
-import proposals  # noqa: E402  (same folder: the lines a run would add to existing notes)
+PLUGIN = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scripts")]
+import checkout as C  # noqa: E402  (git, paths and the record's storage)
+import landing  # noqa: E402  (the landing's git steps, which agent-flow does)
+import proposals  # noqa: E402  (the lines a run would add to existing notes)
 
 K, Refused = C.K, C.Refused
 RECORD = "refs/note-land"  # refs/note-land/<slug>: a tree holding the run's manifest and its files' blobs

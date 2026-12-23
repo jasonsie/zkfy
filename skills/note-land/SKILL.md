@@ -91,20 +91,11 @@ Run `NL plan <slug>`. The user reads `<V>/<note>` in Obsidian. Show, in one gate
   small-commits limit and that approving allows it.
 - **Landing:** "one commit on `<base>`, pushed as `<branch>`, a pull request merged at once". When
   `problems` is not empty, list them: the landing will stop until each is fixed.
-- **Commit message**, per the `small-commits` rules:
-
-  ```text
-  docs(<folder scope>): add the <note title> note
-
-  Why: <what the note records, in the user's terms>
-  Scope: <note path>, its source and <k> link edits
-  Verified: structural lint, no issue on the note; ratchet hook and catalog check at commit
-  Large-commit: <the reason, only when over_limit>
-  Co-Authored-By: <the CLI's own co-author line, if it adds one>
-  ```
-
-  The folder scope is the note's top folder without its number prefix (`111.cs` → `cs`). The trailers
-  form the message's last paragraph.
+- **Commit message**, in the form of `<zkfy-root>/git/message.md`:
+  - Outcome: `add the <note title> note`
+  - `Why:` what the note records, in the user's terms
+  - `Scope:` `<note path>, its source and <k> link edits`
+  - `Verified:` `structural lint, no issue on the note`
 
 Ask:
 

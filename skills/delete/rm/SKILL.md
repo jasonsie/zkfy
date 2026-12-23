@@ -23,9 +23,9 @@ Each line that links the note gets one **outcome**:
 `<zkfy-root>` is this plugin's root: three levels above the folder this file was loaded from. Resolve every
 `<zkfy-root>/…` path to an absolute path before you run it.
 
-- `ND` = `python3 -B <zkfy-root>/scripts/note_delete.py --vault "<V>"`. It prints one JSON object. Exit 0 is
+- `ND` = `python3 -B <zkfy-root>/skills/delete/rm/rm.py --vault "<V>"`. It prints one JSON object. Exit 0 is
   done, 1 is an error, 2 is a refusal; `error` says why.
-- `NU` = `python3 -B <zkfy-root>/scripts/note_update.py --vault "<V>"`, for `resolve` only.
+- `NU` = `python3 -B <zkfy-root>/skills/update/mv/mv.py --vault "<V>"`, for `resolve` only.
 
 Rules for the whole run:
 
@@ -81,21 +81,12 @@ Show, in one gate:
   small-commits limit and that approving allows it.
 - **Landing:** "one commit, pushed to `<base>`". When `problems` is not empty, list them: the landing will
   stop until each is fixed.
-- **Commit message**, per the `small-commits` rules:
-
-  ```text
-  docs(<folder scope>): remove the <note title> note
-
-  Why: <why it goes, in the user's words>
-  Scope: <note path>, <k> links to it in <m> files, <i> images
-  Verified: no new lint issue without the note; ratchet hook and catalog check at commit
-  Large-commit: <the reason, only when over_limit>
-  Co-Authored-By: <the CLI's own co-author line, if it adds one>
-  ```
-
-  The folder scope is the note's top folder without its number prefix (`111.cs` → `cs`). The trailers
-  form the message's last paragraph. When the user gave no reason, say what the note was superseded by or
-  that it is no longer wanted; do not invent one.
+- **Commit message**, in the form of `<zkfy-root>/git/message.md`:
+  - Outcome: `remove the <note title> note`
+  - `Why:` why it goes, in the user's words. When the user gave no reason, say what the note was superseded by
+    or that it is no longer wanted; do not invent one.
+  - `Scope:` `<note path>, <k> links to it in <m> files, <i> images`
+  - `Verified:` `no new lint issue without the note`
 
 Ask:
 

@@ -1,4 +1,4 @@
-# vault-lint: the 12 check methods
+# The `lint` skill: the 12 check methods
 
 The method behind each check in `../SKILL.md`, whose table gives severity and fixability. Read the
 checks you are about to run; the skill's Step 2 collects their findings.

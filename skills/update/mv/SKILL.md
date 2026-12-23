@@ -1,11 +1,11 @@
 ---
-name: note-update
+name: mv
 description: "Update one vault note and land it on main with one stop: carries out the `<r:…>` lines you typed into the note or an instruction you give, runs the tools you name (links, lint, diagram, metadata, or all to refresh the note), or lands your own Obsidian edit as it stands. Edited in place so Obsidian shows the result, then one review gate with the lines it would add to other notes as tick boxes, one commit and a push."
 disable-model-invocation: true
 argument-hint: "[note: path, filename or alias] [links | lint | diagram | metadata | all] [instruction] [--vault <root>]"
 ---
 
-# Note update
+# mv: change a note
 
 One run lands one **target note**'s update on the vault's base branch. The agent edits the note **in
 place** in the primary checkout, so the user reads the final version in Obsidian. The run stops once, at the
@@ -31,7 +31,7 @@ Two checks run every time, named or not: links to a heading the update renamed o
 no new lint issue may land. No other note changes, except by such a repoint or by a line the user ticked at
 the gate.
 
-`<zkfy-root>` is this plugin's root: two levels above the folder this file was loaded from. Resolve every
+`<zkfy-root>` is this plugin's root: three levels above the folder this file was loaded from. Resolve every
 `<zkfy-root>/…` path to an absolute path before you run it or hand it to a subagent.
 
 - `NU` = `python3 -B <zkfy-root>/scripts/note_update.py --vault "<V>"`. It prints one JSON object.
@@ -64,7 +64,7 @@ Done when `<V>/docs/knowledge/scope.json` exists.
 - **A note in the arguments:** run `NU resolve "<note>"`. `<N>` is its `note`; report its `profile` and
   `matched_by`.
   - Exit 3: ask which of the `candidates`. A dialog holds four; name the others in the question.
-  - Exit 2: stop, listing any `suggestions`. A note the user deleted is the `note-delete` skill's.
+  - Exit 2: stop, listing any `suggestions`. A note the user deleted is the `rm` skill's.
 - **No note named:** `NU edited` lists the notes with uncommitted edits, those with markers first.
   - One entry: that is `<N>`, with no question.
   - Several: ask which, as a pick list naming each one's `markers`.

@@ -170,7 +170,7 @@ Assemble in this order — matching the standard source file format that `zk-not
 
 Clean excessive whitespace (max 2 consecutive newlines).
 
-**The run.** The note is written into the vault's primary checkout and left **uncommitted**, so the user reads it in Obsidian; it lands only after the user approves at the `note-land` skill's review gate (`<zkfy-root>/skills/note-land/SKILL.md`, ADR-0009). `NL` = `python3 -B <zkfy-root>/scripts/note_land.py --vault "<vault root>"`, with the vault root from `~/.config/zkfy/knowledge.json`.
+**The run.** The note is written into the vault's primary checkout and left **uncommitted**, so the user reads it in Obsidian; it lands only after the user approves at the `note-land` skill's review gate (`<zkfy-root>/skills/note-land/SKILL.md`, ADR-0009). `NL` = `python3 -B <zkfy-root>/scripts/note_land.py --vault "<vault root>"`, with the vault root from `~/.config/zkfy/knowledge.json`. `<zkfy-root>` is this plugin's root: two levels above the folder this file was loaded from.
 
 When the page has content, open the run before the file is saved: pick a kebab-case `<slug>` for the note (40 characters at most) and run `NL open <slug>`. A refusal that the name is pending means the note already waits for review: go to the `note-land` skill with that run. Any other refusal → stop and show its message; nothing is written yet.
 

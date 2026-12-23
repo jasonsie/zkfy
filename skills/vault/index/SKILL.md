@@ -1,9 +1,9 @@
 ---
-name: vault-index
-description: "Deterministically rebuild or check the scoped vault catalog, bounded shards, content-fingerprint manifest, and structural health report. Explicit maintenance only; never run during a read-only query. Supports full or append requests through one shared generator."
+name: index
+description: "Obsidian vault catalog, not for code: deterministically rebuild or check the scoped catalog of a Zettelkasten vault, its bounded shards, content-fingerprint manifest and structural health report. Explicit maintenance only; never run during a read-only query. Supports full or append requests through one shared generator."
 ---
 
-# Vault Index — Deterministic Maintenance
+# index: the vault catalog
 
 Input: `[--full | --append <note-path> | --check] [--vault PATH]`.
 
@@ -20,7 +20,7 @@ For an explicitly chosen other vault:
 python3 -B <zkfy-root>/scripts/knowledge.py --vault "<explicit vault>" build [--check]
 ```
 
-Resolve `<zkfy-root>` two levels above this skill, never from a hardcoded cache version. Python 3.10+ and `scripts/requirements-knowledge.txt` are required.
+Resolve `<zkfy-root>` three levels above this skill, never from a hardcoded cache version. Python 3.10+ and `scripts/requirements-knowledge.txt` are required.
 
 - Both full and append requests currently run the same complete deterministic rebuild. This deliberately handles removed/renamed notes, changed aliases, and deleted links correctly before optimizing incrementally.
 - `--check` is read-only: exits 1 on drift, 0 when current, 2 on errors.

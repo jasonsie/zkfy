@@ -1,11 +1,11 @@
 ---
-name: note-delete
+name: rm
 description: "Delete one vault note and every link to it: one review gate shows each line that links the note and what that line becomes (gone, kept as words, or pointed at another note) and the images only this note shows; then on approve one commit, pushed to main. Also finishes a note the user already deleted in Obsidian."
 disable-model-invocation: true
 argument-hint: "[note: path, filename or alias] [\"point its links at <other note>\"] [--vault <root>]"
 ---
 
-# Note delete
+# rm: delete a note
 
 One run deletes one **note** from the vault's base branch, together with every link to it. The vault stays
 as it is until the user approves: the gate shows the change as text, and the landing makes it. Design:
@@ -20,7 +20,7 @@ Each line that links the note gets one **outcome**:
 | repoint | the link leads to another note | nothing: the user names the note |
 | text | another line takes its place | nothing: the user gives the line, or asks for a rewording |
 
-`<zkfy-root>` is this plugin's root: two levels above the folder this file was loaded from. Resolve every
+`<zkfy-root>` is this plugin's root: three levels above the folder this file was loaded from. Resolve every
 `<zkfy-root>/…` path to an absolute path before you run it.
 
 - `ND` = `python3 -B <zkfy-root>/scripts/note_delete.py --vault "<V>"`. It prints one JSON object. Exit 0 is
@@ -132,7 +132,7 @@ Refusals:
     again.
   - An uncommitted edit, an update under way or a commit origin lacks: name it, and land again once the
     user has dealt with it. "Took out a link" means the user removed a link to the note by hand: that edit
-    lands first, with `note-update`.
+    lands first, with the `mv` skill.
   - `small-commits: …`: over the limit without `--allow-large` → show the gate again with the size. A
     message problem → fix the message and land again.
 - **After the commit** (`commits` in the result): the note is gone here and not on origin yet. Report the

@@ -84,7 +84,7 @@ Scan the results for any note flagged `[SYNTHESIS]` (i.e., `Type: permanent` in 
 2. Wait for user choice before proceeding
 3. If (a): show the note content, mark all pipeline tasks `deleted`, report done
 4. If (b): proceed normally through Step 1
-5. If (c): proceed through Step 1, but in Step 3 write to the existing note path instead of creating new. That note is already in git, so this is an update, not a new-note run: skip every `NL` call and the review gate, and tell the user that `/note-update` lands the edit
+5. If (c): proceed through Step 1, but in Step 3 write to the existing note path instead of creating new. That note is already in git, so this is an update, not a new-note run: skip every `NL` call and the review gate, and tell the user that the `mv` skill lands the edit
 
 If no synthesis match found, proceed directly to Step 1 without prompting.
 

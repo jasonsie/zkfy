@@ -64,3 +64,5 @@ and approved it, and that the pull-request steps run only then.
   tag and the merge commit as the record of each new note.
 - **Keep the old flow as a fallback or behind a flag.** Rejected: two flows to keep correct. When the
   guard refuses a write, the run stops and names the missing in-place glob.
+
+Amended 2026-12-23: cloud sessions were dropped. The text above about them no longer applies.

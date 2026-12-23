@@ -27,7 +27,6 @@ You are an orchestrator that runs a multi-phase pipeline with **progress trackin
 - `NL` = `python3 -B <zkfy-root>/scripts/note_land.py --vault "<V>"` keeps the run record; `KNOW` = `python3 -B <zkfy-root>/scripts/knowledge.py --vault "<V>"`. The session runs no git command that changes `<V>`.
 - Pass `<V>` explicitly in every file path and shell command (`cd "<V>" && …`, `--vault "<V>"`); do not rely on hook-injected `Cwd` steering (Antigravity `run_command` has no `Cwd` parameter).
 - If `worktree-guard` refuses a subagent's write in `<V>`, have the subagent return the file content and write it from the main session. If it refuses that too with "name this work", the vault's in-place paths do not cover that folder (they need the note folders and `raw/*`): stop and name the missing glob.
-- **Cloud session** (`/opt/ai-plugins` exists): no run record and no gate. Skip every `NL` call and Phase 4, and follow the vault's `AGENTS.md` cloud contract.
 
 ### Step 0: Initialize Task List
 

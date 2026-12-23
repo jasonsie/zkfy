@@ -128,12 +128,6 @@ in a folder earlier on PATH wins over Claude Code's, so move it to the new relea
 
 Codex runs the hooks from `~/.codex/hooks.json`, not from the plugin: Codex trusts a plugin's own hooks only for one plugin version. agent-setup merges `hooks/codex.json` into that file and links `bin/zkfy-hook` into `~/.local/bin`; you then trust the two hooks once in `/hooks`, and they keep that trust through updates. By hand: merge `hooks/codex.json` into `~/.codex/hooks.json` and link `bin/zkfy-hook` as `~/.local/bin/zkfy-hook`. Turning the plugin off in Codex does not turn these two hooks off: take their entries out of `~/.codex/hooks.json` too.
 
-### Cloud sessions
-
-A Claude Code cloud session installs no plugins. To run `source-to-zk` from the Claude app on
-a vault that is a GitHub repository, provision the cloud environment with `cloud/setup.sh` and
-add the vault-side hook: see [docs/cloud-session.md](docs/cloud-session.md).
-
 ### Bind the vault
 
 ```bash
@@ -376,8 +370,6 @@ The plugin follows agent-setup's `portable-plugin` rules; a feature a CLI cannot
 | Agents (8) | yes | no plugin agents in Codex; skills read the agent file in the session | no subagents; skills read the agent file in the session | yes |
 
 `agy plugin validate --strict` reports two warnings by design: `.mcp.json` and `AGENTS.md` are the files Claude Code, Codex and the maintainers read, not Antigravity's.
-
-A Claude Code cloud session is a fifth surface: it loads the plugin from `/opt/ai-plugins` through `CLAUDE_CODE_PLUGIN_DIRS` after `cloud/setup.sh` provisioned the environment; see [docs/cloud-session.md](docs/cloud-session.md).
 
 ## Architecture
 

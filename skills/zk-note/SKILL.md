@@ -34,7 +34,7 @@ Optional `--vault <root>`: the vault's primary checkout (`<vault_root>`), where 
 
 Optional `--run <slug>`: the run a calling skill (`source-to-zk`, `notion-to-zk`, `query-to-note`) opened. With it, this skill tracks its files and stores its proposals in that run and returns to the caller, which runs the gate. Without it, this skill opens the run itself and ends at the gate.
 
-`NL` = `python3 -B <zkfy-root>/scripts/note_land.py --vault "<vault_root>"` (the run record; see the `note-land` skill). In a cloud session (`/opt/ai-plugins` exists) there is no run record and no gate: skip every `NL` call and follow the vault's `AGENTS.md` cloud contract.
+`NL` = `python3 -B <zkfy-root>/scripts/note_land.py --vault "<vault_root>"` (the run record; see the `note-land` skill).
 
 No mode flags. `note_mode` is classified by `conceptual-modeler-agent` from the source
 content per ADR-0002 D2 — never by a CLI flag. `--preserve` was removed per ADR-0001 /

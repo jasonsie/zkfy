@@ -43,9 +43,7 @@ and explicit `<V>` paths avoid relying on hook-injected `Cwd` steering (Antigrav
 2. Open the run: `NL pending` first (a pending run for this source → go to the `note-land` skill with it
    instead of clipping again), then derive a short kebab-case `<slug>` (`[a-z0-9-]`, 40 characters at most)
    and run `NL open <slug>`.
-3. **Cloud session** (`/opt/ai-plugins` exists): no run record and no gate. Skip every `NL` call and step 11,
-   and follow the vault's `AGENTS.md` cloud contract.
-4. If `worktree-guard` refuses a write with "name this work", the vault's in-place paths do not cover that
+3. If `worktree-guard` refuses a write with "name this work", the vault's in-place paths do not cover that
    folder (they need the note folders and `raw/*`): stop and name the missing glob.
 
 ### 2. Source kind

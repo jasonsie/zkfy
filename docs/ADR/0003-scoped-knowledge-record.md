@@ -1,6 +1,6 @@
 # ADR-0003 — Scoped knowledge record and deterministic catalogs
 
-Status: Implemented locally; no release/commit implied.
+Status: Implemented. Committed 2026-10-16 (`f4caaf2`) and released (in tag `zkfy--v1.6.0`).
 
 ## Decision
 

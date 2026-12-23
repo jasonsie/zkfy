@@ -119,7 +119,7 @@ Display the synthesis to the user in chat before proceeding.
 
 **Update task**: Mark "Create permanent ZK note from synthesis" as `in_progress`
 
-**The run.** The note is written into the vault's primary checkout and left **uncommitted**, so the user reads it in Obsidian; it lands only after the user approves at the `note-land` skill's review gate (`<zkfy-root>/skills/note-land/SKILL.md`, ADR-0009). `NL` = `python3 -B <zkfy-root>/scripts/note_land.py --vault "<vault root>"`, with the vault root from `~/.config/zkfy/knowledge.json`. In a cloud session (`/opt/ai-plugins` exists) there is no run and no gate: skip every `NL` call and the gate, and follow the vault's `AGENTS.md` cloud contract.
+**The run.** The note is written into the vault's primary checkout and left **uncommitted**, so the user reads it in Obsidian; it lands only after the user approves at the `note-land` skill's review gate (`<zkfy-root>/skills/note-land/SKILL.md`, ADR-0009). `NL` = `python3 -B <zkfy-root>/scripts/note_land.py --vault "<vault root>"`, with the vault root from `~/.config/zkfy/knowledge.json`.
 
 Open the run first: pick a kebab-case `<slug>` for the note (40 characters at most) and run `NL open <slug>`. A refusal that the name is pending means the note already waits for review: go to the `note-land` skill with that run.
 

@@ -148,9 +148,6 @@ zkfy/
   extensions/zkfy.ts             # Pi: the hooks around write and edit, and the Notion server
   bin/vault-knowledge            # The knowledge CLI on PATH (bind, unbind, knowledge.py commands)
   bin/zkfy-hook                  # guard | reminder: the two hooks for Codex, by a fixed name
-  cloud/
-    setup.sh                     # A Claude Code cloud environment's setup script: plugins, clipper CLI, Chromium
-    session-start.sh             # The vault's SessionStart hook in the cloud: report, binding, PATH
   agents/                        # 8 agents, model: inherit
   skills/                        # 12 skills; the six entry points among them
   hooks/
@@ -160,6 +157,5 @@ zkfy/
     signal-index-update.sh       # Auto-index signal (vault = built catalog)
   docs/agents/                   # Long-form detail an agent points at
   docs/CODEMAPS/                 # This codemap
-  docs/cloud-session.md          # Run source-to-zk in a Claude Code cloud session
   tests/                         # unittest, incl. test_portable.py, test_hooks.py, test_pi_extension.py
 ```

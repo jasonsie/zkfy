@@ -1,6 +1,6 @@
 # Vault reorganization skill — decision record
 
-Status: decisions confirmed by the user 2026-11-04 ("confirm !"); implemented the same day, uncommitted in the main checkout. See "Implementation".
+Status: decisions confirmed by the user 2026-11-04 ("confirm !"); implemented the same day. See "Implementation". Done and released (in tag zkfy--v1.6.0). The skill will be removed in 2.0.0.
 Subject: a zkfy skill that reorganizes the CS vault on request, from the ad-hoc passes of October 2026.
 
 ## Goal

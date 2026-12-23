@@ -1,14 +1,14 @@
 ---
-name: vault-lint
+name: lint
 description: >-
-  Semantic health checks for the Obsidian ZK vault. Detects contradictions between notes,
-  stale content, orphan pages, missing pages, weak links, concept gaps, and cross-reference gaps.
+  Obsidian vault health check, not for code: finds contradictions between notes, stale content,
+  orphan pages, missing pages, weak links, concept gaps, and cross-reference gaps in a Zettelkasten vault.
   Use when the user asks to "lint the vault", "check vault health", "find contradictions",
   "find orphans", or "what's missing". Goes beyond structural compliance (vault-audit) to
   check semantic coherence.
 ---
 
-# Vault Lint — Semantic Health Checks
+# lint: the vault's health
 
 Detect contradictions, staleness, orphan pages, missing pages, weak links, concept gaps, and cross-reference gaps across the Obsidian ZK vault. Complements `vault-audit` (structural compliance) with semantic coherence checks.
 
@@ -18,6 +18,7 @@ Detect contradictions, staleness, orphan pages, missing pages, weak links, conce
 
 If the target vault has `docs/knowledge/scope.json`, its corpus policy overrides all legacy inventory/search/backlog/auto-fix procedures below:
 
+- `<zkfy-root>` is this plugin's root: three levels above the folder this file was loaded from.
 - Structural report: `python3 -B <zkfy-root>/scripts/knowledge.py --vault "<vault>" lint` (or `vault-knowledge lint` for the configured canonical vault).
 - Obtain candidates/sections only through that CLI's `search` and `read`; do not run the unrestricted note-scanner, whole-vault grep/globs, or source-backlog checks. `raw/` is entirely excluded, including in Check 12.
 - Missing `Mode` means an existing legacy profile, not an automatic atom migration. Use the scope's schema compatibility rules for structural checks.

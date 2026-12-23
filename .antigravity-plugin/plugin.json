@@ -10,5 +10,6 @@
   "homepage": "https://github.com/jasonsie/zkfy",
   "repository": "https://github.com/jasonsie/zkfy",
   "license": "MIT",
-  "keywords": ["zettelkasten", "obsidian", "knowledge-management", "notes"]
+  "keywords": ["zettelkasten", "obsidian", "knowledge-management", "notes"],
+  "skills": ["./skills/read/", "./skills/update/", "./skills/delete/", "./skills/vault/"]
 }

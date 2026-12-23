@@ -182,7 +182,7 @@ class HookTest(unittest.TestCase):
         self.assertIn("vault-knowledge build", text)
         self.assertIn(str(self.plain / "output/note.md"), text)
         out, _ = self.signal(claude("Write", self.vault / "111.cs/note.md"), self.vault)
-        self.assertIn("vault-index/build", out["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("the index skill", out["hookSpecificOutput"]["additionalContext"])
 
     def test_no_reminder_for_excluded_paths_other_files_or_plain_folders(self):
         for path in (self.plain / "raw/x.md", self.plain / "a.txt", self.legacy / "cs/note.md"):
@@ -234,7 +234,7 @@ class HookTest(unittest.TestCase):
         out = self.guard(agy("write_file", self.vault / "111.cs/note.md", self.vault), ROOT)
         self.assertEqual(out["decision"], "allow")
         self.assertNotIn("overwrite", out)
-        self.assertIn("vault-index/build", out["reason"])  # PostToolUse returns nothing to the agent there
+        self.assertIn("the index skill", out["reason"])  # PostToolUse returns nothing to the agent there
 
     def test_antigravity_post_tool_use_answers_an_empty_object(self):
         out, err = self.signal({"toolCall": {"name": "write_file", "args": {"Path": str(self.plain / "output/note.md")}}}, ROOT)

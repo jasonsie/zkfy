@@ -6,7 +6,7 @@ link. The calling skill names `<V>` (the vault), `<N>` (the note's vault-relativ
 
 Not part of this tool: the check that a run adds no new issue. Every run does that before it lands, because
 the vault's commit hook refuses one. Meaning (a contradiction, an outdated claim, a note that is too long) is the
-`vault-lint` skill's.
+`lint` skill's.
 
 ## Find
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The mechanical steps of the note-update skill: one eligible note, edited in place in the vault's
+"""The mechanical steps of the mv skill: one eligible note, edited in place in the vault's
 primary checkout, reviewed in the user's editor, then committed and pushed to the base branch.
 
   resolve NOTE                       the eligible note NOTE names (an exact path, else a basename, else an
@@ -88,22 +88,22 @@ def note_of(root, value):
     scope = K.Snapshot(root).scope
     name = note_path(root, scope, value)
     if not K.safe_path(root, name).is_file():
-        raise Refused(f"no note at {name}; note-update never creates one")
+        raise Refused(f"no note at {name}; an update never creates one")
     return name, scope
 
 
 def tracked_change(root, note):
-    """Whether the primary copy of `note` has uncommitted edits; refuses what note-update does not carry."""
+    """Whether the primary copy of `note` has uncommitted edits; refuses what an update does not carry."""
     status = status_of(root, note)
     if status == "??":
-        raise Refused(f"{note} is not tracked; note-update changes notes already on the base branch")
+        raise Refused(f"{note} is not tracked; an update changes notes already on the base branch")
     if "U" in status or status in ("AA", "DD"):
         raise Refused(f"{note} has merge conflicts; resolve them first")
     if "D" in status:
         raise Refused(f"{note} is deleted in the primary checkout")
     if status[:1] in ("A", "R", "C"):
         raise Refused(f"{note} is staged as {'added' if status[0] == 'A' else 'renamed or copied'}; "
-                      f"note-update changes one existing note in place")
+                      f"an update changes one existing note in place")
     if not blob(root, "HEAD", note):
         raise Refused(f"{note} is not on the checked-out branch")
     return status
@@ -128,14 +128,14 @@ def sections(note):
 
 
 CJK = re.compile(r"[\u4e00-\u9fff]")
-# vault-lint Check 11's reserved headings; the scope's thesis summaries and diagram headings join them (knowledge.py's defaults).
+# The reserved headings of the lint skill's Check 11; the scope's thesis summaries and diagram headings join them (knowledge.py's defaults).
 RESERVED = {"definition", "mental model", "map", "why it matters", "boundary", "code", "links", "執行摘要", "附錄", "appendix"}
 SUMMARIES = K.THESIS_SUMMARIES
 DIAGRAMS = K.DIAGRAM_HEADINGS
 
 
 def budget_count(lines):
-    """vault-lint Check 9's count: CJK ideographs plus whitespace tokens holding an ASCII letter, over
+    """The lint skill's Check 9 count: CJK ideographs plus whitespace tokens holding an ASCII letter, over
     the lines outside fenced code (inline code, which K.prose_lines drops, is left out too)."""
     text = "\n".join(line for _, line in K.prose_lines(lines))
     return len(CJK.findall(text)) + sum(bool(re.search(r"[A-Za-z]", w)) for w in text.split())
@@ -143,7 +143,7 @@ def budget_count(lines):
 
 def budget(note, scope):
     """The body budget of the note's profile (CLAUDE.md, ADR-0002 D5): warnings only, never a stop. A
-    note with no Mode counts as atom, as vault-lint's Check 9 does."""
+    note with no Mode counts as atom, as the lint skill's Check 9 does."""
     parts = [(title, lines[1:] if title != PREAMBLE else lines) for title, lines in sections(note)]
     profile = profile_of(scope, note)
     diagrams = {h.casefold() for h in scope.config.get("diagram_headings", DIAGRAMS)}
@@ -178,7 +178,7 @@ def cmd_resolve(root, args):
 
     def no_match():
         hits = K.search(corpus, value, 5)
-        return Refused(f"no eligible note matches {value!r}; note-update never creates one",
+        return Refused(f"no eligible note matches {value!r}; an update never creates one",
                        {"suggestions": [{k: v for k, v in match(h["path"], "search").items() if k != "matched_by"}
                                         for h in hits]})
 
@@ -207,7 +207,7 @@ def markers_in(data):
     return len(MARKER.findall(data))
 
 
-UNPICKABLE = {"filename": "a rename belongs to the vault-reorg skill, never to note-update"}
+UNPICKABLE = {"filename": "a rename belongs to the vault-reorg skill, never to an update"}
 
 
 def defects_of(root, note):

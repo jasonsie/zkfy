@@ -27,7 +27,7 @@ INPUT → [VIDEO TRANSCRIPTION] → MARKDOWN GENERATION → ANALYSIS → FORMATT
 5. **Phase 3**: Validate — run the structural lint on the new note
 6. **Phase 4**: Review gate — the note sits in the vault uncommitted, so you read it in Obsidian; approve lands it as one commit through a pull request merged at once, and writes the backlinks you ticked; discard removes what you name (`note-land`)
 
-### Six Core Operations (LLM Wiki Pattern)
+### Eight Core Operations (LLM Wiki Pattern)
 
 Each is a skill, invoked by its bare name: `/zkfy:source-to-zk` in Claude Code, `/skill:source-to-zk` in Pi, `/source-to-zk` in Antigravity; Codex lists them under `/skills`.
 
@@ -37,10 +37,26 @@ Each is a skill, invoked by its bare name: `/zkfy:source-to-zk` in Claude Code, 
 | **Clip** | `clip-to-zk` | File a source verbatim as a `Mode: clip` note, images renamed, backlinks proposed → review gate → land |
 | **Query** | `query-to-note` | Search vault → synthesize → permanent note in the vault, uncommitted → cross-pollinate (proposals) → lint → review gate → land |
 | **Land** | `note-land` | A new note's review gate: approve → one commit, a pull request merged at once, `main` fast-forwarded; or discard all or part of it. Also picks up a note left pending by an earlier session |
-| **Lint** | `vault-lint` | Detect contradictions, orphans, stale content, concept gaps → proposed fixes applied only on approval |
+| **Lint** | `lint` | Detect contradictions, orphans, stale content, concept gaps → proposed fixes applied only on approval |
 | **Reorganize** | `vault-reorg` | Survey → interview → mapping → weave + ledger → apply → stage → confirm commit |
-| **Update** | `note-update` | One note to `main`: your instruction, the tools you name (links, lint, diagram, metadata) or your Obsidian edit → edited in place → one review gate, with lines for other notes as tick boxes → one commit, pushed |
-| **Delete** | `note-delete` | One note and every link to it: the gate shows what each linking line becomes → on approve one commit, pushed |
+| **Update** | `mv` | One note to `main`: your instruction, the tools you name (links, lint, diagram, metadata) or your Obsidian edit → edited in place → one review gate, with lines for other notes as tick boxes → one commit, pushed |
+| **Delete** | `rm` | One note and every link to it: the gate shows what each linking line becomes → on approve one commit, pushed |
+
+### Where This Is Going: 2.0.0
+
+The skills are being sorted by what they do to a note. The graph shows the target; the table above shows what exists today. The reasons are in [ADR-0014](docs/ADR/0014-four-layers-and-short-names.md).
+
+```
+1. VERBS     create: clip zkfy land │ read: query │ update: mv │ delete: rm │ vault: lint index
+               │                                      │            │
+2. SOURCES   web video file notion question           │            │
+               │  any source becomes one file         │            │
+3. TOOLS     links lint diagram metadata ◄────────────┘            │
+               │                                      │            │
+             ══╪═══ your approve ═════════════════════╪════════════╪═══ nothing on GitHub before this
+               │                                      │            │
+4. GIT LINE  branch, PR, merge                      commit, push to main
+```
 
 ### Specialized Agents
 
@@ -62,8 +78,8 @@ Each is a skill, invoked by its bare name: `/zkfy:source-to-zk` in Claude Code, 
 - **Local until approved**: a new note, and the source kept with it, stay uncommitted in the vault until you approve; nothing is committed, branched or pushed before that, and `/note-land` lands or discards a note left pending
 - **Vault catalog**: `.claude/index.md` and related catalog files are generated only by `vault-knowledge build`; `.claude/log.md` is frozen history and is no longer written
 - **Semantic linting**: 12 health checks (contradictions, staleness, orphans, missing pages, weak links, concept gaps, cross-ref gaps, Concept-First conformance, Hybrid Mode conformance)
-- **Note updates**: `/note-update [note]` takes one note from "change this", "refresh it" or "I already changed it" to pushed on `main`: edited in place so you review the final version in Obsidian, one stop, one commit, and every file put back on Stop
-- **Note deletes**: `/note-delete [note]` shows every line that links the note and what it becomes (gone, kept as words, or pointed at another note), then removes the note, those links and the images only it shows in one commit on `main`
+- **Note updates**: `/zkfy:mv [note]` takes one note from "change this", "refresh it" or "I already changed it" to pushed on `main`: edited in place so you review the final version in Obsidian, one stop, one commit, and every file put back on Stop
+- **Note deletes**: `/zkfy:rm [note]` shows every line that links the note and what it becomes (gone, kept as words, or pointed at another note), then removes the note, those links and the images only it shows in one commit on `main`
 - **Reorganization**: `/vault-reorg` merges notes that explain the same concept by weaving them into one note, checked by a unit ledger so no content is lost; it stages its own files and commits only on your yes
 - **Progress tracking**: Visual feedback for each pipeline phase
 
@@ -198,16 +214,16 @@ Search the vault, synthesize an answer, and file it as a permanent Zettelkasten 
 
 Pipeline: `vault-knowledge search`/`read` → synthesize → zk-note → cross-pollinate (proposals) → lint + build
 
-#### `vault-lint` — Semantic Health Checks
+#### `lint` — Semantic Health Checks
 
 Run 12 semantic health checks on the vault to detect contradictions, stale content, orphans, and Concept-First / Hybrid Mode spec violations.
 
 ```bash
-/zkfy:vault-lint 333.ai/                   # Lint the AI directory
-/zkfy:vault-lint . --checks 3,4            # Check orphans and missing pages only
-/zkfy:vault-lint 111.cs/ --fix             # Lint CS directory and propose fixes for checks 5,6,7,10 (applied only after approval)
-/zkfy:vault-lint 222.web/ --checks 8,9,10  # Concept-First spec violations only
-/zkfy:vault-lint . --checks 8,9,11,12      # Hybrid Mode conformance only
+/zkfy:lint 333.ai/                   # Lint the AI directory
+/zkfy:lint . --checks 3,4            # Check orphans and missing pages only
+/zkfy:lint 111.cs/ --fix             # Lint CS directory and propose fixes for checks 5,6,7,10 (applied only after approval)
+/zkfy:lint 222.web/ --checks 8,9,10  # Concept-First spec violations only
+/zkfy:lint . --checks 8,9,11,12      # Hybrid Mode conformance only
 ```
 
 The 12 checks: (1) Contradictions, (2) Stale content, (3) Orphan pages, (4) Missing pages, (5) Weak links [fixable], (6) Concept gaps [fixable], (7) Cross-ref gaps [fixable], (8) Missing required-core section, (9) Body over 500-char budget, (10) Legacy `--preserve` artifacts [fixable], (11) Thesis chapter budget, (12) Dangling thesis back-link
@@ -226,12 +242,12 @@ Keep a source exactly as captured instead of distilling it.
 
 It writes a `Mode: clip` note: the body is the source verbatim, with zkfy frontmatter, a Train-Case filename in a domain sub-folder, and a `### Links` section appended. Images are renamed to match the note. A scripted widget (raw HTML with a `<script>`) becomes a static snapshot that Obsidian shows, named in `Source-Edits`. Backlinks to related notes are proposed, never applied without approval. The `raw/` copy is removed only after the new note passes verification and lint. It needs the `web-clipper` plugin command. One source per run. Design: `docs/ADR/0004-clip-mode-verbatim-notes.md`, `docs/ADR/0007-capture-stage-edits.md`.
 
-#### `note-update` — Update one note and land it
+#### The `mv` skill — Update one note and land it
 
 Change one existing note and land it on `main` without hand-running git.
 
 ```bash
-/zkfy:note-update [path | filename | alias] [links | lint | diagram | metadata | all] ["instruction"] [--vault <root>]
+/zkfy:mv [path | filename | alias] [links | lint | diagram | metadata | all] ["instruction"] [--vault <root>]
 ```
 
 | You want | You do |
@@ -246,12 +262,12 @@ With no note named, it takes the note you edited; several give you a pick list. 
 
 "Approve" makes one commit with the lines you ticked and pushes it to `main`. Stop puts every file back byte for byte, your own edit included. The vault must be on `main`, with no unpushed commits of its own. It needs agent-flow 0.2.0 or later (`agent-flow land`), and its in-place paths for the vault (`/worktree-flow --in-place "<globs>"`). Design: `docs/ADR/0008-in-place-note-updates.md`, `docs/ADR/0012-one-stop-updates-with-named-tools.md`.
 
-#### `note-delete` — Delete one note and its links
+#### The `rm` skill — Delete one note and its links
 
 Delete one note without leaving broken links behind.
 
 ```bash
-/zkfy:note-delete [path | filename | alias] ["point its links at <other note>"] [--vault <root>]
+/zkfy:rm [path | filename | alias] ["point its links at <other note>"] [--vault <root>]
 ```
 
 One gate lists every line that links the note, in notes and maps, and what each becomes. A list line that is there only for the link goes; any other line keeps its words without the link. You can change any of them, or point a link at another note. Images that only this note shows are listed too, and you choose whether they go. Nothing in the vault changes before you approve. Then the note, the links and the images go in one commit, pushed to `main`. A note you already deleted in Obsidian is picked up the same way. A new note that has not landed is discarded with `note-land` instead, and a map is deleted by hand. It needs agent-flow 0.2.0 or later. Design: `docs/ADR/0011-deleting-a-note.md`.
@@ -369,8 +385,8 @@ The plugin follows agent-setup's `portable-plugin` rules; a feature a CLI cannot
 
 | | Claude Code | Codex | Pi | Antigravity |
 |---|---|---|---|---|
-| Skills (14) | yes, as `/zkfy:<skill>` | yes | yes, as `/skill:<skill>` | yes, as `/<skill>` |
-| `note-update`'s, `note-delete`'s and `note-land`'s gates and landing (needs agent-flow and its in-place paths; `note-land` also `gh`) | yes, gates as dialogs | yes, gates as plain-text replies | yes, gates as plain-text replies | yes, gates as plain-text replies |
+| Skills (12) | yes, as `/zkfy:<skill>` | yes | yes, as `/skill:<skill>` | yes, as `/<skill>` |
+| The gates and landing of the `mv`, `rm` and `note-land` skills (needs agent-flow and its in-place paths; `note-land` also `gh`) | yes, gates as dialogs | yes, gates as plain-text replies | yes, gates as plain-text replies | yes, gates as plain-text replies |
 | `vault-knowledge` on PATH | the plugin's `bin/` | a link in `~/.local/bin`, as is the `zkfy-hook` its hooks need | a link in `~/.local/bin` | a link in `~/.local/bin` |
 | Hooks (vault guard, catalog reminder) | yes | yes, from `hooks/codex.json`: agent-setup puts them in `~/.codex/hooks.json`, and you trust them once in `/hooks` (they keep that trust through updates) | yes, through `extensions/zkfy.ts` | yes (`hooks.json`); the reminder arrives with the write's approval, since Antigravity's PostToolUse carries nothing back to the agent |
 | MCP server `notion` | yes (`.mcp.json`) | yes (`.mcp.json`) | yes, `extensions/zkfy.ts` registers it | yes (`mcp_config.json`) |
@@ -409,30 +425,32 @@ zkfy/
 │   ├── obsidian-formatter-agent.md # Integrate layer
 │   └── cross-pollinator-agent.md # Knowledge graph enrichment
 ├── skills/
+│   ├── read/
+│   │   └── query/               # Read-only vault queries via vault-knowledge search/read
+│   ├── update/
+│   │   └── mv/                  # One note to main: edited in place, named tools, one review gate, one commit pushed
+│   ├── delete/
+│   │   └── rm/                  # One note and every link to it, gone in one commit after one gate
+│   ├── vault/
+│   │   ├── index/               # Catalog generation via vault-knowledge build
+│   │   └── lint/                # 12 semantic health checks (methods in references/checks.md)
 │   ├── source-to-zk/            # Ingest: web/video/text → vault
 │   ├── clip-to-zk/              # Verbatim clip notes (Mode: clip), with scripts/clip_note.py
 │   ├── query-to-note/           # Query: search → synthesize → file as note
 │   ├── notion-to-zk/            # Notion page → vault (via MCP)
 │   ├── zk-note/                 # The 4-agent integration pipeline
-│   ├── query/                   # Read-only vault queries via vault-knowledge search/read
-│   ├── vault-index/             # Catalog generation via vault-knowledge build
-│   ├── vault-lint/              # 12 semantic health checks (methods in references/checks.md)
 │   ├── vault-reorg/             # Reorganization passes: interview, weave, unit ledger, apply
-│   ├── note-land/               # A new note's review gate: land it through a pull request, or discard it
-│   ├── note-update/             # One note to main: edited in place, named tools, one review gate, one commit pushed
-│   ├── note-delete/             # One note and every link to it, gone in one commit after one gate
-│   ├── x-learn-study-sop/       # 4-phase study SOP
-│   └── terminal-colors/         # Standardized output formatting
-├── tools/                       # links, lint, diagram, metadata: each defined once, used by note-update
+│   └── note-land/               # A new note's review gate: land it through a pull request, or discard it
+├── tools/                       # links, lint, diagram, metadata: each defined once, used by the `mv` skill
 ├── scripts/
 │   ├── knowledge.py             # Scoped vault CLI: search, read, build, lint, reorg
 │   ├── reorg.py                 # Reorganization subcommands: survey, units, plan, ledger, apply
 │   ├── clip_note.py             # clip-to-zk's file operations
-│   ├── note_update.py           # note-update's mechanical steps: resolve, state, snapshot, repoint, propose, review, land
+│   ├── note_update.py           # The `mv` skill's mechanical steps: resolve, state, snapshot, repoint, propose, review, land
 │   ├── note_land.py             # note-land's mechanical steps: open, track, propose, pending, plan, land, discard
 │   ├── proposals.py             # The lines a run would add to other notes: tick boxes, written at the landing
 │   ├── checkout.py              # Git, paths, atomic writes and records of the vault's primary checkout
-│   ├── note_delete.py           # note-delete's mechanical steps: deleted, plan, land
+│   ├── note_delete.py           # The `rm` skill's mechanical steps: deleted, plan, land
 │   ├── needs.py                 # The outside tools and the oldest version of each that works
 │   └── landing.py               # The three scripts' commits and pushes, all through `agent-flow land`
 ├── hooks/
@@ -479,7 +497,7 @@ agy plugin validate --strict .      # two warnings by design, see Support by CLI
 # In a vault, end to end
 /zkfy:source-to-zk <test-source>
 /zkfy:query-to-note "How does X compare to Y?"
-/zkfy:vault-lint 333.ai/
+/zkfy:lint 333.ai/
 
 # One hook script, both payload shapes, by hand: outside a vault a new note (frontmatter with Type:
 # and Categories:) inside the payload's cwd goes to ./output/; any other Markdown, every edit, every
@@ -495,10 +513,9 @@ Each agent in `agents/*.md` has:
 - **Output formatting**: standardized progress indicators
 
 When modifying agents:
-1. Read the `terminal-colors` skill for formatting standards
-2. Maintain numbered step patterns (`[1/N]`, `[2/N]`)
-3. Use consistent color codes
-4. Follow zero data loss policy
+1. Maintain numbered step patterns (`[1/N]`, `[2/N]`)
+2. Use consistent color codes
+3. Follow zero data loss policy
 
 ## Design Principles
 

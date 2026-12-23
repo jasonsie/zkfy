@@ -34,7 +34,7 @@ happen further downstream in `obsidian-formatter-agent`.
 
 ## Terminal Colors
 
-Use standardized bash color formatting (see `terminal-colors` skill for detailed patterns):
+Use standardized bash color formatting:
 
 ```bash
 # Colors

@@ -1,4 +1,4 @@
-"""note_delete.py through its command line only, the way the note-delete skill runs it.
+"""note_delete.py through its command line only, the way the rm skill runs it.
 Run: python3 -B -m unittest discover -s tests -p 'test_note_delete.py' -v"""
 import json
 from pathlib import Path

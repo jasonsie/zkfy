@@ -12,6 +12,11 @@ import unittest
 import yaml
 
 ROOT = Path(__file__).parents[1]
+TYPES = {"read": ["query"], "update": ["mv"], "delete": ["rm"], "vault": ["index", "lint"]}
+UNSORTED = ["clip-to-zk", "note-land", "notion-to-zk", "query-to-note", "source-to-zk", "vault-reorg",
+            "zk-note"]  # each waits for the skill that replaces it; a new skill goes in a type folder
+GONE = ["note-update", "note-delete", "vault-lint", "vault-index", "terminal-colors", "x-learn-study-sop"]
+SKILLS = sorted(ROOT.glob("skills/**/SKILL.md"))
 LIMIT = 24000  # Antigravity reads only the first 24000 bytes of a skill or agent file
 
 
@@ -24,14 +29,39 @@ def frontmatter(path):
 
 class PortableTest(unittest.TestCase):
     def test_every_skill_parses_strictly_and_is_named_after_its_folder(self):
-        skills = sorted(ROOT.glob("skills/*/SKILL.md"))
-        self.assertGreaterEqual(len(skills), 10)
-        for f in skills:
+        for f in SKILLS:
             with self.subTest(skill=f.parent.name):
                 data, size, _ = frontmatter(f)
                 self.assertEqual(data.get("name"), f.parent.name)
                 self.assertTrue(data.get("description"))
                 self.assertLess(size, LIMIT)
+
+    def test_skills_sit_in_the_folder_of_their_type(self):
+        self.assertEqual(sorted(str(f.parent.relative_to(ROOT / "skills")) for f in SKILLS),
+                         sorted([*(f"{kind}/{name}" for kind, names in TYPES.items() for name in names), *UNSORTED]))
+
+    def test_the_manifests_name_every_type_folder(self):
+        """Codex and Pi search all of skills/; Claude Code and Antigravity look one folder deep, and where the manifest says."""
+        folders = [f"./skills/{kind}/" for kind in TYPES]
+        for manifest in (".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json"):
+            self.assertEqual(json.loads((ROOT / manifest).read_text()).get("skills"), folders, manifest)
+
+    def test_a_skill_finds_the_plugins_root_from_its_own_depth(self):
+        words = {2: "two", 3: "three"}
+        for f in SKILLS:
+            text = f.read_text(encoding="utf-8")
+            if "<zkfy-root>" in text:
+                self.assertEqual(set(re.findall(r"(\w+) levels\s+above", text)),
+                                 {words[len(f.parent.relative_to(ROOT).parts)]}, f)
+
+    def test_no_text_names_a_skill_that_is_gone(self):
+        """docs/ADR and docs/plans keep the names of their time; TODO.md holds ideas. `refs/note-...` are stored runs."""
+        files = [ROOT / name for name in ("README.md", "AGENTS.md", "GLOSSARY.md", "docs/CODEMAPS/plugin.md")]
+        for folder in ("skills", "agents", "tools", "scripts", "hooks", "bin", "extensions"):
+            files += [f for f in (ROOT / folder).rglob("*") if f.is_file() and f.suffix != ".pyc"]
+        found = [f"{f.relative_to(ROOT)}: {name}" for f in files for name in GONE
+                 if re.search(rf"(?<!refs/)(?<!\.){name}(?![\w-]*\.md)", f.read_text(encoding="utf-8"))]
+        self.assertEqual(found, [])
 
     def test_every_agent_parses_strictly_and_inherits_the_model(self):
         agents = sorted(ROOT.glob("agents/*.md"))
@@ -154,7 +184,7 @@ class PortableTest(unittest.TestCase):
             self.assertTrue(f.read_text().startswith("#!"), f)
 
     def test_plugin_paths_named_in_skills_and_agents_exist(self):
-        for f in ROOT.glob("skills/*/SKILL.md"):
+        for f in SKILLS:
             for ref in re.findall(r"`<zkfy-root>/([^`\s<>]+)`", f.read_text(encoding="utf-8")):
                 if "…" in ref:  # the placeholder in the paths note
                     continue

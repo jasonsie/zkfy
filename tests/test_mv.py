@@ -296,10 +296,9 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertTrue(all(d["fix"] and d["pickable"] for d in result["defects"]))
         self.assertNotIn("defects", self.ok("state", "111.cs/CS-Defective.md", "--instruction-given"))
 
-    def test_state_lists_a_rename_defect_without_offering_it(self):
+    def test_state_offers_a_bad_filename_as_something_to_fix(self):
         (defect,) = self.ok("state", "111.cs/Badname.md")["defects"]
-        self.assertEqual((defect["rule"], defect["pickable"]), ("filename", False))
-        self.assertIn("vault-reorg", defect["why"])
+        self.assertEqual((defect["rule"], defect["pickable"]), ("filename", True))
 
     def test_state_asks_what_to_do_with_a_note_nothing_was_asked_of(self):
         result = self.ok("state", "111.cs/CS-Old-Note.md")

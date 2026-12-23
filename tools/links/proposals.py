@@ -119,18 +119,33 @@ def with_edits(root, ticked, ours=()):
     return changed
 
 
-def commit(root, paths, ticked, message, own, allow_large, ours=(), keep=lambda changed: None):
+def put(root, path, data, like):
+    """Write `data` to the file, or remove it for None; a new file takes the mode of `like`."""
+    target = K.safe_path(root, path)
+    if data is None:
+        target.unlink(missing_ok=True)
+    else:
+        C.write_atomic(target, data, mode_from=target if target.is_file() else like)
+
+
+def put_all(root, files, side, like):
+    """Each file of `files`, {path: (before, after)}, as its `side` has it: written first, then removed, so a
+    moved note is never gone from both places."""
+    for path, versions in sorted(files.items(), key=lambda item: item[1][side] is None):
+        put(root, path, versions[side], like() if like else None)
+
+
+def commit(root, paths, ticked, message, own, allow_large, ours=(), keep=lambda changed: None, also=None, like=None):
     """One commit: the run's `paths` and the ticked lines. A refusal puts the edited notes back. `keep` is
     told what is about to be written (as with_edits gives it), and {} once that is put back."""
     changed, before = with_edits(root, ticked, ours), C.out(root, "rev-parse", "HEAD")
+    changed = also(changed) if also else changed
     keep(changed)
     try:
-        for path, (_, new) in changed.items():
-            C.write_atomic(K.safe_path(root, path), new)
+        put_all(root, changed, 1, like)
         return landing.commit(root, sorted({*paths, *changed}), message, own, allow_large)
     except BaseException:
         if C.out(root, "rev-parse", "HEAD") == before:
-            for path, (old, _) in changed.items():
-                C.write_atomic(K.safe_path(root, path), old)
+            put_all(root, changed, 0, like)
             keep({})
         raise

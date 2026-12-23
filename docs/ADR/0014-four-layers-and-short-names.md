@@ -45,6 +45,19 @@ described in several places. For example, four skills each had their own text ab
    them by itself, and some CLIs list them without `zkfy:`. "Run lint" in a code project must not start one.
 7. **Skills with no place in the layers go.** `terminal-colors` and `x-learn-study-sop` are deleted. Git history
    keeps them.
+8. **An agent file moves to the layer it serves.** For example, `diagram-agent` only draws, so it is now
+   `tools/diagram/draw.md`. Four of the eight have moved; the other four move with the create skills.
+
+   | Was in `agents/` | Is now |
+   |---|---|
+   | `zettelkasten-agent` | `tools/metadata/discover.md` |
+   | `cross-pollinator-agent` | `tools/links/backlinks.md` |
+   | `diagram-agent` | `tools/diagram/draw.md` |
+   | `ascii-diagram-agent` | `tools/diagram/ascii.md` |
+
+   A general subagent reads the file and does the work, as before. The CLIs no longer list the file as an agent.
+   So Claude cannot start one by itself, for example when a person says "take note" or "deep summary". No Claude
+   Code session stored on the maintainer's Mac had started one by name; the other CLIs were not checked.
 
 ## How the four CLIs find a skill in a type folder
 

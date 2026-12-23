@@ -1,4 +1,4 @@
-"""note_update.py through its command line only, the way the note-update skill runs it, against a
+"""note_update.py through its command line only, the way the mv skill runs it, against a
 temporary vault (spaces and CJK in its path) with the real ratchet hook, a bare origin and a fake `gh`.
 Run: python3 -B -m unittest discover -s tests -p 'test_note_update.py' -v"""
 import fcntl

@@ -96,7 +96,7 @@ _Avoid_: cleanup, fix-up, normalization
 ### Note update
 
 **Target note**:
-The one eligible note a note-update run lands a change to.
+The one eligible note an update (the `mv` skill) lands a change to.
 _Avoid_: the file, the page
 
 **Tool**:
@@ -121,7 +121,7 @@ _Avoid_: job, session, task
 
 **Run record**:
 The git ref `refs/note-land/<slug>` that lists the files a run created and keeps each as the agent last wrote it; it marks what a landing commits and what a discard may delete.
-_Avoid_: snapshot (a note-update run's), manifest, state file
+_Avoid_: snapshot (an update's), manifest, state file
 
 **Proposal**:
 A backlink or map line a run would add to another note, kept as text in the run record or the snapshot and written only during the landing, when the user ticked it.

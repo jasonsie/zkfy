@@ -82,7 +82,7 @@ def vault_relative(root, value):
 
 
 def refusal(scope, name):
-    """Why note-update never edits the vault-relative path `name`; None for an eligible note path."""
+    """Why an update never edits the vault-relative path `name`; None for an eligible note path."""
     parts = PurePosixPath(name).parts
     top = parts[0].casefold() if parts else ""
     if parts[:2] == (".claude", "worktrees"):

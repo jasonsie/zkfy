@@ -460,7 +460,8 @@ class VaultTest(unittest.TestCase):
         self.assertFalse((self.root / "output").exists())
         signal = json.loads(run("signal-index-update.sh", "000.Index/AI-Map.md"))["hookSpecificOutput"]
         self.assertEqual(signal["hookEventName"], "PostToolUse")
-        self.assertIn("vault-index/build", signal["additionalContext"])  # the scoped reminder, as Claude Code reads it
+        self.assertIn("the index skill", signal["additionalContext"])  # the scoped reminder, as Claude Code reads it
+        self.assertNotIn("vault-knowledge build", signal["additionalContext"], "it rebuilds the bound vault, maybe not this one")
         self.assertEqual(run("signal-index-update.sh", "docs/knowledge/query.md"), "")
 
 

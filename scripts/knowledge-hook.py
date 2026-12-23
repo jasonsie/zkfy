@@ -34,7 +34,7 @@ def main(kind, filename):
         return 0
     if kind == "index" and scope.eligible(relative):
         print(json.dumps({"index_update_needed": True, "note_path": relative,
-              "reminder": "After separately approved authoring, run scoped vault-index/build. "
+              "reminder": "After separately approved authoring, rebuild the scoped catalog of this vault as the index skill says. "
                           "Generated artifacts only; never rebuild or log during a query. "
                           "The commit hook validates the staged snapshot."}))
     # A configured vault is valid regardless of the legacy hardcoded folder layout.

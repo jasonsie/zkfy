@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The mechanical steps of the note-delete skill: one note leaves the vault, with every link to it, as one
+"""The mechanical steps of the rm skill: one note leaves the vault, with every link to it, as one
 commit pushed to the base branch. Nothing in the vault changes before the user's approve.
 
   deleted                            `deleted`: the notes the user deleted in the primary checkout and has
@@ -301,7 +301,7 @@ def unkept(root, note, files):
     and in a file whose committed version still links the note, which the commit would leave as it is."""
     found = []
     if NU.read_snapshot(root, note)[0] is not None:
-        found.append(f"an update of {note} is under way; land or stop it first (the note-update skill)")
+        found.append(f"an update of {note} is under way; land or stop it first (the mv skill)")
     for path in sorted(files):
         gone_already = files[path] is None and not K.safe_path(root, path).exists()
         if C.status_of(root, path) and not gone_already:

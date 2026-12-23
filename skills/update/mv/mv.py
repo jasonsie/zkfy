@@ -59,26 +59,25 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
-import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import re
 import sys
 from urllib.parse import quote, unquote
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from checkout import (  # noqa: E402  (same folder: git, paths, atomic writes, the snapshot's storage)
+PLUGIN = Path(__file__).resolve().parents[3]
+sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scripts")]
+from checkout import (  # noqa: E402  (git, paths, atomic writes, the snapshot's storage)
     COMMIT_LINE_LIMIT, GitError, blob, changed_lines, difference, git, head_bytes, keep_bytes, kept, note_path, out,
-    primary, profile_of, read_tree, refusal, sha256, status_of, write_atomic, write_tree)
-import knowledge as K  # noqa: E402  (same folder)
-import landing  # noqa: E402  (same folder: the landing's git steps, which agent-flow does)
-import proposals  # noqa: E402  (same folder: the lines a run would add to other notes)
+    primary, profile_of, read_snapshot, refusal, sha256, snapshot_ref, status_of, write_atomic, write_tree)
+import knowledge as K  # noqa: E402
+import landing  # noqa: E402  (the landing's git steps, which agent-flow does)
+import proposals  # noqa: E402  (the lines a run would add to other notes)
 
 Refused = landing.Refused
 
 MARKER = re.compile(rb"^[ \t]*<r:", re.M)  # a line the user typed as an instruction to the run
 TOOLS = ("links", "lint", "diagram", "metadata")  # what a run does to a note only when the user names it
-SNAPSHOT = "refs/note-update"  # refs/note-update/<id>: a tree holding the run's manifest and kept blobs
 
 
 # --- the vault and the note -----------------------------------------------------------------------
@@ -224,24 +223,6 @@ def defects_of(root, note):
 
 
 # --- the snapshot: what the run found, kept so that Stop puts it back -------------------------------
-
-def snapshot_ref(note):
-    return f"{SNAPSHOT}/{hashlib.sha1(note.encode('utf-8')).hexdigest()[:16]}"
-
-
-def read_snapshot(root, note):
-    """(manifest, {entry: blob id}) of the run under way for `note`, or (None, {}). The manifest is
-    {note, head, tools, proposals} and:
-      files: {path: entry} as the run found them;  wrote: {path: entry} as the run last left them;
-      agent: the sha256 of the note as edit-check last saw it, kept as the entry `agent`, or None, and
-      edit_problems: what it found;
-      typed: what the user typed on top of those during the run (typed_during);
-      adding: {path: [entry, sha256]} of the notes a landing is writing ticked lines to (take_out_lines)."""
-    manifest, entries = read_tree(root, snapshot_ref(note))
-    if manifest is not None:  # a snapshot of an older version lacks the newer keys
-        manifest = {"tools": [], "proposals": [], "edit_problems": [], "wrote": {}, "typed": [], "adding": {}, **manifest}
-    return manifest, entries
-
 
 def write_snapshot(root, note, manifest, entries):
     write_tree(root, snapshot_ref(note), manifest, entries)
@@ -813,7 +794,7 @@ def main(argv=None):
         code, result = 1, {"error": str(e)}
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     if code:
-        print(f"note_update {args.command}: {result['error']}", file=sys.stderr)
+        print(f"mv.py {args.command}: {result['error']}", file=sys.stderr)
         if result.get("difference"):
             sys.stderr.write(result["difference"])
     return code

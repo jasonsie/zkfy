@@ -96,7 +96,7 @@ JSON summary, or, for an existing `raw/` clip, the folder whose `assets.json` li
 
 ### 5. Discover
 
-Delegate to `<zkfy-root>/agents/zettelkasten-agent.md` (same Task pattern) with:
+Delegate to `<zkfy-root>/tools/metadata/discover.md` (same Task pattern) with:
 
 - the capture path `<C>` inside `<V>`;
 - the domains from `<V>/docs/knowledge/scope.json` (`domains`: key → folder) and, for each, its existing sub-folders (`find "<V>/<folder>" -type d -not -path '*/.*'`, listed vault-relative);
@@ -180,7 +180,7 @@ A user's original file outside `raw/` is never touched.
 
 ### 10. Integrate
 
-1. Delegate to `<zkfy-root>/agents/cross-pollinator-agent.md` with the new note, `Vault root: <V>`, the
+1. Delegate to `<zkfy-root>/tools/links/backlinks.md` with the new note, `Vault root: <V>`, the
    step 5 candidates and `Dry run: true`. Write none of its proposals.
 2. Map suggestions: read the vault's maps (`maps` in `<V>/docs/knowledge/scope.json`) and propose a line and a place for the new
    note, as in `obsidian-formatter-agent.md` Step 5. Never create a map.

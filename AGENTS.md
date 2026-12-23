@@ -12,6 +12,8 @@ zkfy is a plugin for Claude Code, Codex, Pi and Antigravity that turns URLs, vid
 
 **Skills sit in a folder per type** (`docs/ADR/0014-four-layers-and-short-names.md`). Claude Code and Antigravity find a type folder only because `.claude-plugin/plugin.json` and `.antigravity-plugin/plugin.json` list it under `skills`. A new skill goes into a type folder, never directly into `skills/`. Its name is short and does not repeat the type. Write "the `rm` skill" in text, never a bare `rm` or `mv`, which are shell commands too.
 
+**The other layers have their own folders.** `tools/<tool>/` holds what a run does to a note after its text, with the prompts and code that serve it. `git/` holds the plug into agent-flow. A script sits beside its skill, and `scripts/` keeps what every layer uses (`note_land.py`, `clip_note.py` and `reorg.py` still wait there for their skills to move). A script that needs another folder's module puts `git/`, `tools/links/` and `scripts/` on its search path, as the others do; a skill's script never imports another skill's.
+
 Agent definitions live in `agents/` — read those files and the skills for specifics rather than relying on this document. The rules that keep the plugin loading in all four CLIs are agent-setup's `portable-plugin` skill; `tests/test_portable.py` checks them, and `agy plugin validate --strict` warns by design about `.mcp.json` and this file, which the other CLIs read.
 
 ## Scope clarification
@@ -38,7 +40,7 @@ zettelkasten-agent (Discover)
     → obsidian-formatter-agent (Integrate)
 ```
 
-- **zettelkasten-agent** identifies the atomic concept, picks the domain, classifies metadata (Categories / Sub-Categories / Aliases / tags), and discovers related notes. No distillation.
+- **zettelkasten-agent** (`tools/metadata/discover.md`) identifies the atomic concept, picks the domain, classifies metadata (Categories / Sub-Categories / Aliases / tags), and discovers related notes. No distillation.
 - **conceptual-modeler-agent** classifies `note_mode` (atom vs thesis) at the start of Distill, then branches its output skeleton accordingly: atom-mode produces `one_line_definition` + optional `why_it_matters` / `boundary` / `code_example`; thesis-mode produces `executive_summary` + a list of `themes` + optional `appendix`. Both modes emit `mental_model` (with `modality_hint` for `diagram-agent`), `spinoff_candidates`, and a mode-aware char-budget self-check.
 - **obsidian-formatter-agent** branches skeleton assembly on `note_mode`, writes the file with `Mode:` frontmatter (minimal set, no `Before`/`Next`), and returns suggested MOC entries. It never edits neighbors or MOCs.
 
@@ -50,18 +52,18 @@ The 3-stage architecture itself is unchanged from ADR-0001 — only the modeler'
 
 The agents carry their own extraction and note-structure rules. Outside this repo, zkfy needs web-clipper to fetch web pages and agent-flow for every landing. `scripts/needs.py` is the only list of the two, each with the oldest version that works. A run asks it where it starts: `landing.require_agent_flow()` in the scripts, `needs.py web-clipper` in the skills. Dropping, restoring or listing a run never asks, so a missing tool cannot trap one. Never declare a tool under `dependencies` in `plugin.json`: Claude Code then loads none of zkfy when that tool is absent (`docs/ADR/0013-tools-checked-at-the-start.md`). `tests/test_web_clipper.py` tries what zkfy relies on in web-clipper on the installed one, or on `WEB_CLIPPER_CHECKOUT=<checkout>`. What agent-flow is needed for:
 
-- `mv`: its in-place edits need agent-flow's worktree-guard in-place paths for the vault (`docs/ADR/0008-in-place-note-updates.md`), and `scripts/note_update.py` commits and pushes through `agent-flow land`, straight to the base branch.
-- `rm`: its writes come only from `scripts/note_delete.py`, after the user's approve, and land the same way; `agent-flow land` checks that the note, the files that link it and its images are inside the in-place paths (`docs/ADR/0011-deleting-a-note.md`).
+- `mv`: its in-place edits need agent-flow's worktree-guard in-place paths for the vault (`docs/ADR/0008-in-place-note-updates.md`), and `skills/update/mv/mv.py` commits and pushes through `agent-flow land`, straight to the base branch.
+- `rm`: its writes come only from `skills/delete/rm/rm.py`, after the user's approve, and land the same way; `agent-flow land` checks that the note, the files that link it and its images are inside the in-place paths (`docs/ADR/0011-deleting-a-note.md`).
 - Every skill that makes a new note (`zk-note`, `source-to-zk`, `clip-to-zk`, `notion-to-zk`, `query-to-note`) ends at `note-land`: the note stays uncommitted in the vault's primary checkout, which needs agent-flow's in-place paths to cover the note folders and `raw/*` when the vault's worktree flow is on; on the user's approve `scripts/note_land.py` commits them and lands them as a merged pull request through `agent-flow land` (`docs/ADR/0009-in-place-new-notes.md`). No worktree is made.
 
-**Git belongs to agent-flow.** A script here never commits, pushes, opens a pull request or moves a branch itself: `scripts/landing.py` calls `agent-flow land` for that, and zkfy keeps what only it knows (which files belong to a run, the proposals, the catalog check). Reading git, and keeping run records under `refs/note-land`, `refs/note-update` and `refs/note-delete`, stay here (`docs/ADR/0010-landing-through-agent-flow.md`). `vault-reorg` still commits by hand and is not moved yet. The tests use a stand-in for `agent-flow land`; when either side of that contract changes, run them against the real one too: `AGENT_FLOW_CHECKOUT=<checkout> python3 -B -m unittest discover -s tests -p 'test_note_*.py'`.
+**Git belongs to agent-flow.** A script here never commits, pushes, opens a pull request or moves a branch itself: `git/landing.py` calls `agent-flow land` for that, and zkfy keeps what only it knows (which files belong to a run, the proposals, the catalog check). Reading git, and keeping run records under `refs/note-land`, `refs/note-update` and `refs/note-delete`, stay here (`docs/ADR/0010-landing-through-agent-flow.md`). `vault-reorg` still commits by hand and is not moved yet. The tests use a stand-in for `agent-flow land`; when either side of that contract changes, run them against the real one too: `(cd tests && AGENT_FLOW_CHECKOUT=<checkout> python3 -B -m unittest test_note_land test_mv test_rm)`.
 
 Two files are read as overrides when they exist, never required:
 
 - `~/.claude/prompts/crawler.prompt.md` — markdown extraction rules (markdown-file-agent)
 - `~/.claude/prompts/obsidian-note.prompt.md` — note structure rules (obsidian-formatter-agent, after the vault's own `docs/workflows/vault-authoring.md` when the vault has one)
 
-Skills name bundled files from the plugin root as `<zkfy-root>/<path>`, where `<zkfy-root>` is three levels above the folder of a skill in a type folder and two levels above any other's; the skill resolves it before delegating. Only Claude Code would fill in `${CLAUDE_PLUGIN_ROOT}` in skill text (Codex only in hook commands, Pi and Antigravity never), so skill text never uses it. `hooks/claude.json` keeps `"${CLAUDE_PLUGIN_ROOT}"`, quoted: Claude fills it for hook commands, and Codex would too, but Codex gets its hooks from `hooks/codex.json` (see below). Antigravity reads the root `hooks.json` instead (relative paths, run from the plugin root) and Pi `extensions/zkfy.ts`, which runs the same two scripts around its write and edit tools and registers the Notion MCP server; the scripts tell the two payload shapes apart by the `toolCall` key, and `tests/test_portable.py` keeps the three entry points in step. A delegated subagent reads an agent file with the Read tool, where nothing is substituted, so an agent file names a sibling agent as `agents/<name>.md` in this plugin (the folder it was read from). During development, read the in-repo `agents/` path directly.
+Skills name bundled files from the plugin root as `<zkfy-root>/<path>`, where `<zkfy-root>` is three levels above the folder of a skill in a type folder and two levels above any other's; the skill resolves it before delegating. Only Claude Code would fill in `${CLAUDE_PLUGIN_ROOT}` in skill text (Codex only in hook commands, Pi and Antigravity never), so skill text never uses it. `hooks/claude.json` keeps `"${CLAUDE_PLUGIN_ROOT}"`, quoted: Claude fills it for hook commands, and Codex would too, but Codex gets its hooks from `hooks/codex.json` (see below). Antigravity reads the root `hooks.json` instead (relative paths, run from the plugin root) and Pi `extensions/zkfy.ts`, which runs the same two scripts around its write and edit tools and registers the Notion MCP server; the scripts tell the two payload shapes apart by the `toolCall` key, and `tests/test_portable.py` keeps the three entry points in step. A delegated subagent reads an agent file with the Read tool, where nothing is substituted, so an agent file names a sibling agent as `agents/<name>.md` in this plugin (the folder it was read from), and a tool's prompt as `tools/<tool>/<name>.md` in this plugin (one level above its own folder). A prompt under `tools/` names a file of its own folder as `<name>.md` beside it. During development, read the in-repo `agents/` path directly.
 
 Codex ties its trust in a plugin's hooks to the plugin version, so every update would silence them until the person trusts them again. The plugin therefore gives Codex no hooks of its own: never add `hooks/hooks.json`, which Codex loads even when `.codex-plugin/plugin.json` sets `"hooks": []` (Claude Code's file is `hooks/claude.json`, named in `.claude-plugin/plugin.json`). `hooks/codex.json` holds the same events and matchers with the fixed commands `~/.local/bin/zkfy-hook guard` and `~/.local/bin/zkfy-hook reminder` (`bin/zkfy-hook` runs the two scripts from its own checkout, found through its symlinks, once per file of the `apply_patch` patch Codex sends in place of a `file_path`). agent-setup merges that file into `~/.codex/hooks.json`, where Codex trusts each entry by its own hash; both scripts refuse only through JSON on stdout with exit 0, so the commands end `|| true` and a missing link cannot disturb a session. `tests/test_portable.py` keeps `hooks/codex.json` in step with `hooks/claude.json`.
 
@@ -96,7 +98,7 @@ When `conceptual-modeler-agent` detects atomic concepts in source material beyon
 
 ## Shared tools
 
-What a run does to a note after its text (links, lint, diagram, metadata) is defined once per tool, in `tools/<name>.md`. A skill points to the file and adds only its order and limits: never copy a tool's brief into a skill, and never add a command per tool (`docs/ADR/0012-one-stop-updates-with-named-tools.md`). The skills that make a new note still carry older briefs of their own; they move to `tools/` when the create doors are built.
+What a run does to a note after its text (links, lint, diagram, metadata) is defined once per tool, in `tools/<name>/<name>.md`. The prompts it hands to a subagent stand beside it: `links/backlinks.md`, `diagram/draw.md`, `diagram/ascii.md`, `metadata/discover.md`. They carry no agent header, so no CLI lists them as agents. The form of a landing's commit message is defined once too, in `git/message.md`. A skill points to the file and adds only its order and limits: never copy a tool's brief into a skill, and never add a command per tool (`docs/ADR/0012-one-stop-updates-with-named-tools.md`). The skills that make a new note still carry older briefs of their own; they move to `tools/` when the create doors are built.
 
 ## Verbatim notes
 
@@ -132,7 +134,7 @@ Type: literature
 Mode: atom        # REQUIRED: atom | thesis — written by obsidian-formatter-agent from modeler's note_mode
 Categories: []
 Aliases: []
-tags: []          # controlled vocabulary — see zettelkasten-agent for the list
+tags: []          # controlled vocabulary — see tools/metadata/discover.md for the list
 Src: '<source-url or citation>'
 ```
 
@@ -143,7 +145,7 @@ Clip notes (`Mode: clip`) do not follow this block. They carry the vault's minim
 ## Agent delegation pattern
 
 <important if="writing or modifying an agent">
-Agents do not call each other directly. They use the Task tool with `subagent_type: general-purpose` and a prompt that tells the subagent to read the agent file (`<zkfy-root>/agents/<name>.md` in skills, resolved to an absolute path; the sibling `agents/<name>.md` path in agent files). In a CLI without subagents (Pi), the skill reads the agent file and does its work in the session. The indirection is intentional — it lets the same agent file work both as a plugin agent and as an ad-hoc delegation target. Don't refactor it into direct calls.
+Agents do not call each other directly. They use the Task tool with `subagent_type: general-purpose` and a prompt that tells the subagent to read the agent file (`<zkfy-root>/agents/<name>.md` in skills, resolved to an absolute path; the sibling `agents/<name>.md` path in agent files). The prompts under `tools/` are read the same way. In a CLI without subagents (Pi), the skill reads the agent file and does its work in the session. The indirection is intentional — it lets the same agent file work both as a plugin agent and as an ad-hoc delegation target. Don't refactor it into direct calls.
 </important>
 
 ## Error handling decisions (not negotiable)
@@ -175,4 +177,4 @@ Count is **Chinese characters + English words**. The following are **excluded** 
 
 ## Diagrams
 
-Default to Image, then `ascii-diagram-agent` if that fails, resort to Mermaid, and if all three fail fall back to **Structural Bullets** (≤ 5 component lines under `### Map`). The priority order is **Image > ASCII > Mermaid > Structural Bullets** and applies even for Obsidian targets — `diagram-agent` must honor this order, not its own legacy "use Mermaid for Obsidian" rule.
+Default to Image, then ASCII (`tools/diagram/ascii.md`) if that fails, resort to Mermaid, and if all three fail fall back to **Structural Bullets** (≤ 5 component lines under `### Map`). The priority order is **Image > ASCII > Mermaid > Structural Bullets** and applies even for Obsidian targets — `tools/diagram/draw.md` must honor this order, not its own legacy "use Mermaid for Obsidian" rule.

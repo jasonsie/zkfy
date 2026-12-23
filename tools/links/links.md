@@ -49,12 +49,12 @@ landing writes the ticked ones.
 
 ## Brief for cross-pollinator-agent
 
-In a CLI without subagents, read the agent file and do its work in the session.
+In a CLI without subagents, read the file the brief names and do its work in the session.
 
 ```
 Prompt: "You are delegated to act as the cross-pollinator-agent agent.
 
-Read the agent instructions at: <zkfy-root>/agents/cross-pollinator-agent.md
+Read the agent instructions at: <zkfy-root>/tools/links/backlinks.md
 
 Then cross-pollinate this note (<new | existing, just updated>):
 New note path: <V>/<N>

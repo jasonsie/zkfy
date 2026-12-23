@@ -48,7 +48,7 @@ export default function (pi: any) {
     if (!tool || !path) return;
     const cwd = ctx?.cwd ?? process.cwd();
     const payload = { session_id: ctx?.sessionManager?.getSessionId?.(), cwd, tool_name: tool, tool_input: { file_path: path, content: event.input?.content } };
-    const out = hook("validate-zk-structure.sh", payload, cwd)?.hookSpecificOutput;
+    const out = hook("guard.sh", payload, cwd)?.hookSpecificOutput;
     const call = { tool, path, said: out?.additionalContext };
     calls.set(event.toolCallId, call);
     if (!out) return;
@@ -70,7 +70,7 @@ export default function (pi: any) {
     const cwd = ctx?.cwd ?? process.cwd();
     const path = notePath(event.input?.path) ?? call.path;
     const payload = { session_id: ctx?.sessionManager?.getSessionId?.(), cwd, tool_name: call.tool, tool_input: { file_path: path } };
-    const after = hook("signal-index-update.sh", payload, cwd)?.hookSpecificOutput?.additionalContext;
+    const after = hook("reminder.sh", payload, cwd)?.hookSpecificOutput?.additionalContext;
     const texts = [call.said, after].filter((t): t is string => typeof t === "string" && t.length > 0);
     if (!texts.length) return;
     return { content: [...(event.content ?? []), { type: "text", text: texts.join("\n") }] };

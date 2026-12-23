@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PostToolUse: after a note is written in a zkfied vault, remind the agent to keep the generated
 # catalog current. A configured vault (docs/knowledge/scope.json above the note) decides through
-# scripts/knowledge-hook.py; elsewhere a vault is a folder holding a built catalog
+# hooks/scope.py; elsewhere a vault is a folder holding a built catalog
 # (.claude/index.md or .claude/index/manifest.json), found by walking up from the file; a bare
 # .claude/ does not make one. Nothing is written here.
 #
@@ -9,7 +9,7 @@
 #   Claude Code, Codex (through bin/zkfy-hook) and Pi's extension (extensions/zkfy.ts): {tool_input: {file_path}}.
 #     Output: Claude Code's PostToolUse JSON (hookSpecificOutput.additionalContext) or nothing.
 #   Antigravity: {toolCall: {args: {Path}}}. Output: {}, the only answer its PostToolUse
-#     takes, so the reminder goes to stderr; validate-zk-structure.sh carries it to the agent on
+#     takes, so the reminder goes to stderr; guard.sh carries it to the agent on
 #     the preceding PreToolUse instead.
 set -euo pipefail
 
@@ -40,7 +40,7 @@ finish() {  # $1: the signal JSON (index_update_needed, note_path, reminder), or
 [[ -n "$FILE_PATH" && "${FILE_PATH##*.}" == "md" ]] || finish
 
 # Scoped vaults use the shared positive allowlist, including maps. No source scans.
-if SIGNAL=$(python3 -B "$HERE/../scripts/knowledge-hook.py" index "$FILE_PATH"); then
+if SIGNAL=$(python3 -B "$HERE/scope.py" index "$FILE_PATH"); then
   finish "$SIGNAL"
 else
   status=$?

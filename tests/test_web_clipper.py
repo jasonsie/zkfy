@@ -24,9 +24,9 @@ PIXEL = base64.b64encode(base64.b64decode(
 
 
 def options_named():
-    """{option: the files that give it to web-clipper}, from the command lines in the skills and agents."""
+    """{option: the files that give it to web-clipper}, from the command lines in the skills, agents and tools."""
     found = {}
-    for path in sorted([*ROOT.glob("skills/**/*.md"), *ROOT.glob("agents/*.md"), *ROOT.glob("tools/*.md")]):
+    for path in sorted(path for folder in ("skills", "agents", "tools") for path in (ROOT / folder).rglob("*.md")):
         for line in re.findall(r"web-clipper (?:\"|<|--)[^`\n]*", path.read_text(encoding="utf-8")):
             for option in re.findall(r"--[a-z-]+", line):
                 found.setdefault(option, set()).add(str(path.relative_to(ROOT)))

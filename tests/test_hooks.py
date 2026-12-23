@@ -54,7 +54,7 @@ class HookTest(unittest.TestCase):
         # Claude Code's payload carries the session's cwd; the process runs there unless `proc` says otherwise
         if send_cwd and "toolCall" not in payload:
             payload = {**payload, "cwd": str(cwd)}
-        code, out, _ = run("validate-zk-structure.sh", payload, proc or cwd)
+        code, out, _ = run("guard.sh", payload, proc or cwd)
         self.assertEqual(code, 0)
         return json.loads(out) if out else None
 
@@ -69,7 +69,7 @@ class HookTest(unittest.TestCase):
         return main, linked
 
     def signal(self, payload, cwd):
-        code, out, err = run("signal-index-update.sh", payload, cwd)
+        code, out, err = run("reminder.sh", payload, cwd)
         self.assertEqual(code, 0)
         return (json.loads(out) if out else None), err
 

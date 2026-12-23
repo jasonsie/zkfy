@@ -1,6 +1,6 @@
-"""note_update.py through its command line only, the way the mv skill runs it, against a
+"""mv.py through its command line only, the way the mv skill runs it, against a
 temporary vault (spaces and CJK in its path) with the real ratchet hook, a bare origin and a fake `gh`.
-Run: python3 -B -m unittest discover -s tests -p 'test_note_update.py' -v"""
+Run: python3 -B -m unittest discover -s tests -p 'test_mv.py' -v"""
 import fcntl
 import hashlib
 import json
@@ -15,7 +15,8 @@ import unittest
 sys.path.insert(0, str(Path(__file__).parent))
 import agent_flow  # noqa: E402
 
-SCRIPT = Path(__file__).parents[1] / "scripts" / "note_update.py"
+ROOT = Path(__file__).parents[1]
+SCRIPT = ROOT / "skills/update/mv/mv.py"
 NOTE = "555.tools/Tools-Agent-Trust-Pyramid.md"
 MAP = "000.Index/CS Map.md"
 SCOPE = {"version": 1, "domains": {"cs": "111.cs", "tools": "555.tools"}, "maps": ["000.Index"]}
@@ -83,7 +84,7 @@ class NoteUpdateTest(unittest.TestCase):
             self.put(self.vault, name, text)
         self.git(self.vault, "config", "user.email", "test@example.invalid")
         self.git(self.vault, "config", "user.name", "Note Update Test")
-        knowledge = SCRIPT.with_name("knowledge.py")
+        knowledge = ROOT / "scripts/knowledge.py"
         self.hook_command = [sys.executable, "-B", str(knowledge), "--vault", str(self.vault)]
         subprocess.run([*self.hook_command, "build"], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.git(self.vault, "add", ".")
@@ -974,7 +975,7 @@ class NoteUpdateTest(unittest.TestCase):
         """Another computer pushes a note with its rebuilt catalogs, the files the vault's hook rebuilds too."""
         self.second_clone_commits(name, page("atom", "Written elsewhere."))
         clone = self.base / "clone"
-        subprocess.run([sys.executable, "-B", str(SCRIPT.with_name("knowledge.py")), "--vault", str(clone), "build"],
+        subprocess.run([sys.executable, "-B", str(ROOT / "scripts/knowledge.py"), "--vault", str(clone), "build"],
                        check=True, stdout=subprocess.PIPE)
         self.git(clone, "add", ".")
         self.git(clone, "commit", "-qm", "other: rebuild the catalogs")

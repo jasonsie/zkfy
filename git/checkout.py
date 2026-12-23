@@ -13,11 +13,13 @@ import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import knowledge as K  # noqa: E402  (same folder: the scope policy and safe paths)
-from landing import Refused  # noqa: E402  (same folder)
+PLUGIN = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scripts")]
+import knowledge as K  # noqa: E402  (the scope policy and safe paths)
+from landing import Refused  # noqa: E402
 
 COMMIT_LINE_LIMIT = 300  # the small-commits hook's limit on one commit's changed lines
+SNAPSHOT = "refs/note-update"  # refs/note-update/<id>: a tree holding the run's manifest and kept blobs
 
 
 class GitError(Exception):
@@ -181,3 +183,23 @@ def write_tree(root, ref, manifest, entries):
 
 def kept(root, entries, name):
     return git(root, "cat-file", "blob", entries[name]).stdout
+
+
+# --- the snapshot of an update, which a delete asks for too ----------------------------------------------
+
+def snapshot_ref(note):
+    return f"{SNAPSHOT}/{hashlib.sha1(note.encode('utf-8')).hexdigest()[:16]}"
+
+
+def read_snapshot(root, note):
+    """(manifest, {entry: blob id}) of the run under way for `note`, or (None, {}). The manifest is
+    {note, head, tools, proposals} and:
+      files: {path: entry} as the run found them;  wrote: {path: entry} as the run last left them;
+      agent: the sha256 of the note as edit-check last saw it, kept as the entry `agent`, or None, and
+      edit_problems: what it found;
+      typed: what the user typed on top of those during the run (typed_during);
+      adding: {path: [entry, sha256]} of the notes a landing is writing ticked lines to (take_out_lines)."""
+    manifest, entries = read_tree(root, snapshot_ref(note))
+    if manifest is not None:  # a snapshot of an older version lacks the newer keys
+        manifest = {"tools": [], "proposals": [], "edit_problems": [], "wrote": {}, "typed": [], "adding": {}, **manifest}
+    return manifest, entries

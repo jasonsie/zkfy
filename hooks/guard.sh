@@ -1,6 +1,6 @@
 #!/bin/bash
 # PreToolUse guard for Zettelkasten notes. A configured vault (docs/knowledge/scope.json above
-# the note) decides through scripts/knowledge-hook.py and is never redirected; elsewhere the
+# the note) decides through hooks/scope.py and is never redirected; elsewhere the
 # legacy layout check sends a new note to ./output/ when the working directory is no vault.
 # A note is told by what is written: frontmatter holding Type: and Categories:, the keys lint
 # requires. Any other Markdown (a repo's docs, a skill, a PR body), every edit, every write over
@@ -17,7 +17,7 @@
 #     {toolCall: {name, args: {Path, Content}}, workspacePaths}; the cwd is the plugin root, so the
 #     first workspace stands in for the working directory.
 #     Output: {decision: allow|deny, reason?, overwrite?}. Antigravity's PostToolUse returns
-#     nothing to the agent, so the catalog reminder of signal-index-update.sh rides on the
+#     nothing to the agent, so the catalog reminder of reminder.sh rides on the
 #     allow decision here.
 
 input=$(cat)
@@ -92,14 +92,14 @@ redirect() {  # $1: the new path
 [[ -n "$file_path" && "$file_path" =~ \.md$ ]] || allow
 
 # A configured vault decides for itself: exit 0 with a deny or nothing; exit 3 means unconfigured.
-guard=$(python3 -B "$here/../scripts/knowledge-hook.py" guard "$file_path" 2>/dev/null)
+guard=$(python3 -B "$here/scope.py" guard "$file_path" 2>/dev/null)
 status=$?
 if [[ $status -eq 0 ]]; then
   reason=$(printf '%s' "$guard" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)
   [[ -n "$reason" ]] && deny "$reason"
   reminder=""
   if [[ "$cli" == agy ]]; then
-    reminder=$(python3 -B "$here/../scripts/knowledge-hook.py" index "$file_path" 2>/dev/null | jq -r '.reminder // empty' 2>/dev/null)
+    reminder=$(python3 -B "$here/scope.py" index "$file_path" 2>/dev/null | jq -r '.reminder // empty' 2>/dev/null)
   fi
   allow "$reminder"
 elif [[ $status -ne 3 ]]; then

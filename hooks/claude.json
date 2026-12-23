@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/validate-zk-structure.sh\""
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh\""
           }
         ],
         "description": "Respect scoped vault policy without redirecting files; outside a vault, send only a new note (by its frontmatter) inside the session's cwd to ./output/, never an existing file"
@@ -19,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/signal-index-update.sh\""
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/reminder.sh\""
           }
         ],
         "description": "Remind about separate generated-only maintenance after eligible note/map edits; exclude source paths"

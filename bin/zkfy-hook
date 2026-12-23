@@ -15,7 +15,7 @@ import re
 import subprocess
 import sys
 
-SCRIPTS = {"guard": "validate-zk-structure.sh", "reminder": "signal-index-update.sh"}
+SCRIPTS = {"guard": "guard.sh", "reminder": "reminder.sh"}
 HOOKS = Path(__file__).resolve().parent.parent / "hooks"
 SECTION = re.compile(r"^\*\*\* (Add File|Update File|Delete File|Move to): (.+?)\s*$")
 

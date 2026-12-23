@@ -11,9 +11,10 @@ from pathlib import Path
 import re
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import checkout as C  # noqa: E402  (same folder: git, paths, atomic writes)
-import landing  # noqa: E402  (same folder: the commit, which agent-flow makes)
+PLUGIN = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scripts")]
+import checkout as C  # noqa: E402  (git, paths, atomic writes)
+import landing  # noqa: E402  (the commit, which agent-flow makes)
 
 K, Refused = C.K, C.Refused
 KINDS = ("backlink", "map")

@@ -12,17 +12,17 @@ INPUT (URL/video/text/file)
   |
   v
 [Phase 1] markdown-file-agent --> raw/src-*.md
-  |          \--- may delegate to diagram-agent
+  |          \--- may delegate to diagram-agent (tools/diagram/draw.md)
   v
 [Phase 2] zk-note skill orchestrates:
   |
-  +---> zettelkasten-agent         --> analysis JSON
+  +---> zettelkasten-agent         --> analysis JSON   (tools/metadata/discover.md)
   |       atomic concept, domain (auto-discovered), metadata, Feynman text, relationships
   |
   +---> obsidian-formatter-agent   --> final .md in vault
   |       filename, frontmatter (Before/Next empty), file write, suggested MOC entries (no MOC/neighbor edits)
   v
-[Phase 2.5] cross-pollinator-agent
+[Phase 2.5] cross-pollinator-agent (tools/links/backlinks.md)
   |       Dry run: propose backlinks to 5-10 existing related notes (+ suggested MOC entries)
   |       flag contradictions; apply only user-approved edits
   v
@@ -51,18 +51,14 @@ Read-only and scoped by the vault's `docs/knowledge/scope.json`; `raw/` is exclu
 
 ## Agents
 
-All eight declare `model: inherit`; skills delegate by having a general subagent read the agent file (or do the work in the session where the CLI has no subagents).
+All four declare `model: inherit`; skills delegate by having a general subagent read the agent file (or do the work in the session where the CLI has no subagents).
 
 | Agent | Purpose | Key I/O |
 |-------|---------|---------|
 | `video-agent` | Extract video transcripts | URL --> transcript markdown |
 | `markdown-file-agent` | Capture + convert to markdown | URL --> `raw/<Page Title>.md` via the `web-clipper` plugin; text/transcript --> `raw/src-*.md` |
-| `diagram-agent` | Diagrams: Image > ASCII > Mermaid > Structural Bullets | modality hint --> diagram block |
-| `ascii-diagram-agent` | ASCII diagrams for plain-text | concept --> ASCII art |
-| `zettelkasten-agent` | Discover layer | source markdown --> analysis (concept, domain, metadata, links) |
 | `conceptual-modeler-agent` | Distill layer (detail in `docs/agents/conceptual-modeler-detail.md`) | analysis --> mode-aware conceptual artifact |
 | `obsidian-formatter-agent` | Vault formatting + integration | artifact --> final note file + suggested MOC entries |
-| `cross-pollinator-agent` | Knowledge graph enrichment | new note + candidates --> proposed backlinks (dry run); applied only after user approval |
 
 ## Skills
 
@@ -76,13 +72,22 @@ Claude Code and Antigravity find the type folders because `.claude-plugin/plugin
 | `vault/lint/` | 12 semantic health checks: contradictions, staleness, orphans, missing pages, weak links, concept gaps, cross-ref gaps (1-7), plus Concept-First / Hybrid Mode / clip-aware conformance (8-12); methods in `references/checks.md`. Fixes for 5-7 and 10 proposed, applied on user approval |
 | `vault-reorg/` | Reorganization passes: survey, dialogs, mapping, weave with a unit ledger, apply |
 | `clip-to-zk/` | Files a source verbatim as a `Mode: clip` note (`scripts/clip_note.py` does the exact steps); not part of the 3-stage pipeline |
-| `note-land/` | A new note's review gate, landing and discard: the last step of every note skill (`scripts/note_land.py` keeps the run record; `scripts/landing.py` has `agent-flow land` do the git steps; ADR-0009, ADR-0010) |
-| `update/mv/` | Lands one note's update on main: an instruction, named tools (`tools/`) or the user's own edit, one review gate, one commit pushed (`scripts/note_update.py` does the mechanical steps, `agent-flow land` the git steps; ADR-0008, ADR-0010, ADR-0012); not part of the 3-stage pipeline |
-| `delete/rm/` | Deletes one note and every link to it: one gate that shows each line's outcome, one commit pushed (`scripts/note_delete.py` does the mechanical steps, `agent-flow land` the git steps; ADR-0011) |
+| `note-land/` | A new note's review gate, landing and discard: the last step of every note skill (`scripts/note_land.py` keeps the run record; `git/landing.py` has `agent-flow land` do the git steps; ADR-0009, ADR-0010) |
+| `update/mv/` | Lands one note's update on main: an instruction, named tools (`tools/<tool>/`) or the user's own edit, one review gate, one commit pushed (`skills/update/mv/mv.py` does the mechanical steps, `agent-flow land` the git steps; ADR-0008, ADR-0010, ADR-0012); not part of the 3-stage pipeline |
+| `delete/rm/` | Deletes one note and every link to it: one gate that shows each line's outcome, one commit pushed (`skills/delete/rm/rm.py` does the mechanical steps, `agent-flow land` the git steps; ADR-0011) |
 
 ## Shared tools
 
-`tools/links.md`, `tools/lint.md`, `tools/diagram.md`, `tools/metadata.md`: what each does to a note, for which profiles, and the brief for its agent. The `mv` skill runs the ones the user names; the skills that make a new note still carry their own briefs (ADR-0012).
+`tools/links/links.md`, `tools/lint/lint.md`, `tools/diagram/diagram.md`, `tools/metadata/metadata.md`: what each does to a note, for which profiles, and the brief for its agent. The `mv` skill runs the ones the user names; the skills that make a new note still carry their own briefs (ADR-0012).
+
+Four more files in `tools/` hold roles of the pipeline. They are not plugin agents: a general subagent reads the file and does the work, or the session does where the CLI has no subagents.
+
+| Role | File | Purpose | Key I/O |
+|------|------|---------|---------|
+| `diagram-agent` | `tools/diagram/draw.md` | Diagrams: Image > ASCII > Mermaid > Structural Bullets | modality hint --> diagram block |
+| `ascii-diagram-agent` | `tools/diagram/ascii.md` | ASCII diagrams for plain-text | concept --> ASCII art |
+| `zettelkasten-agent` | `tools/metadata/discover.md` | Discover layer | source markdown --> analysis (concept, domain, metadata, links) |
+| `cross-pollinator-agent` | `tools/links/backlinks.md` | Knowledge graph enrichment | new note + candidates --> proposed backlinks (dry run); applied only after user approval |
 
 ## Entry-point skills (user-invoked; `/zkfy:<name>` in Claude Code)
 
@@ -102,8 +107,8 @@ Claude Code and Antigravity find the type folders because `.claude-plugin/plugin
 
 | Event | Script | Purpose |
 |-------|--------|---------|
-| PreToolUse (Write/Edit .md) | `validate-zk-structure.sh` | A configured vault decides (deny for `raw/`); elsewhere, when the session's working directory is no vault, a new note (frontmatter with `Type:` and `Categories:`) inside it goes to `./output/`. The root is the payload's `cwd`, else the git work tree holding the file, never the hook's pwd. Other Markdown, edits, writes over an existing file and paths outside the root are left where they are |
-| PostToolUse (Write .md) | `signal-index-update.sh` | Remind about separate catalog maintenance after note writes (a vault is a folder with a built catalog, `.claude/index.md` or `.claude/index/manifest.json`; a bare `.claude/` is none) |
+| PreToolUse (Write/Edit .md) | `guard.sh` | A configured vault decides (deny for `raw/`); elsewhere, when the session's working directory is no vault, a new note (frontmatter with `Type:` and `Categories:`) inside it goes to `./output/`. The root is the payload's `cwd`, else the git work tree holding the file, never the hook's pwd. Other Markdown, edits, writes over an existing file and paths outside the root are left where they are |
+| PostToolUse (Write .md) | `reminder.sh` | Remind about separate catalog maintenance after note writes (a vault is a folder with a built catalog, `.claude/index.md` or `.claude/index/manifest.json`; a bare `.claude/` is none) |
 
 One script per event, four ways in: `hooks/claude.json` (Claude Code, `"${CLAUDE_PLUGIN_ROOT}"` quoted), `hooks/codex.json` (Codex, merged into `~/.codex/hooks.json`: `bin/zkfy-hook` hands each file of an `apply_patch` patch to the script in Claude Code's shape), the root `hooks.json` (Antigravity: relative paths, the plugin root as cwd, `toolCall.args.Path`; its PostToolUse returns nothing to the agent, so the reminder rides on the PreToolUse allow) and `extensions/zkfy.ts` (Pi: `tool_call` and `tool_result` around `write` and `edit`, in Claude Code's shape). Each script tells the two payload shapes apart by the `toolCall` key; `tests/test_hooks.py`, `tests/test_zkfy_hook.py` and `tests/test_pi_extension.py` cover them.
 
@@ -149,19 +154,29 @@ zkfy/
   extensions/zkfy.ts             # Pi: the hooks around write and edit, and the Notion server
   bin/vault-knowledge            # The knowledge CLI on PATH (bind, unbind, knowledge.py commands)
   bin/zkfy-hook                  # guard | reminder: the two hooks for Codex, by a fixed name
-  agents/                        # 8 agents, model: inherit
+  agents/                        # 4 agents, model: inherit
+    conceptual-modeler-agent.md, markdown-file-agent.md,
+    obsidian-formatter-agent.md, video-agent.md
   skills/                        # 12 skills
     read/query/                  # One folder per type, then the skill
-    update/mv/
-    delete/rm/
+    update/mv/                   # SKILL.md, mv.py
+    delete/rm/                   # SKILL.md, rm.py
     vault/index/, vault/lint/
     clip-to-zk/, note-land/, notion-to-zk/, query-to-note/,
     source-to-zk/, vault-reorg/, zk-note/   # Not sorted into a type yet
+  tools/                         # Shared tools, one folder each
+    links/                       # links.md, backlinks.md, proposals.py
+    lint/                        # lint.md
+    diagram/                     # diagram.md, draw.md, ascii.md
+    metadata/                    # metadata.md, discover.md
+  git/                           # checkout.py, landing.py, message.md (a landing's commit message)
+  scripts/                       # knowledge.py, needs.py, note_land.py, clip_note.py, reorg.py
   hooks/
     claude.json                  # PreToolUse + PostToolUse hooks (Claude Code)
     codex.json                   # The same hooks for ~/.codex/hooks.json
-    validate-zk-structure.sh     # ZK structure validation
-    signal-index-update.sh       # Auto-index signal (vault = built catalog)
+    guard.sh                     # ZK structure validation
+    scope.py                     # The hooks' bridge to a vault's scope policy
+    reminder.sh                  # Auto-index signal (vault = built catalog)
   docs/agents/                   # Long-form detail an agent points at
   docs/CODEMAPS/                 # This codemap
   tests/                         # unittest, incl. test_portable.py, test_hooks.py, test_pi_extension.py

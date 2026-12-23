@@ -15,6 +15,8 @@ ROOT = Path(__file__).parents[1]
 TYPES = {"read": ["query"], "update": ["mv"], "delete": ["rm"], "vault": ["index", "lint"]}
 UNSORTED = ["clip-to-zk", "note-land", "notion-to-zk", "query-to-note", "source-to-zk", "vault-reorg",
             "zk-note"]  # each waits for the skill that replaces it; a new skill goes in a type folder
+MOVED = ["note_update.py", "note_delete.py", "scripts/landing.py", "scripts/checkout.py", "scripts/proposals.py",
+         "knowledge-hook.py", "validate-zk-structure", "signal-index-update"]
 GONE = ["note-update", "note-delete", "vault-lint", "vault-index", "terminal-colors", "x-learn-study-sop"]
 SKILLS = sorted(ROOT.glob("skills/**/SKILL.md"))
 TEXTS = [f for folder in ("skills", "agents", "tools", "git") for f in sorted((ROOT / folder).rglob("*.md"))]
@@ -62,6 +64,7 @@ class PortableTest(unittest.TestCase):
             files += [f for f in (ROOT / folder).rglob("*") if f.is_file() and f.suffix != ".pyc"]
         found = [f"{f.relative_to(ROOT)}: {name}" for f in files for name in GONE
                  if re.search(rf"(?<!refs/)(?<!\.){name}(?![\w-]*\.md)", f.read_text(encoding="utf-8"))]
+        found += [f"{f.relative_to(ROOT)}: {name}" for f in files for name in MOVED if name in f.read_text(encoding="utf-8")]
         self.assertEqual(found, [])
 
     def test_every_agent_parses_strictly_and_inherits_the_model(self):

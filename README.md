@@ -22,7 +22,7 @@ INPUT → [VIDEO TRANSCRIPTION] → MARKDOWN GENERATION → ANALYSIS → FORMATT
 
 1. **Phase 0 (Conditional)**: Extract video transcripts from YouTube/Vimeo
 2. **Phase 1**: Convert content to clean, formatted Markdown
-3. **Phase 2**: Integrate into vault via `zk-note` skill — 4-agent Hybrid Atom/Thesis pipeline (zettelkasten-agent → conceptual-modeler-agent → diagram-agent → obsidian-formatter-agent); spinoff candidates are reported, never saved
+3. **Phase 2**: Integrate into vault via `zk-note` skill — 4-role Hybrid Atom/Thesis pipeline (zettelkasten-agent, `tools/metadata/discover.md` → conceptual-modeler-agent → diagram-agent, `tools/diagram/draw.md` → obsidian-formatter-agent); spinoff candidates are reported, never saved
 4. **Phase 2.5**: Cross-pollinate — propose backlinks for 5-10 existing related notes (dry run); none is written yet
 5. **Phase 3**: Validate — run the structural lint on the new note
 6. **Phase 4**: Review gate — the note sits in the vault uncommitted, so you read it in Obsidian; approve lands it as one commit through a pull request merged at once, and writes the backlinks you ticked; discard removes what you name (`note-land`)
@@ -44,7 +44,7 @@ Each is a skill, invoked by its bare name: `/zkfy:source-to-zk` in Claude Code, 
 
 ### Where This Is Going: 2.0.0
 
-The skills are being sorted by what they do to a note. The graph shows the target; the table above shows what exists today. The reasons are in [ADR-0014](docs/ADR/0014-four-layers-and-short-names.md).
+The skills are being sorted by what they do to a note. The graph shows the target; the table above shows the skills that exist today. `tools/` and `git/` exist already. The reasons are in [ADR-0014](docs/ADR/0014-four-layers-and-short-names.md).
 
 ```
 1. VERBS     create: clip zkfy land │ read: query │ update: mv │ delete: rm │ vault: lint index
@@ -62,11 +62,15 @@ The skills are being sorted by what they do to a note. The graph shows the targe
 
 - **video-agent**: Fetches video transcripts (YouTube, Vimeo)
 - **markdown-file-agent**: Captures URLs with the `web-clipper` plugin (full page, images localized) and converts text or transcripts to Markdown
-- **diagram-agent**: Creates Mermaid diagrams for complex concepts
-- **zettelkasten-agent**: Discover layer — atomic concept identification, domain selection, metadata classification (Categories/Sub-Categories/Aliases/tags), related-notes discovery
 - **conceptual-modeler-agent**: Distill layer — classifies `note_mode` (atom vs thesis per ADR-0002), produces mode-appropriate artifact (atom: one-line definition + optional Why/Boundary/Code; thesis: executive summary + theme chapters + optional appendix), emits mental model + spinoff candidates, self-validates mode-aware char budget
 - **obsidian-formatter-agent**: Integrate layer — mode-branched skeleton assembly, writes `Mode: atom | thesis` frontmatter, filename, empty `Before`/`Next`, suggested MOC entries, file writing
-- **cross-pollinator-agent**: Knowledge graph enrichment — proposes backlinks to existing related notes (dry run), flags contradictions
+
+Four more roles live with the shared tools in `tools/`. They are not plugin agents. A general subagent reads the file and does the work; in a CLI without subagents, the session does.
+
+- **diagram-agent** (`tools/diagram/draw.md`): Draws a note's diagram (Image > ASCII > Mermaid > Structural Bullets)
+- **ascii-diagram-agent** (`tools/diagram/ascii.md`): ASCII diagram generation
+- **zettelkasten-agent** (`tools/metadata/discover.md`): Discover layer — atomic concept identification, domain selection, metadata classification (Categories/Sub-Categories/Aliases/tags), related-notes discovery
+- **cross-pollinator-agent** (`tools/links/backlinks.md`): Knowledge graph enrichment — proposes backlinks to existing related notes (dry run), flags contradictions
 
 ### Smart Features
 
@@ -390,7 +394,7 @@ The plugin follows agent-setup's `portable-plugin` rules; a feature a CLI cannot
 | `vault-knowledge` on PATH | the plugin's `bin/` | a link in `~/.local/bin`, as is the `zkfy-hook` its hooks need | a link in `~/.local/bin` | a link in `~/.local/bin` |
 | Hooks (vault guard, catalog reminder) | yes | yes, from `hooks/codex.json`: agent-setup puts them in `~/.codex/hooks.json`, and you trust them once in `/hooks` (they keep that trust through updates) | yes, through `extensions/zkfy.ts` | yes (`hooks.json`); the reminder arrives with the write's approval, since Antigravity's PostToolUse carries nothing back to the agent |
 | MCP server `notion` | yes (`.mcp.json`) | yes (`.mcp.json`) | yes, `extensions/zkfy.ts` registers it | yes (`mcp_config.json`) |
-| Agents (8) | yes | no plugin agents in Codex; skills read the agent file in the session | no subagents; skills read the agent file in the session | yes |
+| Agents (4) | yes | no plugin agents in Codex; skills read the agent file in the session | no subagents; skills read the agent file in the session | yes |
 
 `agy plugin validate --strict` reports two warnings by design: `.mcp.json` and `AGENTS.md` are the files Claude Code, Codex and the maintainers read, not Antigravity's.
 
@@ -418,19 +422,17 @@ zkfy/
 ├── agents/
 │   ├── video-agent.md            # Video transcript extraction
 │   ├── markdown-file-agent.md    # Content extraction + Markdown conversion
-│   ├── diagram-agent.md          # Diagram rendering (Image > ASCII > Mermaid > Structural Bullets)
-│   ├── ascii-diagram-agent.md    # ASCII diagram generation
-│   ├── zettelkasten-agent.md     # Discover layer
 │   ├── conceptual-modeler-agent.md # Distill layer (detail in docs/agents/)
-│   ├── obsidian-formatter-agent.md # Integrate layer
-│   └── cross-pollinator-agent.md # Knowledge graph enrichment
+│   └── obsidian-formatter-agent.md # Integrate layer
 ├── skills/
 │   ├── read/
 │   │   └── query/               # Read-only vault queries via vault-knowledge search/read
 │   ├── update/
 │   │   └── mv/                  # One note to main: edited in place, named tools, one review gate, one commit pushed
+│   │       └── mv.py            # Its mechanical steps: resolve, state, snapshot, repoint, propose, review, land
 │   ├── delete/
 │   │   └── rm/                  # One note and every link to it, gone in one commit after one gate
+│   │       └── rm.py            # Its mechanical steps: deleted, plan, land
 │   ├── vault/
 │   │   ├── index/               # Catalog generation via vault-knowledge build
 │   │   └── lint/                # 12 semantic health checks (methods in references/checks.md)
@@ -438,38 +440,51 @@ zkfy/
 │   ├── clip-to-zk/              # Verbatim clip notes (Mode: clip), with scripts/clip_note.py
 │   ├── query-to-note/           # Query: search → synthesize → file as note
 │   ├── notion-to-zk/            # Notion page → vault (via MCP)
-│   ├── zk-note/                 # The 4-agent integration pipeline
+│   ├── zk-note/                 # The 4-role integration pipeline
 │   ├── vault-reorg/             # Reorganization passes: interview, weave, unit ledger, apply
 │   └── note-land/               # A new note's review gate: land it through a pull request, or discard it
-├── tools/                       # links, lint, diagram, metadata: each defined once, used by the `mv` skill
+├── tools/                       # Shared tools and roles, one folder each, for the `mv` skill and the note skills
+│   ├── links/
+│   │   ├── links.md             # The links tool
+│   │   ├── backlinks.md         # Knowledge graph enrichment
+│   │   └── proposals.py         # The lines a run would add to other notes: tick boxes, written at the landing
+│   ├── lint/
+│   │   └── lint.md              # The lint tool
+│   ├── diagram/
+│   │   ├── diagram.md           # The diagram tool
+│   │   ├── draw.md              # Diagram rendering (Image > ASCII > Mermaid > Structural Bullets)
+│   │   └── ascii.md             # ASCII diagram generation
+│   └── metadata/
+│       ├── metadata.md          # The metadata tool
+│       └── discover.md          # Discover layer
+├── git/
+│   ├── checkout.py              # Git, paths, atomic writes and records of the vault's primary checkout
+│   ├── landing.py               # The commits and pushes of mv.py, note_land.py and rm.py, all through `agent-flow land`
+│   └── message.md               # The form of a landing's commit message, once for all skills
 ├── scripts/
 │   ├── knowledge.py             # Scoped vault CLI: search, read, build, lint, reorg
 │   ├── reorg.py                 # Reorganization subcommands: survey, units, plan, ledger, apply
 │   ├── clip_note.py             # clip-to-zk's file operations
-│   ├── note_update.py           # The `mv` skill's mechanical steps: resolve, state, snapshot, repoint, propose, review, land
 │   ├── note_land.py             # note-land's mechanical steps: open, track, propose, pending, plan, land, discard
-│   ├── proposals.py             # The lines a run would add to other notes: tick boxes, written at the landing
-│   ├── checkout.py              # Git, paths, atomic writes and records of the vault's primary checkout
-│   ├── note_delete.py           # The `rm` skill's mechanical steps: deleted, plan, land
-│   ├── needs.py                 # The outside tools and the oldest version of each that works
-│   └── landing.py               # The three scripts' commits and pushes, all through `agent-flow land`
+│   └── needs.py                 # The outside tools and the oldest version of each that works
 ├── hooks/
 │   ├── claude.json              # PreToolUse / PostToolUse hooks (Claude Code; named in .claude-plugin/plugin.json)
 │   ├── codex.json               # The same hooks for ~/.codex/hooks.json: commands `~/.local/bin/zkfy-hook ...`
-│   ├── validate-zk-structure.sh # Vault structure guard
-│   └── signal-index-update.sh   # Catalog maintenance reminder
-└── tests/                       # unittest: knowledge, reorg, clip_note, note_update, note_land, note_delete, the launcher, the hooks, the Pi extension, the portable invariants
+│   ├── guard.sh                 # Vault structure guard
+│   ├── scope.py                 # The hooks' bridge to a vault's scope policy
+│   └── reminder.sh              # Catalog maintenance reminder
+└── tests/                       # unittest: knowledge, reorg, clip_note, mv, note_land, rm, the launcher, the hooks, the Pi extension, the portable invariants
 ```
 
 ### Agent Delegation
 
 The pipeline uses a multi-stage design:
 
-1. `markdown-file-agent` captures URLs with the `web-clipper` plugin (text and transcripts are converted directly); may delegate to `diagram-agent` for complex visuals
+1. `markdown-file-agent` captures URLs with the `web-clipper` plugin (text and transcripts are converted directly); may delegate to `diagram-agent` (`tools/diagram/draw.md`) for complex visuals
 2. `zk-note` skill orchestrates the vault integration pipeline:
-   - `zettelkasten-agent` — analyzes content, extracts atomic concept, writes Feynman explanations
+   - `zettelkasten-agent` (`tools/metadata/discover.md`) — analyzes content, extracts atomic concept, writes Feynman explanations
    - `obsidian-formatter-agent` — generates filename, frontmatter, writes to vault, returns suggested MOC entries
-3. `cross-pollinator-agent` (`Dry run: true`) — proposes backlinks for 5-10 existing related notes, flags contradictions; you approve what is applied
+3. `cross-pollinator-agent` (`tools/links/backlinks.md`, `Dry run: true`) — proposes backlinks for 5-10 existing related notes, flags contradictions; you approve what is applied
 4. Validate — `vault-knowledge lint`, then `vault-knowledge build` to regenerate the catalog
 
 Each agent has a single, clear purpose and standardized terminal output formatting.
@@ -502,7 +517,7 @@ agy plugin validate --strict .      # two warnings by design, see Support by CLI
 # One hook script, both payload shapes, by hand: outside a vault a new note (frontmatter with Type:
 # and Categories:) inside the payload's cwd goes to ./output/; any other Markdown, every edit, every
 # write over an existing file and every path outside the cwd prints nothing and stays
-printf '{"tool_name":"Write","cwd":"%s","tool_input":{"file_path":"%s/note.md","content":"---\\nType: literature\\nCategories: [CS]\\n---\\n"}}' "$PWD" "$PWD" | hooks/validate-zk-structure.sh
+printf '{"tool_name":"Write","cwd":"%s","tool_input":{"file_path":"%s/note.md","content":"---\\nType: literature\\nCategories: [CS]\\n---\\n"}}' "$PWD" "$PWD" | hooks/guard.sh
 ```
 
 ### Modifying Agents

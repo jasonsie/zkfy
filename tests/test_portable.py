@@ -80,6 +80,12 @@ class PortableTest(unittest.TestCase):
         self.assertNotIn("version", entries[0], "one version, in plugin.json")
         self.assertEqual(entries[0]["source"], "./")
 
+    def test_no_manifest_declares_a_tool_zkfy_can_run_without(self):
+        """Claude Code loads no skill of a plugin whose declared dependency is absent: scripts/needs.py checks instead."""
+        self.assertNotIn("dependencies", json.loads((ROOT / ".claude-plugin/plugin.json").read_text()))
+        self.assertNotIn("allowCrossMarketplaceDependenciesOn",
+                         json.loads((ROOT / ".claude-plugin/marketplace.json").read_text()))
+
     def test_codex_manifest_loads_skills_and_the_server_but_no_hooks(self):
         codex = json.loads((ROOT / ".codex-plugin/plugin.json").read_text())
         self.assertEqual((codex["skills"], codex["mcpServers"]), ("./skills/", "./.mcp.json"))

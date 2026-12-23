@@ -7,9 +7,6 @@
     "name": "Jason",
     "email": "polyklietoscanon@gmail.com"
   },
-  "allowCrossMarketplaceDependenciesOn": [
-    "web-clipper-marketplace"
-  ],
   "plugins": [
     {
       "name": "zkfy",

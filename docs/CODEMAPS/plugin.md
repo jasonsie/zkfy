@@ -119,7 +119,8 @@ One script per event, four ways in: `hooks/claude.json` (Claude Code, `"${CLAUDE
 | `raw/` | Target vault | Source drop zone (excluded from queries) |
 | `.claude/log.md` | Target vault | Frozen history, no longer written |
 | `.claude/index.md` | Target vault | Generated only by `vault-knowledge build` |
-| `web-clipper` plugin | Dependency (`web-clipper@web-clipper-marketplace`, `^2.3`); provides the `web-clipper` command | URL sources; exit 2 means save the page from a browser and rerun with `--html`. `clip-to-zk` uses `--adopt`, `--release` and `--unadopt` (2.2), and `--widgets` (2.3) |
+| `agent-flow` plugin | The `agent-flow` command on PATH; `scripts/needs.py` holds the oldest version that works | Every landing |
+| `web-clipper` plugin | The `web-clipper` command on PATH; `scripts/needs.py` holds the oldest version that works | Web pages; exit 2 means save the page from a browser and rerun with `--html`. `clip-to-zk` uses `--adopt`, `--release`, `--unadopt` and `--widgets` |
 | Notion MCP server | `.mcp.json` (Claude Code, Codex), `mcp_config.json` (Antigravity), `extensions/zkfy.ts` (Pi) | notion-to-zk only |
 
 ## Error Handling

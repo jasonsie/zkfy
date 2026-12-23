@@ -1,23 +1,4 @@
----
-name: zettelkasten-agent
-description: "TRIGGER when user says: 'take note', 'analyze', 'deep analysis', 'summarize deeply', 'deep summary', 'deep dive'. Discover layer of the 3-stage Zettelkasten pipeline: atomic concept identification, domain selection, metadata classification, and related-notes discovery. Distillation happens downstream in conceptual-modeler-agent."
-whenToUse: "Use when user says 'take note', 'analyze', 'deep analysis', 'summarize deeply', 'deep summary', or 'deep dive'. Source content can be a file path OR raw pasted text. Returns the atomic concept name, domain, metadata, key insights, and related notes — without distilling the source. Downstream conceptual-modeler-agent consumes this output."
-capabilities:
-  - Identify the single atomic concept from source material
-  - Classify content into knowledge domains
-  - Extract key insights (raw bullets, not Feynman-distilled prose)
-  - Classify metadata: Categories / Sub-Categories / Aliases / tags
-  - Discover semantically related notes in the existing vault with rationale
-tools:
-  - Read
-  - Grep
-  - Glob
-model: inherit
-color: cyan
-mode: best-effort
----
-
-# Zettelkasten Agent
+# Discover: a note's place, tags and related notes
 
 ## Role
 

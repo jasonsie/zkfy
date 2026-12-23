@@ -20,7 +20,7 @@ from `mv.py state` as `defects`, with `pickable` saying whether the run may fix 
   give it. Pass each added key to `edit-check` as `--adds <key>`.
 - **A missing heading:** add it with text from the note. Never invent content to fill it; when the note has
   none, name the defect in the report and leave it.
-- **A missing diagram heading:** add it and draw the diagram with `<zkfy-root>/tools/diagram.md`.
+- **A missing diagram heading:** add it and draw the diagram with `<zkfy-root>/tools/diagram/diagram.md`.
 - **A broken link:** point it at the note it meant when one note clearly is it; otherwise keep the words and
   drop the brackets.
 - **Not here:** a bad filename. A rename belongs to the `vault-reorg` skill; name it in the report.

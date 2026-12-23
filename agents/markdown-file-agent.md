@@ -143,7 +143,7 @@ Apply these conversions:
 - **SVG**: Wrap in fenced `svg` code block
 - **Images**: `![alt](url)` format, keep original URLs
 - **Links**: Inline format `[text](url)`
-- **Diagrams**: Delegate to `agents/diagram-agent.md` in this plugin (the folder this agent file was read from)
+- **Diagrams**: Delegate to `tools/diagram/draw.md` in this plugin (its root is one level above this file's folder)
 
 ```bash
 echo -e "${GREEN}  ✓${RESET} 8 headings preserved"

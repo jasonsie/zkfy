@@ -141,7 +141,7 @@ Use the Task tool to delegate to a `general-purpose` subagent:
 ```
 Prompt: "You are delegated to act as the zettelkasten-agent agent.
 
-Read the agent instructions at: <zkfy-root>/agents/zettelkasten-agent.md
+Read the agent instructions at: <zkfy-root>/tools/metadata/discover.md
 
 Then run the Discover layer on this source:
 Source file: <path>
@@ -224,7 +224,7 @@ Use the Task tool to delegate to a `general-purpose` subagent:
 ```
 Prompt: "You are delegated to act as the diagram-agent agent.
 
-Read the agent instructions at: <zkfy-root>/agents/diagram-agent.md
+Read the agent instructions at: <zkfy-root>/tools/diagram/draw.md
 
 Then render the Map (Mental Model) diagram for this concept:
 modality_hint: <conceptual_artifact.mental_model.modality_hint>
@@ -311,7 +311,7 @@ to the new note:
 ```
 Prompt: "You are delegated to act as the cross-pollinator-agent agent.
 
-Read the agent instructions at: <zkfy-root>/agents/cross-pollinator-agent.md
+Read the agent instructions at: <zkfy-root>/tools/links/backlinks.md
 
 Then cross-pollinate this newly created note:
 New note path: <note path from Step 5>

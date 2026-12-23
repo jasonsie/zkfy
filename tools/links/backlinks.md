@@ -1,24 +1,4 @@
----
-name: cross-pollinator-agent
-description: "Update existing vault notes with backlinks and cross-references when a new note is ingested. Enriches the knowledge graph by connecting new content to existing notes."
-whenToUse: "Use after a new ZK note is created to propagate backlinks to related existing notes. Called by source-to-zk Phase 2.5."
-capabilities:
-  - Read new note and understand its key concepts
-  - Search vault for semantically related existing notes
-  - Add backlinks to existing notes' Links sections
-  - Flag contradictions with inline warnings
-  - Respect append-only constraint — never rewrite existing content
-tools:
-  - Read
-  - Edit
-  - Grep
-  - Glob
-model: inherit
-color: yellow
-mode: best-effort
----
-
-# Cross-Pollinator Agent
+# Backlinks in other notes
 
 ## Role
 

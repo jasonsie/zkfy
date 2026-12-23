@@ -17,6 +17,7 @@ UNSORTED = ["clip-to-zk", "note-land", "notion-to-zk", "query-to-note", "source-
             "zk-note"]  # each waits for the skill that replaces it; a new skill goes in a type folder
 GONE = ["note-update", "note-delete", "vault-lint", "vault-index", "terminal-colors", "x-learn-study-sop"]
 SKILLS = sorted(ROOT.glob("skills/**/SKILL.md"))
+TEXTS = [f for folder in ("skills", "agents", "tools", "git") for f in sorted((ROOT / folder).rglob("*.md"))]
 LIMIT = 24000  # Antigravity reads only the first 24000 bytes of a skill or agent file
 
 
@@ -57,7 +58,7 @@ class PortableTest(unittest.TestCase):
     def test_no_text_names_a_skill_that_is_gone(self):
         """docs/ADR and docs/plans keep the names of their time; TODO.md holds ideas. `refs/note-...` are stored runs."""
         files = [ROOT / name for name in ("README.md", "AGENTS.md", "GLOSSARY.md", "docs/CODEMAPS/plugin.md")]
-        for folder in ("skills", "agents", "tools", "scripts", "hooks", "bin", "extensions"):
+        for folder in ("skills", "agents", "tools", "git", "scripts", "hooks", "bin", "extensions"):
             files += [f for f in (ROOT / folder).rglob("*") if f.is_file() and f.suffix != ".pyc"]
         found = [f"{f.relative_to(ROOT)}: {name}" for f in files for name in GONE
                  if re.search(rf"(?<!refs/)(?<!\.){name}(?![\w-]*\.md)", f.read_text(encoding="utf-8"))]
@@ -65,7 +66,8 @@ class PortableTest(unittest.TestCase):
 
     def test_every_agent_parses_strictly_and_inherits_the_model(self):
         agents = sorted(ROOT.glob("agents/*.md"))
-        self.assertEqual(len(agents), 8)
+        self.assertEqual([f.stem for f in agents], ["conceptual-modeler-agent", "markdown-file-agent",
+                                                    "obsidian-formatter-agent", "video-agent"])
         for f in agents:
             with self.subTest(agent=f.stem):
                 data, size, _ = frontmatter(f)
@@ -73,18 +75,23 @@ class PortableTest(unittest.TestCase):
                 self.assertLess(size, LIMIT)
 
     def test_skill_and_agent_text_never_relies_on_claudes_path_variable(self):
-        for f in list(ROOT.glob("skills/**/*.md")) + list(ROOT.glob("agents/*.md")):
+        for f in TEXTS:
             self.assertNotIn("CLAUDE_PLUGIN_ROOT", f.read_text(encoding="utf-8"), f)
 
-    def test_the_shared_tools_are_there_and_name_real_files(self):
-        tools = sorted(ROOT.glob("tools/*.md"))
-        self.assertEqual([f.stem for f in tools], ["diagram", "links", "lint", "metadata"])
-        for f in tools:
+    def test_each_tool_has_its_folder_and_git_has_its_own(self):
+        found = {folder: sorted(str(f.relative_to(ROOT / folder)) for f in (ROOT / folder).rglob("*")
+                                if f.is_file() and f.suffix != ".pyc") for folder in ("tools", "git")}
+        self.assertEqual(found, {
+            "tools": ["diagram/ascii.md", "diagram/diagram.md", "diagram/draw.md", "links/backlinks.md", "links/links.md",
+                      "links/proposals.py", "lint/lint.md", "metadata/discover.md", "metadata/metadata.md"],
+            "git": ["checkout.py", "landing.py", "message.md"]})
+
+    def test_what_a_subagent_reads_is_no_agent_and_fits(self):
+        """Outside agents/ a header would only look like one no CLI loads."""
+        for f in [*ROOT.glob("tools/**/*.md"), *ROOT.glob("git/*.md")]:
             text = f.read_text(encoding="utf-8")
-            self.assertNotIn("CLAUDE_PLUGIN_ROOT", text, f)
-            self.assertLess(len(text.encode("utf-8")), LIMIT)
-            for name in re.findall(r"<zkfy-root>/([\w./-]+\w)", text):
-                self.assertTrue((ROOT / name).exists(), f"{f.name}: {name}")
+            self.assertTrue(text.startswith("# "), f)
+            self.assertLess(len(text.encode("utf-8")), LIMIT, f)
 
     def test_no_commands_folder(self):
         self.assertFalse((ROOT / "commands").exists())
@@ -183,14 +190,12 @@ class PortableTest(unittest.TestCase):
             self.assertTrue(os.access(f, os.X_OK), f)
             self.assertTrue(f.read_text().startswith("#!"), f)
 
-    def test_plugin_paths_named_in_skills_and_agents_exist(self):
-        for f in SKILLS:
-            for ref in re.findall(r"`<zkfy-root>/([^`\s<>]+)`", f.read_text(encoding="utf-8")):
-                if "…" in ref:  # the placeholder in the paths note
-                    continue
-                self.assertTrue((ROOT / ref).exists(), f"{f.parent.name}: {ref} missing")
-        for f in ROOT.glob("agents/*.md"):
-            for ref in re.findall(r"`((?:agents|docs|reference)/[^`\s<>]+\.md)`", f.read_text(encoding="utf-8")):
+    def test_plugin_paths_named_in_any_layer_exist(self):
+        for f in TEXTS:
+            for ref in re.findall(r"<zkfy-root>/([\w./-]*\w)", f.read_text(encoding="utf-8")):
+                self.assertTrue((ROOT / ref).exists(), f"{f.relative_to(ROOT)}: {ref} missing")
+        for f in [*ROOT.glob("agents/*.md"), *ROOT.glob("tools/**/*.md")]:
+            for ref in re.findall(r"`((?:agents|tools|docs|reference)/[^`\s<>]+\.md)`", f.read_text(encoding="utf-8")):
                 self.assertFalse(ref.startswith("reference/"), f"{f.stem}: reference/ is gitignored")
                 self.assertTrue((ROOT / ref).exists(), f"{f.stem}: {ref} missing")
 

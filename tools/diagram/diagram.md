@@ -22,12 +22,12 @@ Bullets.
 
 ## Brief for diagram-agent
 
-In a CLI without subagents, read the agent file and do its work in the session.
+In a CLI without subagents, read the file the brief names and do its work in the session.
 
 ```
 Prompt: "You are delegated to act as the diagram-agent agent.
 
-Read the agent instructions at: <zkfy-root>/agents/diagram-agent.md
+Read the agent instructions at: <zkfy-root>/tools/diagram/draw.md
 
 Then render the diagram for this note:
 modality_hint: <process | structure | state | relationship | comparison | structural-bullets>

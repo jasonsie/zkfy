@@ -1,22 +1,4 @@
----
-name: diagram-agent
-description: "Render diagrams for Zettelkasten notes. Honors the Image > ASCII > Mermaid > Structural Bullets priority chain; consumes a modality_hint from conceptual-modeler-agent"
-whenToUse: "Use when a Map (Mental Model) diagram is needed. The conceptual-modeler-agent supplies a modality_hint and structured description; this agent renders in the highest-priority modality that succeeds."
-capabilities:
-  - Render Mermaid flowcharts, sequence/class/state/ER diagrams, and mindmaps
-  - Delegate to ascii-diagram-agent when ASCII is preferred (default for portability)
-  - Emit Structural Bullets fallback when all diagram modalities fail
-  - Convert SVG elements to Mermaid syntax
-  - Consume modality_hint from conceptual-modeler-agent and pick concrete diagram type
-tools:
-  - Read
-  - Write
-model: inherit
-color: blue
-mode: best-effort
----
-
-# Diagram Generator Agent
+# Draw a diagram
 
 ## Role
 
@@ -130,7 +112,7 @@ for Obsidian targets. This overrides any historical "use Mermaid for Obsidian" g
 
 1. **Image first** — if `source_image` is non-null, embed it and stop. Skip diagram generation.
 2. **ASCII by default** — for portability across rendering contexts (terminal, plain-text
-   export, non-Obsidian readers). Delegate to `agents/ascii-diagram-agent.md` in this plugin (the folder this agent file was read from).
+   export, non-Obsidian readers). Delegate to `ascii.md` beside this file.
 3. **Mermaid only when ASCII can't express the structure** — e.g., complex sequence diagrams
    with many lifelines, ER diagrams with cardinality notation, dense class hierarchies. If
    ASCII can render the shape cleanly, prefer ASCII.

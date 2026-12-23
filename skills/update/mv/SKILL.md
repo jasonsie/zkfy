@@ -20,10 +20,10 @@ What the user can ask for, alone or together:
 
   | Tool | What it does | File |
   |---|---|---|
-  | `links` | finds related notes; sets the note's `### Links`; proposes lines for other notes | `<zkfy-root>/tools/links.md` |
-  | `lint` | fixes the note's structural defects | `<zkfy-root>/tools/lint.md` |
-  | `diagram` | redraws the diagram | `<zkfy-root>/tools/diagram.md` |
-  | `metadata` | sets tags, aliases and categories | `<zkfy-root>/tools/metadata.md` |
+  | `links` | finds related notes; sets the note's `### Links`; proposes lines for other notes | `<zkfy-root>/tools/links/links.md` |
+  | `lint` | fixes the note's structural defects | `<zkfy-root>/tools/lint/lint.md` |
+  | `diagram` | redraws the diagram | `<zkfy-root>/tools/diagram/diagram.md` |
+  | `metadata` | sets tags, aliases and categories | `<zkfy-root>/tools/metadata/metadata.md` |
 
 - **Nothing more than their own edit:** the user changed the note by hand, and the run lands it as typed.
 

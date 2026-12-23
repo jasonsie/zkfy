@@ -142,7 +142,7 @@ Any spinoff candidates are listed in the final report only; nothing is written t
 
 **Update task**: Mark "Cross-pollinate related notes" as `in_progress`
 
-Delegate to `<zkfy-root>/agents/cross-pollinator-agent.md` the way the `zk-note` skill does (a general subagent that reads the file, or this session where the CLI has none):
+Delegate to `<zkfy-root>/tools/links/backlinks.md` the way the `zk-note` skill does (a general subagent that reads the file, or this session where the CLI has none):
 
 - New note path from Step 3
 - Candidate notes from Step 1

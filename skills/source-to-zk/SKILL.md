@@ -154,7 +154,7 @@ Requirements:
 - Web URL: clip it with the web-clipper plugin (`cd "<V>" && web-clipper "<url>" --vault "<V>" --out raw --json`); the clip lands at `<V>/raw/<Page Title>.md` with its images under `<V>`'s attachment folder and is a durable source, never an intermediate
 - Text / transcript: output to `<V>/raw/src-<title-kebab>.md`
 - If the clipper exits 2 (bot challenge, login wall, paywall), stop and ask the user to save the page from their browser and rerun with --html <file>; do not substitute WebFetch or any scraper
-- For complex diagrams, you may sub-delegate to <zkfy-root>/agents/diagram-agent.md
+- For complex diagrams, you may sub-delegate to <zkfy-root>/tools/diagram/draw.md
 
 Return the path to the created Markdown file."
 ```
@@ -192,7 +192,7 @@ After the new note is created, propose backlinks to existing related notes:
 ```
 Prompt: "You are delegated to act as the cross-pollinator-agent agent.
 
-Read the agent instructions at: <zkfy-root>/agents/cross-pollinator-agent.md
+Read the agent instructions at: <zkfy-root>/tools/links/backlinks.md
 
 Then cross-pollinate this newly created note:
 New note path: <note_path from Phase 2>

@@ -28,7 +28,9 @@ read declared dependencies at all.
    runs, so a release of a tool never forces a release of zkfy.
 4. **The check comes first.** A run asks before it writes anything. The message names the fix; zkfy never
    installs a tool itself.
-5. **Dropping a run needs no tool.** Stop, discard, restore and the list of open runs always work.
+5. **Dropping a run needs no tool.** Stop, discard, restore and the list of open runs always work. One case
+   leaves something behind: a discarded note that was made from the user's own clip in `raw/`. Its files go,
+   but web-clipper's record of it stays until `web-clipper --unadopt` runs.
 6. **A version that cannot be read does not stop a run.** The version comes from the plugin file of the tool,
    found through the command on PATH. A command that is not part of a plugin has none.
 7. **The real tools are tested.** `tests/test_web_clipper.py` tries every option and exit code zkfy relies on.

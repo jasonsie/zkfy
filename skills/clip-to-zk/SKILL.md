@@ -40,12 +40,12 @@ and explicit `<V>` paths avoid relying on hook-injected `Cwd` steering (Antigrav
 1. `<V>` is `--vault <root>` when given, else the `vault` value in `~/.config/zkfy/knowledge.json`. Neither →
    stop and say: pass `--vault <root>` or install the `vault-knowledge` binding. Never infer the vault from the
    current folder. Done when `<V>/docs/knowledge/scope.json` exists.
-2. For a web page or an existing `raw/` clip, run `python3 -B <zkfy-root>/scripts/needs.py web-clipper`. Exit 1 →
+2. Run `NL pending`. A pending run for this source → go to the `note-land` skill with it instead of clipping
+   again.
+3. For a web page or an existing `raw/` clip, run `python3 -B <zkfy-root>/scripts/needs.py web-clipper`. Exit 1 →
    stop and show its message: web-clipper is missing or too old, and nothing is written yet.
-3. Open the run: `NL pending` first (a pending run for this source → go to the `note-land` skill with it
-   instead of clipping again), then derive a short kebab-case `<slug>` (`[a-z0-9-]`, 40 characters at most)
-   and run `NL open <slug>`.
-4. If `worktree-guard` refuses a write with "name this work", the vault's in-place paths do not cover that
+4. Derive a short kebab-case `<slug>` (`[a-z0-9-]`, 40 characters at most) and run `NL open <slug>`.
+5. If `worktree-guard` refuses a write with "name this work", the vault's in-place paths do not cover that
    folder (they need the note folders and `raw/*`): stop and name the missing glob.
 
 ### 2. Source kind
@@ -201,8 +201,8 @@ Run the `note-land` skill for `<slug>`, from its review gate. The user reads `<D
 - **Approve** lands the run: one commit holding `<D>`, `<A>` and the ticked link edits, pushed as
   `docs/note-<slug>`, a pull request merged at once. A verbatim clip is often over the commit size limit:
   the gate says so, and the approve covers it.
-- **Discard** deletes `<D>` and `<A>`. For an adopted existing `raw/` clip, undo the adoption first:
-  `cd "<V>" && web-clipper --unadopt "<C>" --vault "<V>" --json`.
+- **Discard** deletes `<D>` and `<A>`. For an adopted existing `raw/` clip, undo the adoption first,
+  as the `note-land` skill's discard step says.
 - **No answer** leaves the run pending for a later session.
 
 Never run `NL land` before the user's approve. After a landing, release an existing `raw/` clip as step 9

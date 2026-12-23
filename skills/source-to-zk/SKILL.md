@@ -83,13 +83,12 @@ Create a task list to track pipeline progress. Use TaskCreate to create these ta
    - **WEB_URL**: any other http/https URL
    - **TEXT**: raw text or local file path
 
-2. **WEB_URL** only: run `python3 -B <zkfy-root>/scripts/needs.py web-clipper`. Exit 1 → stop and show its message: web-clipper is missing or too old, and nothing is written yet.
-
-3. Open the run:
+2. Open the run:
    1. Run `NL pending`. A pending run for the same source means its note already waits for review: go to the `note-land` skill with that run instead of ingesting again.
-   2. Derive a short kebab-case `<slug>` (`[a-z0-9-]`, 40 characters at most) from the input.
-   3. Run `NL open <slug>`. Every file this run creates in `<V>` is recorded with `NL track <slug> <path>` right after it is written.
-   4. If the input is a local file the user dropped into `<V>/raw/` and git does not track it yet, record it as theirs: `NL track <slug> <path> --user-file`. It lands with the note, and no discard deletes it.
+   2. **WEB_URL** only: run `python3 -B <zkfy-root>/scripts/needs.py web-clipper`. Exit 1 → stop and show its message: web-clipper is missing or too old, and nothing is written yet.
+   3. Derive a short kebab-case `<slug>` (`[a-z0-9-]`, 40 characters at most) from the input.
+   4. Run `NL open <slug>`. Every file this run creates in `<V>` is recorded with `NL track <slug> <path>` right after it is written.
+   5. If the input is a local file the user dropped into `<V>/raw/` and git does not track it yet, record it as theirs: `NL track <slug> <path> --user-file`. It lands with the note, and no discard deletes it.
 
 **Update task**: Mark "Detect input type & open the run" as `completed`
 

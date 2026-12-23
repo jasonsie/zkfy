@@ -60,7 +60,8 @@ class WebClipperTest(unittest.TestCase):
                               "--unadopt", "--dry-run"}, set(options), "the search still finds the command lines")
         text = subprocess.run([sys.executable, COMMAND, "--help"], stdout=subprocess.PIPE, text=True, check=True).stdout
         self.assertEqual({o: where for o, where in options.items() if not re.search(rf"{o}(?![a-z-])", text)}, {})
-        self.assertRegex(text, r"--html(?![a-z-])", "the way on after a blocked page")
+        for option in ("--html", "--force", "--keep-html"):  # named in prose, without the command before them
+            self.assertRegex(text, rf"{option}(?![a-z-])")
 
     def test_a_clip_is_localized_adopted_undone_and_released(self):
         note = self.clip("Page.md", f"![Dot](data:image/png;base64,{PIXEL})")
@@ -82,6 +83,14 @@ class WebClipperTest(unittest.TestCase):
         self.run_clipper("--adopt", note, "--to", "notes/A.md")
         self.run_clipper("--release", note)
         self.assertEqual(((self.vault / "notes/A.md").exists(), (self.vault / note).exists()), (True, False))
+
+    def test_an_adoption_can_be_undone_after_its_note_is_gone(self):
+        note = self.clip("Plain.md", "Only words.")
+        self.run_clipper("--adopt", note, "--to", "notes/A.md")
+        (self.vault / "notes/A.md").unlink()
+        self.run_clipper("--adopt", note, "--to", "notes/B.md", code=3)
+        self.run_clipper("--unadopt", note)
+        self.run_clipper("--adopt", note, "--to", "notes/B.md")
 
     def test_a_changed_image_stops_an_adoption(self):
         note = self.clip("Page.md", f"![Dot](data:image/png;base64,{PIXEL})")

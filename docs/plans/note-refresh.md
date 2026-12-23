@@ -1,6 +1,6 @@
 # note-refresh — decision record
 
-Status: interview held 2026-11-30, 19 questions answered by the user; seam check and Q18r settled while writing the spec, the same day. Spec: zkfy#27, delivered in #28–#32. Rules: `docs/ADR/0006-refresh-after-a-hand-edit.md`.
+Status: replaced by ADR-0012 (2026-12-22): `note-refresh` is now `note-update` with named tools. Interview held 2026-11-30, 19 questions answered by the user; seam check and Q18r settled while writing the spec, the same day. Spec: zkfy#27, delivered in #28–#32. Rules: `docs/ADR/0006-refresh-after-a-hand-edit.md`.
 Subject: a zkfy skill that re-runs the later steps of the zk-note pipeline on one note after the user edits that note by hand in Obsidian.
 
 ## Problem

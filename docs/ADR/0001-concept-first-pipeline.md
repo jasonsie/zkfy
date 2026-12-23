@@ -262,6 +262,8 @@ The following items are deferred to subsequent sessions but are part of the long
 3. **`/spinoff-flush`** — promote spinoff backlog entries into full notes interactively.
 4. **Aging / expiry policy for spinoff backlog** — prevent unbounded growth.
 
+Note, 2026-12-23: items 2 to 4 are not listed in `TODO.md`, and nobody plans them.
+
 ---
 
 ## Adoption checklist (for the implementing PR)

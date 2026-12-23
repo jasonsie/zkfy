@@ -86,7 +86,7 @@ class PortableTest(unittest.TestCase):
                                 if f.is_file() and f.suffix != ".pyc") for folder in ("tools", "git")}
         self.assertEqual(found, {
             "tools": ["diagram/ascii.md", "diagram/diagram.md", "diagram/draw.md", "links/backlinks.md", "links/links.md",
-                      "links/proposals.py", "lint/lint.md", "metadata/discover.md", "metadata/metadata.md"],
+                      "links/proposals.py", "links/relink.py", "lint/lint.md", "metadata/discover.md", "metadata/metadata.md"],
             "git": ["checkout.py", "landing.py", "message.md"]})
 
     def test_what_a_subagent_reads_is_no_agent_and_fits(self):

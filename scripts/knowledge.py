@@ -545,6 +545,13 @@ class Corpus:
         return result
 
 
+LIST = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+
+
+def inline_code_spans(line):
+    return [(m.start(), m.end()) for m in re.finditer(r"`[^`]*`", line)]
+
+
 def issue_key(issue):
     return (issue["path"], issue["rule"], issue["detail"])
 

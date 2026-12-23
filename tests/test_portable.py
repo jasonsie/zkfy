@@ -128,7 +128,7 @@ class PortableTest(unittest.TestCase):
         claude = json.loads((ROOT / "hooks/claude.json").read_text())["hooks"]
         codex = json.loads((ROOT / "hooks/codex.json").read_text())["hooks"]
         self.assertEqual(set(codex), set(claude))
-        verbs = {"validate-zk-structure.sh": "guard", "signal-index-update.sh": "reminder"}
+        verbs = {"guard.sh": "guard", "reminder.sh": "reminder"}
         for event, entries in claude.items():
             self.assertEqual(len(codex[event]), len(entries), event)
             for entry, codex_entry in zip(entries, codex[event]):

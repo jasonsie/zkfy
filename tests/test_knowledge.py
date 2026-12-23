@@ -453,16 +453,16 @@ class VaultTest(unittest.TestCase):
             return subprocess.run(["bash", str(hooks / script)], cwd=self.root, text=True,
                 input=json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(self.root / path)}}),
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
-        self.assertEqual(run("signal-index-update.sh", "raw/Secret.md"), "")
-        denied = json.loads(run("validate-zk-structure.sh", "raw/Secret.md"))
+        self.assertEqual(run("reminder.sh", "raw/Secret.md"), "")
+        denied = json.loads(run("guard.sh", "raw/Secret.md"))
         self.assertEqual(denied["hookSpecificOutput"]["permissionDecision"], "deny")
-        self.assertEqual(run("validate-zk-structure.sh", "333.ai/AI-New.md"), "")
+        self.assertEqual(run("guard.sh", "333.ai/AI-New.md"), "")
         self.assertFalse((self.root / "output").exists())
-        signal = json.loads(run("signal-index-update.sh", "000.Index/AI-Map.md"))["hookSpecificOutput"]
+        signal = json.loads(run("reminder.sh", "000.Index/AI-Map.md"))["hookSpecificOutput"]
         self.assertEqual(signal["hookEventName"], "PostToolUse")
         self.assertIn("the index skill", signal["additionalContext"])  # the scoped reminder, as Claude Code reads it
         self.assertNotIn("vault-knowledge build", signal["additionalContext"], "it rebuilds the bound vault, maybe not this one")
-        self.assertEqual(run("signal-index-update.sh", "docs/knowledge/query.md"), "")
+        self.assertEqual(run("reminder.sh", "docs/knowledge/query.md"), "")
 
 
 if __name__ == "__main__":

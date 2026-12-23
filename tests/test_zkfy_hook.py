@@ -34,9 +34,9 @@ class ZkfyHookTest(unittest.TestCase):
         return via.stdout
 
     def test_each_verb_gives_the_scripts_own_output(self):
-        guard = self.assert_same_as_script(ROOT / "bin/zkfy-hook", "guard", "validate-zk-structure.sh")
+        guard = self.assert_same_as_script(ROOT / "bin/zkfy-hook", "guard", "guard.sh")
         self.assertIn("updatedInput", guard)  # the check ran, it did not just print nothing
-        self.assert_same_as_script(ROOT / "bin/zkfy-hook", "reminder", "signal-index-update.sh")
+        self.assert_same_as_script(ROOT / "bin/zkfy-hook", "reminder", "reminder.sh")
 
     def test_it_finds_the_plugin_through_a_symlink_and_a_chain_of_them(self):
         links = self.tmp / "link dir"
@@ -45,8 +45,8 @@ class ZkfyHookTest(unittest.TestCase):
         os.symlink(ROOT / "bin/zkfy-hook", first)
         second = links / "zkfy-hook"
         os.symlink("first", second)  # relative, as a person might make it
-        self.assert_same_as_script(first, "guard", "validate-zk-structure.sh")
-        self.assert_same_as_script(second, "guard", "validate-zk-structure.sh")
+        self.assert_same_as_script(first, "guard", "guard.sh")
+        self.assert_same_as_script(second, "guard", "guard.sh")
 
     def test_it_runs_from_a_plugin_folder_whose_name_has_a_space(self):
         plugin = self.tmp / "my plugin"
@@ -56,7 +56,7 @@ class ZkfyHookTest(unittest.TestCase):
         link.parent.mkdir()
         os.symlink(plugin / "bin/zkfy-hook", link)
         for command in (plugin / "bin/zkfy-hook", link):
-            self.assert_same_as_script(command, "guard", "validate-zk-structure.sh")
+            self.assert_same_as_script(command, "guard", "guard.sh")
 
     def test_an_unknown_argument_prints_usage_and_exits_64(self):
         for args in (("nope",), ()):
@@ -121,7 +121,7 @@ class CodexPatchTest(unittest.TestCase):
         plugin = self.tmp / "copy"
         for folder in ("bin", "hooks", "scripts"):
             shutil.copytree(ROOT / folder, plugin / folder)
-        script = plugin / "hooks/validate-zk-structure.sh"
+        script = plugin / "hooks/guard.sh"
         script.write_text("#!/usr/bin/env bash\ninput=$(cat)\ncase $input in *broken*) echo oops; exit 1;; esac\n"
                           + script.read_text().replace("input=$(cat)", "", 1))
         command = "*** Begin Patch\n" + self.added("111.cs/broken.md") + self.added("raw/S.md") + "*** End Patch\n"

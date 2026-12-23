@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "./hooks/validate-zk-structure.sh",
+            "command": "./hooks/guard.sh",
             "timeout": 20
           }
         ]

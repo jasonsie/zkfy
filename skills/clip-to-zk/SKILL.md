@@ -17,7 +17,7 @@ reasons: `<zkfy-root>/docs/ADR/0004-clip-mode-verbatim-notes.md` and, for the ed
 
 The body is never edited by hand. Every file operation runs through one of three commands, via Bash:
 
-- `web-clipper` — the web-clipper plugin (2.3 or later); owns clip files: fetching, images, `--adopt`,
+- `web-clipper` — the web-clipper plugin; owns clip files: fetching, images, `--adopt`,
   `--release`, `--unadopt`, `--localize`, `--widgets`
 - `CLIP` = `python3 -B <zkfy-root>/scripts/clip_note.py --vault "<V>"`
 - `KNOW` = `python3 -B <zkfy-root>/scripts/knowledge.py --vault "<V>"`
@@ -40,10 +40,12 @@ and explicit `<V>` paths avoid relying on hook-injected `Cwd` steering (Antigrav
 1. `<V>` is `--vault <root>` when given, else the `vault` value in `~/.config/zkfy/knowledge.json`. Neither →
    stop and say: pass `--vault <root>` or install the `vault-knowledge` binding. Never infer the vault from the
    current folder. Done when `<V>/docs/knowledge/scope.json` exists.
-2. Open the run: `NL pending` first (a pending run for this source → go to the `note-land` skill with it
+2. For a web page or an existing `raw/` clip, run `python3 -B <zkfy-root>/scripts/needs.py web-clipper`. Exit 1 →
+   stop and show its message: web-clipper is missing or too old, and nothing is written yet.
+3. Open the run: `NL pending` first (a pending run for this source → go to the `note-land` skill with it
    instead of clipping again), then derive a short kebab-case `<slug>` (`[a-z0-9-]`, 40 characters at most)
    and run `NL open <slug>`.
-3. If `worktree-guard` refuses a write with "name this work", the vault's in-place paths do not cover that
+4. If `worktree-guard` refuses a write with "name this work", the vault's in-place paths do not cover that
    folder (they need the note folders and `raw/*`): stop and name the missing glob.
 
 ### 2. Source kind
@@ -91,9 +93,6 @@ JSON summary, or, for an existing `raw/` clip, the folder whose `assets.json` li
   - `4` (a block's script failed or reached for the network) → stop and report each failed block from
     `blocks`; `<C>` is unchanged.
   - `1` → stop and show the message.
-
-A usage error that calls `--widgets` unrecognized means web-clipper is older than 2.3 → stop: this run needs
-web-clipper 2.3.
 
 ### 5. Discover
 

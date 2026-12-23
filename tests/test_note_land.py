@@ -340,17 +340,24 @@ class NoteLandTest(unittest.TestCase):
 
     def test_landing_needs_an_agent_flow_that_can_land(self):
         self.draft()
-        for body, why in (("echo '[ERR] Unknown command: land' >&2; echo 'its usage, at length' >&2; exit 2", "Unknown command: land"), (None, "not installed")):
-            tool = self.base / "bin/agent-flow"
-            if body:
-                tool.write_text(f"#!/bin/sh\n{body}\n")
-            else:
-                tool.unlink()
-                rest = [d for d in self.env["PATH"].split(os.pathsep) if not (Path(d) / "agent-flow").exists()]
-                self.env["PATH"] = os.pathsep.join(rest)
+        def without_land(base, env):
+            (base / "bin/agent-flow").write_text(
+                "#!/bin/sh\necho '[ERR] Unknown command: land' >&2; echo 'its usage, at length' >&2; exit 2\n")
+        for change, why in ((without_land, "Unknown command: land"), (agent_flow.outdate, "0.1.0 is too old"),
+                            (agent_flow.remove, "not installed")):
+            change(self.base, self.env)
             self.assertIn(why, self.ok("plan", "new-note")["problems"][0])
             self.refused(*self.land(), why=why)
         self.assertEqual(self.git(self.vault, "ls-files", "--others").splitlines(), [NOTE, SOURCE])
+
+    def test_a_run_needs_agent_flow_to_open_but_never_to_be_dropped(self):
+        self.draft("waiting")
+        for change, why in ((agent_flow.outdate, "0.1.0 is too old"), (agent_flow.remove, "not installed")):
+            change(self.base, self.env)
+            self.refused("open", "another", why=why)
+        self.assertEqual([run["slug"] for run in self.ok("pending")["runs"]], ["waiting"])
+        self.ok("discard", "waiting")
+        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
 
     def test_land_refuses_what_the_user_did_not_approve(self):
         self.draft()

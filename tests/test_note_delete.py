@@ -6,6 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
+import agent_flow  # noqa: E402
 import vault_case  # noqa: E402
 
 NOTE = "111.cs/CS-Old-Idea.md"
@@ -74,6 +75,11 @@ class NoteDeleteTest(vault_case.VaultCase):
 
     def refs(self):
         return self.git(self.vault, "for-each-ref", "refs/note-delete")
+
+    def test_the_plan_says_so_when_agent_flow_cannot_land_it(self):
+        for change, why in ((agent_flow.outdate, "0.1.0 is too old"), (agent_flow.remove, "not installed")):
+            change(self.base, self.env)
+            self.assertIn(why, " ".join(self.ok("plan", NOTE)["problems"]))
 
     # --- what the gate shows ---
 

@@ -73,7 +73,10 @@ Each is a skill, invoked by its bare name: `/zkfy:source-to-zk` in Claude Code, 
 
 - One of Claude Code, Codex, Pi or Antigravity
 - An Obsidian vault with its scope policy, `docs/knowledge/scope.json`, at the root
-- The `web-clipper` plugin ([jasonsie/web-clipper](https://github.com/jasonsie/web-clipper)), 2.3 or later, for URL sources and widget snapshots
+- The `agent-flow` plugin ([jasonsie/agent-flow](https://github.com/jasonsie/agent-flow)), to land a note, an update or a delete
+- The `web-clipper` plugin ([jasonsie/web-clipper](https://github.com/jasonsie/web-clipper)), for web pages
+
+When one of the two is missing or too old, only the commands that need it stop. They stop at their start, before anything is written, and name the fix. The rest of zkfy works.
 
 ### Required Vault Structure
 
@@ -101,9 +104,12 @@ your-vault/
 By hand, install it through each CLI's own plugin manager, at a release tag (`zkfy--v<version>`):
 
 ```bash
-# Claude Code: both marketplaces at their tags, then zkfy; web-clipper comes with it as a dependency
+# Claude Code: the three marketplaces at their tags, then the plugins
+claude plugin marketplace add 'jasonsie/agent-flow#agent-flow--v0.2.0'
 claude plugin marketplace add 'jasonsie/web-clipper#web-clipper--v2.3.0'
 claude plugin marketplace add 'jasonsie/zkfy#zkfy--v1.16.0'
+claude plugin install agent-flow@agent-flow-marketplace
+claude plugin install web-clipper@web-clipper-marketplace
 claude plugin install zkfy@zkfy-marketplace
 
 # Codex
@@ -119,11 +125,12 @@ agy plugin install https://github.com/jasonsie/zkfy/tree/zkfy--v1.16.0
 
 To move Claude Code to a new release, change each marketplace's `ref` under
 `extraKnownMarketplaces` in `~/.claude/settings.json`, run the `marketplace add` lines again with
-the new tags, then `claude plugin update web-clipper@web-clipper-marketplace` and
-`claude plugin update zkfy@zkfy-marketplace`, and restart.
+the new tags, then `claude plugin update <plugin>@<plugin>-marketplace` for each of the three, and
+restart. agent-flow brings hooks of its own: read its README first.
 
 Claude Code puts the plugins' `bin/` folders on PATH. In the other CLIs, link `bin/vault-knowledge`
-from this plugin and `bin/web-clipper` from web-clipper into a folder on your PATH yourself. A link
+from this plugin, `bin/web-clipper` from web-clipper and `bin/agent-flow` from agent-flow into a folder on your
+PATH yourself. A link
 in a folder earlier on PATH wins over Claude Code's, so move it to the new release too.
 
 Codex runs the hooks from `~/.codex/hooks.json`, not from the plugin: Codex trusts a plugin's own hooks only for one plugin version. agent-setup merges `hooks/codex.json` into that file and links `bin/zkfy-hook` into `~/.local/bin`; you then trust the two hooks once in `/hooks`, and they keep that trust through updates. By hand: merge `hooks/codex.json` into `~/.codex/hooks.json` and link `bin/zkfy-hook` as `~/.local/bin/zkfy-hook`. Turning the plugin off in Codex does not turn these two hooks off: take their entries out of `~/.codex/hooks.json` too.
@@ -278,7 +285,7 @@ Uses the plugin's `notion` MCP server (`.mcp.json` for Claude Code and Codex, `m
 ### Web clipping
 
 URL sources are captured by the `web-clipper` plugin
-([jasonsie/web-clipper](https://github.com/jasonsie/web-clipper)), a zkfy dependency,
+([jasonsie/web-clipper](https://github.com/jasonsie/web-clipper)),
 exactly as Obsidian Web Clipper would: full body, the clip frontmatter, and every image,
 inline SVG and canvas graph saved under the vault's attachment folder as `![[…]]` links.
 `source-to-zk <url>` uses it in Phase 1, and it can be run on its own:
@@ -363,7 +370,7 @@ The plugin follows agent-setup's `portable-plugin` rules; a feature a CLI cannot
 | | Claude Code | Codex | Pi | Antigravity |
 |---|---|---|---|---|
 | Skills (14) | yes, as `/zkfy:<skill>` | yes | yes, as `/skill:<skill>` | yes, as `/<skill>` |
-| `note-update`'s, `note-delete`'s and `note-land`'s gates and landing (needs agent-flow 0.2.0 or later and its in-place paths; `note-land` also `gh`) | yes, gates as dialogs | yes, gates as plain-text replies | yes, gates as plain-text replies | yes, gates as plain-text replies |
+| `note-update`'s, `note-delete`'s and `note-land`'s gates and landing (needs agent-flow and its in-place paths; `note-land` also `gh`) | yes, gates as dialogs | yes, gates as plain-text replies | yes, gates as plain-text replies | yes, gates as plain-text replies |
 | `vault-knowledge` on PATH | the plugin's `bin/` | a link in `~/.local/bin`, as is the `zkfy-hook` its hooks need | a link in `~/.local/bin` | a link in `~/.local/bin` |
 | Hooks (vault guard, catalog reminder) | yes | yes, from `hooks/codex.json`: agent-setup puts them in `~/.codex/hooks.json`, and you trust them once in `/hooks` (they keep that trust through updates) | yes, through `extensions/zkfy.ts` | yes (`hooks.json`); the reminder arrives with the write's approval, since Antigravity's PostToolUse carries nothing back to the agent |
 | MCP server `notion` | yes (`.mcp.json`) | yes (`.mcp.json`) | yes, `extensions/zkfy.ts` registers it | yes (`mcp_config.json`) |
@@ -378,7 +385,7 @@ The plugin follows agent-setup's `portable-plugin` rules; a feature a CLI cannot
 ```
 zkfy/
 ├── .claude-plugin/
-│   ├── plugin.json              # Plugin manifest: the one version, the web-clipper dependency
+│   ├── plugin.json              # Plugin manifest: the one version
 │   └── marketplace.json         # Marketplace listing (no version of its own)
 ├── .antigravity-plugin/
 │   └── plugin.json              # Antigravity's native manifest: loads the plugin as is
@@ -426,6 +433,7 @@ zkfy/
 │   ├── proposals.py             # The lines a run would add to other notes: tick boxes, written at the landing
 │   ├── checkout.py              # Git, paths, atomic writes and records of the vault's primary checkout
 │   ├── note_delete.py           # note-delete's mechanical steps: deleted, plan, land
+│   ├── needs.py                 # The outside tools and the oldest version of each that works
 │   └── landing.py               # The three scripts' commits and pushes, all through `agent-flow land`
 ├── hooks/
 │   ├── claude.json              # PreToolUse / PostToolUse hooks (Claude Code; named in .claude-plugin/plugin.json)
@@ -506,7 +514,8 @@ When modifying agents:
 - **Python 3.10+** with PyYAML, for `vault-knowledge`
 - **Obsidian**: With proper vault structure
 - **Prompt overrides** _(optional)_: `~/.claude/prompts/crawler.prompt.md`, `obsidian-note.prompt.md`
-- **web-clipper plugin** _(dependency, [jasonsie/web-clipper](https://github.com/jasonsie/web-clipper))_: Node 21+, the built `obsidian-clipper` CLI and Python Playwright, for URL sources and widget snapshots
+- **agent-flow plugin** ([jasonsie/agent-flow](https://github.com/jasonsie/agent-flow)): to land a note, an update or a delete; it needs Python 3.11+ and a signed-in `gh`
+- **web-clipper plugin** ([jasonsie/web-clipper](https://github.com/jasonsie/web-clipper)): for web pages; it needs Node 21+, the built `obsidian-clipper` CLI and Python Playwright
 - **Notion MCP** _(optional)_: the plugin's own server, for `notion-to-zk` (not in Pi)
 
 ## License

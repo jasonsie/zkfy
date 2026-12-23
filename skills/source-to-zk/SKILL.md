@@ -85,9 +85,10 @@ Create a task list to track pipeline progress. Use TaskCreate to create these ta
 
 2. Open the run:
    1. Run `NL pending`. A pending run for the same source means its note already waits for review: go to the `note-land` skill with that run instead of ingesting again.
-   2. Derive a short kebab-case `<slug>` (`[a-z0-9-]`, 40 characters at most) from the input.
-   3. Run `NL open <slug>`. Every file this run creates in `<V>` is recorded with `NL track <slug> <path>` right after it is written.
-   4. If the input is a local file the user dropped into `<V>/raw/` and git does not track it yet, record it as theirs: `NL track <slug> <path> --user-file`. It lands with the note, and no discard deletes it.
+   2. **WEB_URL** only: run `python3 -B <zkfy-root>/scripts/needs.py web-clipper`. Exit 1 → stop and show its message: web-clipper is missing or too old, and nothing is written yet.
+   3. Derive a short kebab-case `<slug>` (`[a-z0-9-]`, 40 characters at most) from the input.
+   4. Run `NL open <slug>`. Every file this run creates in `<V>` is recorded with `NL track <slug> <path>` right after it is written.
+   5. If the input is a local file the user dropped into `<V>/raw/` and git does not track it yet, record it as theirs: `NL track <slug> <path> --user-file`. It lands with the note, and no discard deletes it.
 
 **Update task**: Mark "Detect input type & open the run" as `completed`
 
@@ -150,7 +151,7 @@ Then convert this source to structured Markdown:
 Requirements:
 - Zero data loss policy
 - Preserve tables/code/SVGs
-- Web URL: clip it with the web-clipper plugin, a zkfy dependency (`cd "<V>" && web-clipper "<url>" --vault "<V>" --out raw --json`); the clip lands at `<V>/raw/<Page Title>.md` with its images under `<V>`'s attachment folder and is a durable source, never an intermediate
+- Web URL: clip it with the web-clipper plugin (`cd "<V>" && web-clipper "<url>" --vault "<V>" --out raw --json`); the clip lands at `<V>/raw/<Page Title>.md` with its images under `<V>`'s attachment folder and is a durable source, never an intermediate
 - Text / transcript: output to `<V>/raw/src-<title-kebab>.md`
 - If the clipper exits 2 (bot challenge, login wall, paywall), stop and ask the user to save the page from their browser and rerun with --html <file>; do not substitute WebFetch or any scraper
 - For complex diagrams, you may sub-delegate to <zkfy-root>/agents/diagram-agent.md

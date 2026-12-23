@@ -36,7 +36,7 @@ The 3-stage architecture itself is unchanged from ADR-0001 — only the modeler'
 
 ## Non-obvious dependencies
 
-The agents carry their own extraction and note-structure rules. Outside this repo, zkfy needs web-clipper to fetch web pages and agent-flow for every landing:
+The agents carry their own extraction and note-structure rules. Outside this repo, zkfy needs web-clipper to fetch web pages and agent-flow for every landing. `scripts/needs.py` is the only list of the two, each with the oldest version that works. A run asks it where it starts: `landing.require_agent_flow()` in the scripts, `needs.py web-clipper` in the skills. Dropping, restoring or listing a run never asks, so a missing tool cannot trap one. Never declare a tool under `dependencies` in `plugin.json`: Claude Code then loads none of zkfy when that tool is absent (`docs/ADR/0013-tools-checked-at-the-start.md`). `tests/test_web_clipper.py` tries what zkfy relies on in web-clipper on the installed one, or on `WEB_CLIPPER_CHECKOUT=<checkout>`. What agent-flow is needed for:
 
 - `note-update`: its in-place edits need agent-flow's worktree-guard in-place paths for the vault (`docs/ADR/0008-in-place-note-updates.md`), and `scripts/note_update.py` commits and pushes through `agent-flow land`, straight to the base branch.
 - `note-delete`: its writes come only from `scripts/note_delete.py`, after the user's approve, and land the same way; `agent-flow land` checks that the note, the files that link it and its images are inside the in-place paths (`docs/ADR/0011-deleting-a-note.md`).

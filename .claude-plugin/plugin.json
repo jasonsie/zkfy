@@ -6,9 +6,6 @@
       "name": "Jason"
    },
    "license": "MIT",
-   "dependencies": [
-      { "name": "web-clipper", "marketplace": "web-clipper-marketplace", "version": "^2.3" }
-   ],
    "keywords": [
       "zettelkasten",
       "knowledge-management",

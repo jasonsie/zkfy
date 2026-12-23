@@ -170,6 +170,10 @@ Assemble in this order — matching the standard source file format that `zk-not
 
 Clean excessive whitespace (max 2 consecutive newlines).
 
+**The run.** The note is written into the vault's primary checkout and left **uncommitted**, so the user reads it in Obsidian; it lands only after the user approves at the `note-land` skill's review gate (`<zkfy-root>/skills/note-land/SKILL.md`, ADR-0009). `NL` = `python3 -B <zkfy-root>/scripts/note_land.py --vault "<vault root>"`, with the vault root from `~/.config/zkfy/knowledge.json`.
+
+When the page has content, open the run before the file is saved: pick a kebab-case `<slug>` for the note (40 characters at most) and run `NL open <slug>`. A refusal that the name is pending means the note already waits for review: go to the `note-land` skill with that run. Any other refusal → stop and show its message; nothing is written yet.
+
 **Save to**: `raw/src-notion-<title-kebab-case>.md`
 
 **Error Handling**:
@@ -188,12 +192,8 @@ Clean excessive whitespace (max 2 consecutive newlines).
 
 **Update task**: Mark "Integrate into Zettelkasten" as `in_progress`
 
-**The run.** The note is written into the vault's primary checkout and left **uncommitted**, so the user reads it in Obsidian; it lands only after the user approves at the `note-land` skill's review gate (`<zkfy-root>/skills/note-land/SKILL.md`, ADR-0009). `NL` = `python3 -B <zkfy-root>/scripts/note_land.py --vault "<vault root>"`, with the vault root from `~/.config/zkfy/knowledge.json`.
-
-Open the run first: pick a kebab-case `<slug>` for the note (40 characters at most) and run `NL open <slug>`. A refusal that the name is pending means the note already waits for review: go to the `note-land` skill with that run.
-
 Use the `zk-note` skill to orchestrate the integration:
-- Pass the staging file path from Phase 0 and `--run <slug>`, so it records the note and its proposals in this run and returns here
+- Pass the staging file path and the run `--run <slug>` from Phase 0, so it records the note and its proposals in this run and returns here
 - The skill drives the 4-agent Hybrid Atom/Thesis pipeline internally (see `docs/ADR/0001-concept-first-pipeline.md` for the 3-stage shape and `docs/ADR/0002-hybrid-atom-thesis-mode.md` for mode branching):
   1. `zettelkasten-agent` (Discover) — atomic concept, domain, metadata, related notes
   2. `conceptual-modeler-agent` (Distill) — classifies `note_mode` (atom vs thesis) at the start of distillation per ADR-0002 D2, then branches output: atom → one-line definition + optional Why/Boundary/Code (≤500-char body budget); thesis → executive summary (`### Abstract`) + theme chapters + optional appendix (per-chapter 200–1500-char soft target). Emits mental model (for `### Map`), spinoff candidates (atom-spinoffs and thesis-chapter-overflow spinoffs are reported together), and a mode-aware char-budget self-check.

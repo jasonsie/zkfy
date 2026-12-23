@@ -20,6 +20,7 @@ except ImportError:  # Windows: landings there are not kept apart
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import knowledge as K  # noqa: E402  (same folder)
+import needs  # noqa: E402  (same folder)
 
 RECORDS = ("refs/note-land", "refs/note-update", "refs/note-delete")  # each ref: a tree whose manifest.json may name its commits
 
@@ -45,13 +46,19 @@ def one_at_a_time(root):
         yield
 
 
+def require_agent_flow():
+    """Refuses while agent-flow cannot land anything. A run asks this where it starts, so the refusal never comes
+    after the writing; dropping a run never asks."""
+    refusal = needs.refusal("agent-flow")
+    if refusal:
+        raise Refused(refusal)
+
+
 def step(root, name, *args, own=()):
     """The result of one `agent-flow land` step; its refusal is raised with what exists by then."""
-    exe = shutil.which("agent-flow")
-    if not exe:
-        raise Refused("agent-flow is not installed; a landing needs its `agent-flow land`")
+    require_agent_flow()
     owned = [word for commit in own for word in ("--own", commit)]
-    p = subprocess.run([exe, "land", name, "--repo", str(root), *owned, *map(str, args)],
+    p = subprocess.run([shutil.which("agent-flow"), "land", name, "--repo", str(root), *owned, *map(str, args)],
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         result = json.loads(p.stdout)

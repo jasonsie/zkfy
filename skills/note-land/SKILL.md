@@ -183,7 +183,9 @@ The user says what goes and what stays; map their words to one call:
 - **A run already committed** is refused: finish its landing (step 4).
 - **A clip note adopted from the user's own `raw/` clip:** undo the adoption with
   `web-clipper --unadopt "<clip>" --vault "<V>" --json` first, which removes the note and its renamed
-  images and leaves the clip, then `NL discard <slug>` for what is left of the record.
+  images and leaves the clip, then `NL discard <slug>` for what is left of the record. Without web-clipper,
+  `NL discard <slug>` alone deletes the same files; tell the user that the `--unadopt` command has to run
+  before this clip can become a note again.
 - Proposals need no undoing: none was written.
 - Report `deleted`, `left` and any `empty_folders`; the folders are the user's to remove.
 

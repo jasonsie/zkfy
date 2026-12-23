@@ -305,6 +305,7 @@ def keep_files(root, manifest, entries, paths):
 
 
 def cmd_snapshot(root, args):
+    landing.require_agent_flow()
     note, _ = note_of(root, args.note)
     tracked_change(root, note)
     if read_snapshot(root, note)[0] is not None:

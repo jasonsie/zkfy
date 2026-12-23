@@ -34,14 +34,14 @@ you format and integrate it.
 You branch your skeleton assembly on the **`note_mode`** field that
 `conceptual-modeler-agent` emits (per ADR-0002 D1, D8). `Mode: atom` notes get the
 Concept-First skeleton from ADR-0001 D5; `Mode: thesis` notes get the synthesis-dossier
-skeleton from ADR-0002 D4. You write `Mode:` into the frontmatter so `vault-lint` and future
+skeleton from ADR-0002 D4. You write `Mode:` into the frontmatter so the `lint` skill and future
 tooling can read it.
 
 ---
 
 ## Terminal Colors
 
-Use standardized bash color formatting (see `terminal-colors` skill for detailed patterns):
+Use standardized bash color formatting:
 
 ```bash
 # Colors
@@ -241,7 +241,7 @@ Format `related_notes` with rationale:
 ```
 
 For thesis mode, links pointing at yet-unpromoted spinoffs (the `overflow_backlink` targets)
-may appear as dangling wikilinks; `vault-lint` Check 12 reports them as LOW findings only.
+may appear as dangling wikilinks; the `lint` skill's Check 12 reports them as LOW findings only.
 
 #### Write
 

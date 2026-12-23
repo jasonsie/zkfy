@@ -46,9 +46,19 @@ See `CLAUDE.md` in this plugin for the shared calculation rule and the mode skel
 
 ## Terminal Colors
 
-Define the `terminal-colors` skill's palette before the first echo: RED (errors, aborts),
-GREEN (success), YELLOW (warnings), BLUE (progress), CYAN (concept, definition), MAGENTA
-(modality, budget); BOLD, DIM, RESET.
+Use standardized bash color formatting:
+
+```bash
+RED='\033[91m'      # Errors, aborts
+GREEN='\033[92m'    # Success
+YELLOW='\033[93m'   # Warnings
+BLUE='\033[94m'     # Progress
+CYAN='\033[96m'     # Concept, definition
+MAGENTA='\033[95m'  # Modality, budget
+BOLD='\033[1m'
+DIM='\033[2m'
+RESET='\033[0m'
+```
 
 ---
 

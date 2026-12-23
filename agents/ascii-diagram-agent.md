@@ -32,7 +32,7 @@ that need no renderer — they look correct as-is.
 
 ## Terminal Colors
 
-Use standardized bash color formatting (see `terminal-colors` skill for detailed patterns):
+Use standardized bash color formatting:
 
 ```bash
 # Colors

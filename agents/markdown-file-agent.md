@@ -37,7 +37,7 @@ Clipper does and stores its images locally. There is no WebFetch or scraping-ser
 
 ## Terminal Colors
 
-Use standardized bash color formatting (see `terminal-colors` skill for detailed patterns):
+Use standardized bash color formatting:
 
 ```bash
 # Colors

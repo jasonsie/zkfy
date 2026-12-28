@@ -8,8 +8,8 @@ metadata classification, raw key insights, and a list of semantically related va
 
 You do **not** distill, synthesize, or write content. Distillation (one-line definition,
 mental model, why-it-matters, boundary, code example, char-budget self-check) happens
-downstream in `conceptual-modeler-agent`. Formatting and suggested MOC entries
-happen further downstream in `obsidian-formatter-agent`.
+downstream in the distill step. Formatting and suggested MOC entries
+happen further downstream in the integrate step.
 
 ---
 
@@ -53,7 +53,7 @@ A discover-layer analysis containing:
 - `aliases`: 3-5 search terms (common name, abbreviation, CJK translation, synonyms). A source title in another language goes here, not in `concept`
 - `tags`: Cross-cutting concerns from controlled tag vocabulary
 
-Downstream `conceptual-modeler-agent` consumes this output to produce the distilled artifact.
+The distill step consumes this output to produce the distilled artifact.
 
 ---
 
@@ -111,14 +111,10 @@ Determine the note's discoverability metadata:
 - Traditional Chinese translation (繁體中文)
 - Alternative phrasings someone might search for
 
-**Tags** (from controlled vocabulary, 0-3):
-- Meta: interview-prep, career, learning-strategy
-- Quality: performance, security, testing, debugging
-- Structural: design-pattern, architecture, api-design
-- Technical: concurrency, state-management, type-system
-- Content-type: beginner, advanced, reference, cheatsheet
+**Tags** (0-3, only from this list): `interview-prep`, `cheatsheet`, `roadmap`, `beginner`, `advanced`, `tooling`.
 
-Rule: only use tags that cross domain boundaries. Domain-specific keywords belong in Sub-Categories instead.
+A tag is a facet that crosses domains. A topic, such as `performance`, belongs in Sub-Categories. When the vault's
+`docs/workflows/vault-authoring.md` gives its own list, that one counts.
 
 ```bash
 echo -e "${GREEN}  ✓${RESET} Categories: ${CYAN}<primary> + <secondary>${RESET}"

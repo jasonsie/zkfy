@@ -13,6 +13,7 @@ import sys
 
 PLUGIN = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scripts")]
+import attempt  # noqa: E402  (whether a killed landing made its commit)
 import checkout as C  # noqa: E402  (git, paths, atomic writes)
 import landing  # noqa: E402  (the commit, which agent-flow makes)
 
@@ -119,6 +120,33 @@ def with_edits(root, ticked, ours=()):
     return changed
 
 
+def misplaced(scope, note, proposal):
+    """Why the proposal's file is not one a line about `note` goes to, or None."""
+    path = proposal["path"]
+    if path == note:
+        return f"it is a line for another note; {note} is the run's own, edit it in place"
+    if proposal["kind"] == "map" and not scope.is_map(path):
+        return f"{path} is not a map"
+    return C.refusal(scope, path)
+
+
+def dead_link(corpus, note, proposal):
+    """What is wrong with the proposal's links, or None: its line links `note`, and each link in it
+    resolves, or the ratchet hook would refuse the commit after the user's approve."""
+    def links_of(line):
+        parsed = K.Note.parse(proposal["path"], line.encode("utf-8"), corpus.scope)
+        return [(target, *corpus.resolve(target, proposal["path"])) for _, target, _ in parsed.sites]
+
+    links = links_of(proposal["text"])
+    broken = [target for target, status, _ in links if status not in ("ok", "outside")]
+    if broken:
+        return f"its link to {', '.join(broken)} does not resolve"
+    for line in filter(None, (proposal["text"], proposal.get("replace"))):
+        if not any(hits == [note] for _, _, hits in links_of(line)):
+            return f"the line {line!r} does not link {note}"
+    return None
+
+
 def on_disk(root, path):
     target = K.safe_path(root, path)
     return target.read_bytes() if target.is_file() else None
@@ -140,13 +168,14 @@ def put_all(root, files, side, like):
         put(root, path, versions[side], like() if like else None)
 
 
-def commit(root, paths, ticked, message, own, allow_large, ours=(), keep=lambda changed: None, also=None, like=None):
+def commit(root, paths, ticked, message, own, allow_large, ours=(), keep=lambda changed, tried: None, also=None, like=None):
     """One commit: the run's `paths` and the ticked lines. A refusal puts the edited notes back, except a file
     that changed meanwhile: it stays, and the refusal names it in `typed_in`. `keep` is
-    told what is about to be written (as with_edits gives it), and {} once that is put back."""
+    told what is about to be written (as with_edits gives it) and the attempt, and ({}, None) once that is put back."""
     changed, before = with_edits(root, ticked, ours), C.out(root, "rev-parse", "HEAD")
     changed = also(changed) if also else changed
-    keep(changed)
+    keep(changed, attempt.mark(root, {**{path: on_disk(root, path) for path in paths},
+                                      **{path: new for path, (_, new) in changed.items()}}, [p["id"] for p in ticked]))
     try:
         put_all(root, changed, 1, like)
         return landing.commit(root, sorted({*paths, *changed}), message, own, allow_large)
@@ -155,8 +184,53 @@ def commit(root, paths, ticked, message, own, allow_large, ours=(), keep=lambda 
         if C.out(root, "rev-parse", "HEAD") == before:
             typed = sorted(path for path, versions in changed.items() if on_disk(root, path) not in versions)
             put_all(root, {path: versions for path, versions in changed.items() if path not in typed}, 0, like)
-            keep({})
+            keep({}, None)
         if typed and isinstance(e, Refused):
             raise Refused(f"{e.reason}; {', '.join(typed)} changed meanwhile and stays as it is now, the rest was "
                           f"put back", {**e.data, "typed_in": typed}, e.code) from None
         raise
+
+
+# --- a landing that was killed ---------------------------------------------------------------------------
+
+def remember(root, manifest, entries, changed, tried):
+    """Put into the run's manifest what `commit` is about to do, for `settle`."""
+    manifest["adding"], manifest["attempt"] = {}, tried
+    for number, (path, (old, new)) in enumerate(sorted(changed.items())):
+        if old is not None:
+            entries[f"adding-{number}"] = C.keep_bytes(root, old)
+        manifest["adding"][path] = [None if old is None else f"adding-{number}", None if new is None else C.sha256(new)]
+
+
+def unstage(root, paths):
+    """Take what a killed landing staged out of the index, or the next commit would carry it: `paths`, which stay as
+    they are on disk, and the catalogs its hook built, which go back to HEAD's."""
+    staged = [p for p in C.git(root, "diff", "--cached", "--name-only", "--no-renames", "-z").stdout.decode("utf-8").split("\0") if p]
+    catalogs = [path for path in staged if K.owned_path(path)]
+    ours = [*(path for path in staged if path in paths), *catalogs]
+    if ours:
+        C.git(root, "reset", "-q", "HEAD", "--", *ours)
+    for path in catalogs:
+        put(root, path, C.head_bytes(root, path) if C.blob(root, "HEAD", path) else None, K.safe_path(root, K.POLICY))
+
+
+def settle(root, manifest, entries, paths, like=None):
+    """Bring a run whose landing was killed to one side of its commit. The commit was made: returns the attempt, with
+    the `commit`. It was not: puts back the ticked lines, and for a rename every file it moved or relinked, takes
+    `paths` out of the index, and returns None. A file that changed since stays as it is. The caller holds the landing
+    lock and writes the manifest."""
+    tried, adding = manifest["attempt"], manifest["adding"]
+    if not tried and not adding:
+        return None
+    made = attempt.find(root, tried) if tried else None
+    if not made:
+        def now(path):
+            data = on_disk(root, path)
+            return None if data is None else C.sha256(data)
+
+        undo = {path: (None if entry is None else C.kept(root, entries, entry), None)
+                for path, (entry, written) in adding.items() if now(path) == written != attempt.sha_at(root, "HEAD", path)}
+        put_all(root, undo, 0, like)
+        unstage(root, {*adding, *paths})
+    manifest["adding"], manifest["attempt"] = {}, None
+    return {**tried, "commit": made} if made else None

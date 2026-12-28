@@ -1,7 +1,7 @@
-"""note_land.py through its command line only, the way the note-land skill runs it, against a temporary
+"""land.py through its command line only, the way the land skill runs it, against a temporary
 vault (spaces and CJK in its path) with the real ratchet hook, a bare origin and the `agent-flow` of
 agent_flow.py, whose pull requests are merged on that origin.
-Run: python3 -B -m unittest discover -s tests -p 'test_note_land.py' -v"""
+Run: python3 -B -m unittest discover -s tests -p 'test_land.py' -v"""
 import fcntl
 import json
 import os
@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import agent_flow  # noqa: E402
 from vault_case import kill_in  # noqa: E402
 
-SCRIPT = Path(__file__).parents[1] / "scripts" / "note_land.py"
+SCRIPT = Path(__file__).parents[1] / "skills/create/land/land.py"
 NOTE, SOURCE = "111.cs/CS-New-Note.md", "raw/New Source.md"
 OTHER = "555.tools/Tools-Other-Note.md"
 HARNESS, MAP = "111.cs/CS-Harness.md", "000.Index/CS Map.md"
@@ -47,7 +47,7 @@ class NoteLandTest(unittest.TestCase):
         self.git(base, "init", "-q", "-b", "main", str(self.vault))
         for name, text in FILES.items():
             self.put(name, text)
-        knowledge = SCRIPT.with_name("knowledge.py")
+        knowledge = Path(__file__).parents[1] / "scripts/knowledge.py"
         subprocess.run([sys.executable, "-B", str(knowledge), "--vault", str(self.vault), "build"], check=True,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.git(self.vault, "add", ".")

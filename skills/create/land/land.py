@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The mechanical steps of the note-land skill: a new note stays in the vault's primary checkout as
+"""The mechanical steps of the land skill: a new note stays in the vault's primary checkout as
 uncommitted files, where the user's editor shows it, until the user approves or discards it.
 
   open SLUG                      start a run: an empty run record under refs/note-land/SLUG
@@ -55,7 +55,7 @@ import re
 import sys
 import time
 
-PLUGIN = Path(__file__).resolve().parents[1]
+PLUGIN = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scripts")]
 import attempt  # noqa: E402  (whether a killed landing made its commit)
 import checkout as C  # noqa: E402  (git, paths and the record's storage)

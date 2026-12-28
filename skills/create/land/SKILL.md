@@ -1,13 +1,12 @@
 ---
-name: note-land
-description: "Review, land or discard a new vault note that a note skill left uncommitted in the vault: one review gate while the note is open in Obsidian, then on approve one commit, a pull request merged at once, and main fast-forwarded; or a discard of all or part of what the run created. Use when a note skill reaches its last step, or when the user says to approve, land or discard a pending note."
+name: land
+description: "Review, land or discard a new note of an Obsidian vault, not a code change or an existing pull request: the note a create skill left uncommitted there gets one review gate while it is open in Obsidian, then on approve one commit, a pull request merged at once, and main fast-forwarded; or a discard of all or part of what the run created. Use when the clip or zkfy skill reaches its last step, or when the user says to approve, land or discard a pending note."
 argument-hint: "[run name or note] [approve | discard …] [--vault <root>]"
 ---
 
-# Note land
+# Land a new note
 
-A **run** is one new note being made. The note skills (`zk-note`, `source-to-zk`, `clip-to-zk`,
-`notion-to-zk`, `query-to-note`) write the note, and the source they keep, into the vault's primary
+A **run** is one new note being made. The `clip` and `zkfy` skills write the note, and the source they keep, into the vault's primary
 checkout `<V>` and leave them **uncommitted**, so the user reads the note in Obsidian. Nothing is
 committed, no branch exists and nothing is pushed before the user approves. This skill is every run's
 last step: one **review gate**, then a **landing** or a **discard**. Design:
@@ -16,10 +15,10 @@ last step: one **review gate**, then a **landing** or a **discard**. Design:
 Each run has a **run record**, a git ref `refs/note-land/<slug>` that lists the files the run created.
 It outlives the session, so a note left pending can be landed or discarded from any later session.
 
-`<zkfy-root>` is this plugin's root: two levels above the folder this file was loaded from. Resolve every
+`<zkfy-root>` is this plugin's root: three levels above the folder this file was loaded from. Resolve every
 `<zkfy-root>/…` path to an absolute path before you run it.
 
-- `NL` = `python3 -B <zkfy-root>/scripts/note_land.py --vault "<V>"`. It prints one JSON object. Exit 0 is
+- `NL` = `python3 -B <zkfy-root>/skills/create/land/land.py --vault "<V>"`. It prints one JSON object. Exit 0 is
   done, 1 is an error, 2 is a refusal; `error` says why.
 - `KNOW` = `python3 -B <zkfy-root>/scripts/knowledge.py --vault "<V>"`.
 
@@ -38,7 +37,7 @@ Rules for the whole run:
 **Stop.** An `NL` exit of 1 or 2 ends the step, unless a step below says what to do with it. Report the
 step, the last error line and one proposed fix. No `--no-verify`, no stash, no reset.
 
-## What a note skill does before the gate
+## What a create skill does before the gate
 
 1. **Open.** `NL open <slug>`: a kebab-case name for the note, 40 characters at most. A refusal that the
    name is pending means an earlier run of the same note waits: show it (step 1 below) instead of
@@ -56,8 +55,8 @@ step, the last error line and one proposed fix. No `--no-verify`, no stash, no r
     {"path": "000.Index/CS Map.md", "kind": "map", "after": "- [[CS-Harness]]", "text": "- [[CS-New-Note]]"}]
    ```
 
-   `heading` appends the line to that section; `after` inserts it below that exact line. Each proposal
-   comes back with an `anchor`: `ready`, `present` (the line is there already), or why its place was not
+   `heading` appends the line to that section; `after` inserts it below that exact line. A line
+   that does not link the note is refused; the others come back with an `anchor`: `ready`, `present` (the line is there already), or why its place was not
    found. Fix a proposal whose place was not found, and propose again: the list is replaced whole.
 4. **Lint.** `KNOW lint`: every entry whose `path` is the new note is new, and the vault's commit hook
    refuses a new issue. Fix the note, then `NL track` it again.
@@ -69,12 +68,13 @@ step, the last error line and one proposed fix. No `--no-verify`, no stash, no r
 `<V>` is `--vault <root>` when given, else the `vault` value in `~/.config/zkfy/knowledge.json`. Never
 infer it from the current folder.
 
-- **Called by a note skill:** the run is the one it opened.
-- **Called by the user** ("approve the mem0 note", "discard it", `/note-land`): run `NL pending`.
+- **Called by a create skill:** the run is the one it opened.
+- **Called by the user** ("approve the mem0 note", "discard it", `/land`): run `NL pending`.
   - One run: that one, with no question.
   - Several: match the user's words against each `slug` and `note`; unclear → ask which, as a pick list.
   - None: say that no note is pending.
-  - A run whose `stage` is not `drafted` was stopped mid-landing: go to step 4 and land it again.
+  - A run whose `stage` is not `drafted` was stopped mid-landing: go to step 4 and land it again. One killed
+    before its commit is `drafted` again: the next `NL` command takes out what it had written.
 
 ### 2. Review gate
 
@@ -171,12 +171,12 @@ The user says what goes and what stays; map their words to one call:
   user's own files (`--user-file`) stay unless `--only` names them.
 - **Exit 2 with a `difference`:** a file changed after it was last tracked, so the user typed in it. Show
   the difference and ask once; on yes, run it again with `--force`.
-- **A run already committed** is refused: finish its landing (step 4).
-- **A clip note adopted from the user's own `raw/` clip:** undo the adoption with
-  `web-clipper --unadopt "<clip>" --vault "<V>" --json` first, which removes the note and its renamed
-  images and leaves the clip, then `NL discard <slug>` for what is left of the record. Without web-clipper,
-  `NL discard <slug>` alone deletes the same files; tell the user that the `--unadopt` command has to run
-  before this clip can become a note again.
+- **A run already committed** is refused: finish its landing (step 4). A refusal that names a commit holding
+  the run's work and more means somebody else committed it: show that commit and ask; do not undo it.
+- **A clip note made from the user's own `raw/` clip:** first undo the placement as `<zkfy-root>/sources/web.md`
+  step 9 says, which leaves the clip, then `NL discard <slug>` for what is left of the record. Without
+  web-clipper, `NL discard <slug>` alone deletes the same files; tell the user that the placement has to be
+  undone before this clip can become a note again.
 - Proposals need no undoing: none was written.
 - Report `deleted`, `left` and any `empty_folders`; the folders are the user's to remove.
 

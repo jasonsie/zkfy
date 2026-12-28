@@ -3,6 +3,10 @@
 Status: accepted (2026-12-22). Replaces ADR-0006 (`note-refresh` is gone) and, in ADR-0008, the second
 commit for backlinks and the early pick of fixes. The rest of ADR-0008 stands.
 
+Added 2026-12-28: `mv`, as `note-update` is now called, also renames a note or moves it to another folder. The
+gate lists every link line that changes, now and after; the approve covers all of them, with no tick boxes,
+since a line left out would be a broken link. The landing writes the note and those lines in one commit.
+
 ## Context
 
 Two commands changed an existing note. `note-update` carried out an instruction; `note-refresh` brought tags,

@@ -1,6 +1,6 @@
 # ADR-0005 — Reorganization as a reviewed weave
 
-Status: accepted (2026-11-04)
+Status: superseded on 2026-12-28. The skill is removed, `mv` renames and moves, nothing merges.
 
 Refines ADR-0003's "no note migration" non-goal: the weave below is authored, reviewed text, not migration.
 

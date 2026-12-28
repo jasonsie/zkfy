@@ -16,7 +16,7 @@ TYPES = {"read": ["query"], "update": ["mv"], "delete": ["rm"], "vault": ["index
 UNSORTED = ["clip-to-zk", "note-land", "notion-to-zk", "query-to-note", "source-to-zk", "zk-note"]  # each waits for the skill that replaces it; a new skill goes in a type folder
 MOVED = ["note_update.py", "note_delete.py", "scripts/landing.py", "scripts/checkout.py", "scripts/proposals.py",
          "knowledge-hook.py", "validate-zk-structure", "signal-index-update"]
-GONE = ["note-update", "note-delete", "vault-lint", "vault-index", "terminal-colors", "x-learn-study-sop"]
+GONE = ["note-update", "note-delete", "vault-lint", "vault-index", "terminal-colors", "x-learn-study-sop", "vault-reorg"]
 SKILLS = sorted(ROOT.glob("skills/**/SKILL.md"))
 TEXTS = [f for folder in ("skills", "agents", "tools", "git") for f in sorted((ROOT / folder).rglob("*.md"))]
 LIMIT = 24000  # Antigravity reads only the first 24000 bytes of a skill or agent file

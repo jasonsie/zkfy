@@ -70,10 +70,9 @@ Claude Code and Antigravity find the type folders because `.claude-plugin/plugin
 | `read/query/` | Read-only vault queries via `vault-knowledge search` / `read` |
 | `vault/index/` | Catalog generation: `.claude/index.md` and related files are produced only by `vault-knowledge build` |
 | `vault/lint/` | 12 semantic health checks: contradictions, staleness, orphans, missing pages, weak links, concept gaps, cross-ref gaps (1-7), plus Concept-First / Hybrid Mode / clip-aware conformance (8-12); methods in `references/checks.md`. Fixes for 5-7 and 10 proposed, applied on user approval |
-| `vault-reorg/` | Reorganization passes: survey, dialogs, mapping, weave with a unit ledger, apply |
 | `clip-to-zk/` | Files a source verbatim as a `Mode: clip` note (`scripts/clip_note.py` does the exact steps); not part of the 3-stage pipeline |
 | `note-land/` | A new note's review gate, landing and discard: the last step of every note skill (`scripts/note_land.py` keeps the run record; `git/landing.py` has `agent-flow land` do the git steps; ADR-0009, ADR-0010) |
-| `update/mv/` | Lands one note's update on main: an instruction, named tools (`tools/<tool>/`) or the user's own edit, one review gate, one commit pushed (`skills/update/mv/mv.py` does the mechanical steps, `agent-flow land` the git steps; ADR-0008, ADR-0010, ADR-0012); not part of the 3-stage pipeline |
+| `update/mv/` | Lands one note's update on main: an instruction, named tools (`tools/<tool>/`), a rename or move (every link to the note is rewritten, by `tools/links/relink.py`) or the user's own edit, one review gate, one commit pushed (`skills/update/mv/mv.py` does the mechanical steps, `agent-flow land` the git steps; ADR-0008, ADR-0010, ADR-0012); not part of the 3-stage pipeline |
 | `delete/rm/` | Deletes one note and every link to it: one gate that shows each line's outcome, one commit pushed (`skills/delete/rm/rm.py` does the mechanical steps, `agent-flow land` the git steps; ADR-0011) |
 
 ## Shared tools
@@ -97,9 +96,8 @@ Four more files in `tools/` hold roles of the pipeline. They are not plugin agen
 | `query-to-note` | Natural language question | [Step 0.5 dedup] --> vault-knowledge search/read --> synthesize --> open run --> zk-note --> cross-pollinate (proposals stored) --> lint --> note-land gate |
 | `note-land` | [run name or note] [approve or discard] | pending --> plan --> review gate --> land (level, ticked proposals, one commit, catalogs, push, PR, approve, fast-forward) or discard |
 | `lint` | Directory path [--fix] [--checks] | semantic checks --> [proposed fixes 5,6,7,10, applied on approval] |
-| `vault-reorg` | [scope] [--job] | survey --> dialogs --> mapping --> weave or moves --> apply --> stage --> confirm commit |
 | `notion-to-zk` | Notion page URL | Notion MCP fetch --> Phase 1 --> open run --> Phase 2 --> Phase 3 lint --> Phase 4 note-land gate |
-| `mv` | Note path, filename or alias [tools] [instruction] | resolve or `edited` --> state (case, resume) --> plan --> snapshot --> edit in place, named tools --> edit-check, repoint, propose --> review gate --> land (level, ticked lines, one commit, push) |
+| `mv` | Note path, filename or alias [tools] [instruction] | resolve or `edited` --> state (case, resume) --> plan --> snapshot --> edit in place, named tools --> edit-check, repoint, propose, rename --> review gate --> land (level, ticked lines, one commit, push) |
 | `rm` | Note path, filename or alias | resolve or `deleted` --> plan (links with outcomes, images, fingerprint) --> review gate --> land (level, compare the fingerprint, one commit, push) |
 | `clip-to-zk` | URL, `raw/` clip, file, text, or video | dedupe --> capture --> scripted blocks to snapshots --> Discover --> adopt --> `clip_note.py` --> verify --> record in the run --> delete raw copy --> cross-pollinate (proposals stored) --> lint --> note-land gate. See `docs/ADR/0004-clip-mode-verbatim-notes.md` and `docs/ADR/0007-capture-stage-edits.md` |
 
@@ -157,20 +155,20 @@ zkfy/
   agents/                        # 4 agents, model: inherit
     conceptual-modeler-agent.md, markdown-file-agent.md,
     obsidian-formatter-agent.md, video-agent.md
-  skills/                        # 12 skills
+  skills/                        # 11 skills
     read/query/                  # One folder per type, then the skill
     update/mv/                   # SKILL.md, mv.py
     delete/rm/                   # SKILL.md, rm.py
     vault/index/, vault/lint/
     clip-to-zk/, note-land/, notion-to-zk/, query-to-note/,
-    source-to-zk/, vault-reorg/, zk-note/   # Not sorted into a type yet
+    source-to-zk/, zk-note/   # Not sorted into a type yet
   tools/                         # Shared tools, one folder each
-    links/                       # links.md, backlinks.md, proposals.py
+    links/                       # links.md, backlinks.md, proposals.py, relink.py
     lint/                        # lint.md
     diagram/                     # diagram.md, draw.md, ascii.md
     metadata/                    # metadata.md, discover.md
   git/                           # checkout.py, landing.py, message.md (a landing's commit message)
-  scripts/                       # knowledge.py, needs.py, note_land.py, clip_note.py, reorg.py
+  scripts/                       # knowledge.py, needs.py, note_land.py, clip_note.py
   hooks/
     claude.json                  # PreToolUse + PostToolUse hooks (Claude Code)
     codex.json                   # The same hooks for ~/.codex/hooks.json
@@ -179,5 +177,5 @@ zkfy/
     reminder.sh                  # Auto-index signal (vault = built catalog)
   docs/agents/                   # Long-form detail an agent points at
   docs/CODEMAPS/                 # This codemap
-  tests/                         # unittest, incl. test_portable.py, test_hooks.py, test_pi_extension.py
+  tests/                         # unittest, incl. test_portable.py, test_hooks.py, test_mv_rename.py, test_pi_extension.py
 ```

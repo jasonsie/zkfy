@@ -198,7 +198,7 @@ The budget covers `### Definition`, `### Why It Matters`, `### Boundary`, and an
 
 #### Check 10: Legacy `--preserve` artifacts (MEDIUM)
 
-The `--preserve` mode is removed per ADR-0001 D5. Pre-existing notes may still carry artifacts from that era; flag them for a separately approved hand edit; there is no batch migration command (ADR-0005).
+The `--preserve` mode is removed per ADR-0001 D5. Pre-existing notes may still carry artifacts from that era; flag them for a separately approved hand edit; there is no batch migration command.
 
 **Applies to:** every note except `Mode: clip`. A clip note is a web page captured verbatim, and real pages contain `### Abstract` and `### Content` headings (ADR-0004). Skip the whole check for a clip note: no finding, no fix. In `Mode: thesis`, `### Abstract` is a canonical thesis summary heading and is **not** a legacy artifact (still check `### Content`, `format_mode`/`preserve`, and marker comments).
 
@@ -219,7 +219,7 @@ The `--preserve` mode is removed per ADR-0001 D5. Pre-existing notes may still c
 **Auto-fixable with `--fix`** (conservative):
 - Delete `format_mode` and `preserve` frontmatter keys.
 - Rename `### Abstract` → `### Definition` **only if** `Mode` is not `thesis` and the note has no existing `### Definition` heading; otherwise leave both in place and report.
-- For `### Content`: do **not** rename or rewrite — leave as-is and emit a warning. The 500-char budget makes a safe automatic migration impossible; the user edits the note by hand after approving the change; no batch migration exists (ADR-0005).
+- For `### Content`: do **not** rename or rewrite — leave as-is and emit a warning. The 500-char budget makes a safe automatic migration impossible; the user edits the note by hand after approving the change; no batch migration exists.
 - Preserve-era comment markers: do **not** strip automatically; report and leave for a separately approved edit.
 
 **Conservatism rule:** when in doubt, do not auto-fix. Report the artifact and let the user decide on a hand edit later. Silent content rewrite is explicitly rejected (D10, ADR-0001 alternative A6).

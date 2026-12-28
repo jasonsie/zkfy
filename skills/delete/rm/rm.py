@@ -43,6 +43,7 @@ from urllib.parse import quote, unquote
 
 PLUGIN = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scripts")]
+import attempt  # noqa: E402  (whether a killed landing made its commit)
 import checkout as C  # noqa: E402  (git, the note's path rules, the records' storage)
 import landing  # noqa: E402  (the landing's git steps, which agent-flow does)
 from relink import leads_to, link_target, links_in, with_links  # noqa: E402  (where a note's links are)
@@ -81,8 +82,9 @@ def cmd_deleted(root, args):
     scope = K.Snapshot(root).scope
     gone = C.git(root, "ls-files", "--deleted", "-z").stdout.decode("utf-8").split("\0")
     refs = C.out(root, "for-each-ref", "--format=%(refname)", RECORD).splitlines()
+    runs = [C.read_tree(root, ref)[0]["note"] for ref in refs]
     return {"deleted": sorted(path for path in gone if path and scope.eligible(path) and not scope.is_map(path)),
-            "unfinished": sorted(C.read_tree(root, ref)[0]["note"] for ref in refs)}
+            "unfinished": sorted(note for note in runs if commits_of(root, note))}
 
 
 # --- the links to it ------------------------------------------------------------------------------------
@@ -282,12 +284,16 @@ def record_ref(note):
 
 
 def commits_of(root, note):
-    """The commit a stopped landing of this delete left on the base branch."""
-    return ((C.read_tree(root, record_ref(note))[0] or {}).get("landing") or {}).get("commits", [])
+    """The commit a stopped or killed landing of this delete left on the base branch."""
+    manifest = C.read_tree(root, record_ref(note))[0] or {}
+    if manifest.get("attempt"):
+        made = attempt.find(root, manifest["attempt"])
+        return [made] if made else []
+    return [attempt.followed(root, commit) for commit in (manifest.get("landing") or {}).get("commits", [])]
 
 
-def record(root, note, commits):
-    C.write_tree(root, record_ref(note), {"note": note, "landing": {"commits": commits}}, {})
+def record(root, note, commits=(), tried=None):
+    C.write_tree(root, record_ref(note), {"note": note, "landing": {"commits": list(commits)}, "attempt": tried}, {})
 
 
 def make(root, files):
@@ -338,12 +344,15 @@ def land(root, args):
         if shown["fingerprint"] != args.approved:
             raise Refused(f"deleting {note} is not what was approved any more: the note or a link to it changed; "
                           f"show the gate again", {"plan": shown})
-        start, put_back = C.out(root, "rev-parse", "HEAD"), make(root, files)
+        start = C.out(root, "rev-parse", "HEAD")
+        record(root, note, tried=attempt.mark(root, files))
+        put_back = make(root, files)
         try:
             commits = [landing.commit(root, sorted(files), message, (), args.allow_large)]
         except BaseException as e:
             if C.out(root, "rev-parse", "HEAD") == start:
                 put_back()
+                C.git(root, "update-ref", "-d", record_ref(note))
             else:
                 record(root, note, getattr(e, "data", {}).get("commits") or [C.out(root, "rev-parse", "HEAD")])
             raise

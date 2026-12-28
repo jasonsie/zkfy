@@ -293,6 +293,14 @@ class NoteDeleteTest(vault_case.VaultCase):
         self.assertEqual(self.ok("land", NOTE)["commits"], [commit], "a later session needs only the note's name")
         self.assertEqual((self.origin_main(), self.refs()), (commit, ""))
 
+    def test_a_delete_killed_after_its_commit_is_finished(self):
+        land = self.land()
+        command = [sys.executable, "-B", str(vault_case.ROOT / self.SCRIPT), "--vault", str(self.vault), *land]
+        self.assertEqual(vault_case.kill_in(self.vault / ".git", "post-commit", command, self.env), -9)
+        commit = self.git(self.vault, "rev-parse", "HEAD")
+        self.assertEqual(self.ok("deleted"), {"deleted": [], "unfinished": [NOTE]})
+        self.assertEqual((self.ok("land", NOTE)["commits"], self.refs()), ([commit], ""))
+
     def test_a_long_note_needs_the_users_go(self):
         plan = self.ok("plan", "555.tools/Tools-Long.md")
         self.assertTrue(plan["over_limit"])

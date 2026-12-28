@@ -70,6 +70,12 @@ class AdaptTest(unittest.TestCase):
                           today=datetime.date(2026, 11, 4))
         self.assertEqual((meta["Link"], meta["Aliases"][0], meta["Author"]), ("https://youtu.be/x", "Talk", ["Conf"]))
 
+    def test_a_text_files_own_frontmatter_is_provenance(self):
+        meta = {"title": "T", "Author": "Ann", "date": "2025-03-04", "description": "About it"}
+        out, _ = c.adapt("text", meta, {"categories": ["CS"]}, today="2026-01-01")
+        self.assertEqual((out["Date"], out["Author"], str(out["Published"]), out["Description"]),
+                         ("2026-01-01", c._authors("Ann"), "2025-03-04", "About it"))
+
     def test_facts_fill_in_what_the_capture_does_not_state(self):
         facts = {"url": "https://notion.so/p", "title": "Page", "author": "Ann", "published": "2026-10-02", "type": "permanent"}
         meta, _ = c.adapt("text", {}, DISCOVER, facts=facts)
@@ -176,7 +182,7 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(k.Corpus(k.Snapshot(self.root)).issues(), [])
 
     def test_absolute_paths_inside_the_vault_are_accepted(self):
-        # web-clipper's --json reports absolute paths; clip_note takes them as they come.
+        # web-clipper's --json reports absolute paths; clip.py takes them as they come.
         code, out = self.fmt(source=str(self.root / "111.cs/database/CS-Postgres-Index-Internals.md"),
                              dest=str(self.root / "111.cs/database/CS-Postgres-Index-Internals.md"))
         self.assertEqual(code, 0, out)
@@ -210,16 +216,19 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertEqual(out["matches"][0]["path"], "111.cs/CS-Old-Clip.md")
         self.assertEqual(self.fmt()[0], 3)
+        self.assertEqual(self.fmt("--beside")[0], 3, "never a second clip of one source")
         self.assertEqual(self.run_cli("find-link", "https://neon.com/other")[0], 0)
 
     def test_duplicate_check_reads_url_src_of_distilled_notes(self):
-        # obsidian-formatter-agent records a web source in Src, not Link; raw/ wikilinks are not URLs.
+        # a distilled note records a web source in Src, not Link; raw/ wikilinks are not URLs.
         self.put("111.cs/CS-Distilled.md", "---\nDate: 2026-01-01\nType: literature\nMode: atom\nCategories: [CS]\n"
                  "Src: 'https://neon.com/postgresql/index'\n---\n### Definition\nx\n### Mental Model\ny\n### Links\n")
         self.put("111.cs/CS-Raw-Src.md", "---\nDate: 2026-01-01\nType: literature\nCategories: [CS]\n"
                  "Src: '[[raw/src-file]]'\n---\n### Abstract\nx\n### Links\n")
         code, out = self.run_cli("find-link", "https://neon.com/postgresql/index")
         self.assertEqual((code, out["matches"]), (3, [{"path": "111.cs/CS-Distilled.md", "mode": "atom"}]))
+        self.assertEqual(self.fmt("--dry-run")[0], 3)
+        self.assertEqual(self.fmt("--dry-run", "--beside")[0], 0, "the user wants it beside the distilled note")
         self.put("111.cs/CS-Distilled.md", (self.root / "111.cs/CS-Distilled.md").read_text(encoding="utf-8").replace(
             "Src: 'https://neon.com/postgresql/index'", "Src: 'https://a.example/x; https://neon.com/postgresql/index/'"))
         self.assertEqual(self.run_cli("find-link", "https://neon.com/postgresql/index")[0], 3)

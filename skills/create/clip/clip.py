@@ -42,7 +42,8 @@ TABLES = {
              "description": "Description", "created": "Date", "tags": "tags"},
     "video": {"url": "Link", "source": "Link", "link": "Link", "title": "alias", "channel": "Author",
               "description": "Description", "tags": "tags"},
-    "text": {"title": "alias", "tags": "tags"},
+    "text": {"title": "alias", "author": "Author", "published": "Published", "date": "Published",
+             "description": "Description", "tags": "tags"},
 }
 FACTS = {"url": "Link", "title": "alias", "author": "Author", "published": "Published"}
 TYPES = ("literature", "permanent")
@@ -102,7 +103,7 @@ def adapt(kind, source_meta, discover, today=None, source_edits=(), facts=None):
     table, zk = TABLES[kind], {z.casefold() for z in ZK_KEYS}
     mapped, carried, edits, report = {}, {}, [], []
     for key, value in (source_meta or {}).items():
-        role = table.get(key)
+        role = table.get(str(key).casefold() if kind == "text" else key)  # anyone may have written a text's keys
         if role:
             mapped.setdefault(role, value)
         elif str(key).casefold() == SOURCE_EDITS.casefold():
@@ -297,7 +298,8 @@ def cmd_format(root, args):
     data = compose(meta, body, _list(discover.get("related"))).encode()
     corpus = corpus_with(root, dest, data)
     if meta.get("Link"):
-        dupes = link_matches(corpus, meta["Link"], skip={dest, source})
+        dupes = [found for found in link_matches(corpus, meta["Link"], skip={dest, source})
+                 if found["mode"] == "clip" or not args.beside]
         if dupes:
             raise Refused(f"{dupes[0]['path']} already records {meta['Link']}")
     lint = [i for i in corpus.issues() if i["path"] == dest]
@@ -342,6 +344,7 @@ def main(argv=None):
     f.add_argument("--source-edit", action="append", default=[], metavar="LABEL",
                    help="an edit a tool made to the capture, e.g. '1 widget → static snapshot'; recorded in "
                         "Source-Edits (repeatable)")
+    f.add_argument("--beside", action="store_true", help="the user wants it beside a distilled note of the same source")
     f.add_argument("--dry-run", action="store_true")
     f = sub.add_parser("release", parents=[common], help="delete .md captures under raw/")
     f.add_argument("paths", nargs="+")

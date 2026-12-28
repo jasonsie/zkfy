@@ -2,6 +2,7 @@
 Run: python3 -B -m unittest discover -s tests -p 'test_mv_rename.py' -v"""
 import json
 import os
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -113,6 +114,34 @@ class RenameTest(VaultCase):
         self.assertIn(f"[a]({NEW}#Definition) and [t]({NEW} \"tip\")", self.read("555.tools/Tools-Rel.md"))
         self.assertIn(f"[a]({NEW}) [q]({NEW})", self.read("111.cs/CS-Dot.md"))
         self.assertIn("[[111.cs/CS-New-Name|p]]", self.read("111.cs/CS-Part.md"))
+
+    def test_embeds_and_labels_with_brackets_follow(self):
+        self.add({"111.cs/CS-Odd.md": page("![x](../111.cs/CS-Old-Name.md) [a [b] c](CS-Old-Name.md) [[1]](CS-Old-Name.md) "
+                                           "[![i](../raw/pic.png)](CS-Old-Name.md) [[../111.cs/CS-Old-Name]]"),
+                  OLD: page("![a](./CS-User.md)")})
+        (self.vault / "555.tools/deep").mkdir()
+        self.started("555.tools/deep/CS-New-Name.md")
+        self.ok(*self.approve())
+        new = "555.tools/deep/CS-New-Name.md"
+        self.assertIn(f"![x]({new}) [a [b] c]({new}) [[1]]({new}) [![i](../raw/pic.png)]({new}) [[{new[:-3]}]]",
+                      self.read("111.cs/CS-Odd.md"))
+        self.assertIn(f"![a]({USER})", self.read(new))
+
+    def test_the_gate_lists_each_line_that_still_names_the_old_note(self):
+        self.add({"111.cs/CS-Odd.md": page("```x```\n[late](CS-Old-Name.md)\n[ref]: CS-Old-Name.md\nCS-Old-Name-Two")})
+        self.started()
+        left = self.ok("review", OLD)["rename"]["left"]
+        self.assertEqual([(l["from"], l["line"]) for l in left if l["from"] != USER],
+                         [("111.cs/CS-Odd.md", 10), ("111.cs/CS-Odd.md", 11)])
+        self.ok("rename", OLD, "--to", "555.tools/CS-Old-Name.md")
+        left = self.ok("review", OLD)["rename"]["left"]
+        self.assertEqual([(l["from"], l["line"]) for l in left if l["from"] != USER],
+                         [("111.cs/CS-Odd.md", 10), ("111.cs/CS-Odd.md", 11)])
+
+    def test_a_link_that_waits_for_the_new_name_does_not_stop_the_rename(self):
+        self.add({"555.tools/Tools-Folder.md": page("planned: [[CS-New-Name]]")})
+        self.started()
+        self.ok(*self.approve())
 
     def test_a_link_by_the_end_of_the_path_follows(self):
         self.add({"111.cs/deep/CS-Part.md": page(), USER: page("[[deep/CS-Part]]")})
@@ -294,6 +323,41 @@ class RenameTest(VaultCase):
         self.assertEqual(self.read(OLD), FILES[OLD])
         self.assertIn("typed meanwhile", self.read(NEW))
         self.assertIn("[[CS-Old-Name]]", self.read(USER))
+
+    def test_a_landing_ended_with_everything_it_started_leaves_nothing_staged(self):
+        hook = self.vault / ".git/hooks/pre-commit"
+        def contents():  # not the modes: a rebuilt catalog may have another
+            head, status, files = self.holds()
+            return head, status, {path: data for path, (data, _) in files.items()}
+
+        works, before = hook.read_text(), contents()
+        real = self.hook(self.base / "real-hook", works.partition("\n")[2])
+        for when in ("before the catalog", "after the catalog"):
+            for then in ("restore", "land"):
+                with self.subTest(when=when, then=then):
+                    self.started()
+                    land, ready = self.approve(), self.base / "ready"
+                    pause = f'touch "{ready}"\nsleep 20\n'
+                    hook.write_text("#!/bin/sh\n" + (f'"{real}" || exit 1\n' if when.startswith("after") else "") + pause)
+                    p = subprocess.Popen([sys.executable, "-B", str(ROOT / self.SCRIPT), "--vault", str(self.vault), *land],
+                                         env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                    for _ in range(200):
+                        if ready.exists():
+                            break
+                        time.sleep(0.05)
+                    os.killpg(p.pid, signal.SIGTERM)
+                    p.wait()
+                    ready.unlink()
+                    hook.write_text(works)
+                    self.assertEqual(self.ok("state", OLD)["next_step"], "review")
+                    if then == "restore":
+                        self.ok("restore", OLD)
+                        self.assertEqual(contents(), before)
+                    else:
+                        self.ok(*self.approve())
+                        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
+                        self.git(self.vault, "reset", "-q", "--hard", before[0])
+                        self.git(self.vault, "push", "-qf", "origin", "HEAD:main")
 
     def test_a_landing_killed_before_its_commit_is_undone_by_stop(self):
         before = self.holds()

@@ -269,6 +269,18 @@ def require_snapshot(root, note, landing_it=False):
     return manifest, entries
 
 
+def unstage(root, paths):
+    """Take what a killed landing staged out of the index, or the next commit would carry it: `paths`, which stay as
+    they are on disk, and the catalogs its hook built, which go back to HEAD's."""
+    staged = [p for p in git(root, "diff", "--cached", "--name-only", "--no-renames", "-z").stdout.decode("utf-8").split("\0") if p]
+    catalogs = [path for path in staged if K.owned_path(path)]
+    ours = [*(path for path in staged if path in paths), *catalogs]
+    if ours:
+        git(root, "reset", "-q", "HEAD", "--", *ours)
+    for path in catalogs:
+        proposals.put(root, path, head_bytes(root, path) if blob(root, "HEAD", path) else None, K.safe_path(root, K.POLICY))
+
+
 def mode_like(root, note, rename=None):
     """A file whose permissions a note that is written anew takes: its own at either path, else the scope policy's."""
     places = [K.safe_path(root, path) for path in (note, rename) if path]
@@ -294,6 +306,7 @@ def take_out_lines(root, note, manifest, entries):
         undo = {path: (None if entry is None else kept(root, entries, entry), None)
                 for path, (entry, written) in adding.items() if now(path) == written != committed(path)}
         proposals.put_all(root, undo, 0, lambda: mode_like(root, note, manifest["rename"]))
+        unstage(root, adding)
     manifest["adding"] = {}
     write_snapshot(root, note, manifest, entries)
 
@@ -820,7 +833,9 @@ def cmd_review(root, args):
             "lines": lines, "limit": COMMIT_LINE_LIMIT, "over_limit": lines > COMMIT_LINE_LIMIT,
             "base": ahead["base"], "problems": [*problems, *ahead["problems"]],
             "edit_problems": manifest["edit_problems"],
-            **({"rename": {"from": note, "to": rename, "links": relinked}} if rename else {})}
+            **({"rename": {"from": note, "to": rename, "links": relinked, "left": relink.left(
+                K.Corpus(Proposed(K.Snapshot(root), {path: then for path, (_, then) in changed.items()})), note, rename)}}
+               if rename else {})}
 
 
 # --- landing ------------------------------------------------------------------------------------------

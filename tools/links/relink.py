@@ -14,9 +14,9 @@ sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scrip
 import knowledge as K  # noqa: E402
 
 EXTERNAL = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*:|#")
-# A Markdown link in every form Obsidian follows, a title or angle brackets included, which K.MDLINK leaves out.
-FILE_LINK = re.compile(r"\[[^\]\n]*\]\(<?([^\s<>()]+|(?<=<)[^<>\n]+)>?(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'))?\)")
-MDLINK = re.compile(r"(?<!!)" + FILE_LINK.pattern)
+# A Markdown link from the end of its label on, embeds included: in more forms than K.MDLINK takes, since a rename
+# must miss none. The label itself may hold brackets and links.
+FILE_LINK = re.compile(r"\]\(<?([^\s<>()]+|(?<=<)[^<>\n]+)>?(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'))?\)")
 
 
 def link_target(match):
@@ -81,7 +81,7 @@ def renamed(corpus, path, match, old, new):
         if not written or leading(corpus, written, path)[1] != [old]:
             return match[0]
         stem = written[:-3] if written.endswith(".md") else written
-        by_path = stem.casefold() == old[:-3].casefold() or corpus.resolve(written, path)[0] == "unresolved"
+        by_path = stem.casefold() == old[:-3].casefold() or corpus.resolve(written, path)[0] in ("unresolved", "outside")
         if "/" in stem and by_path:
             new_name = new[:-3]
         elif stem.casefold() == PurePosixPath(old).stem.casefold():
@@ -115,7 +115,7 @@ def renamed(corpus, path, match, old, new):
 def renamed_line(corpus, path, line, old, new):
     """One line that is not in the corpus yet (a line a run proposes), as it reads once `old` is at `new`."""
     code = K.inline_code_spans(line)
-    links = sorted((m for pattern in (K.WIKI, MDLINK) for m in pattern.finditer(line)
+    links = sorted((m for pattern in (K.WIKI, FILE_LINK) for m in pattern.finditer(line)
                     if not any(a <= m.start() < b for a, b in code)), key=lambda m: m.start())
     return with_links(line, links, lambda m: renamed(corpus, path, m, old, new))
 
@@ -126,7 +126,7 @@ def relink(corpus, old, new):
     files, changes = {}, []
     for path in sorted(corpus.notes):
         found = links_in(corpus, path, lambda status, hits: path == old or leads_to(old)(status, hits),
-                         lambda target, source: leading(corpus, target, source), MDLINK)
+                         lambda target, source: leading(corpus, target, source), FILE_LINK)
         lines = corpus.snapshot.read(path).decode("utf-8").splitlines(keepends=True) if found else []
         for number, line, matches in found:
             after = with_links(line, matches, lambda m: renamed(corpus, path, m, old, new))
@@ -139,18 +139,36 @@ def relink(corpus, old, new):
 
 def misled(before, after, old, new):
     """[{from, line, link}] of the links that lead to other notes in `after`, the vault with the rename and its
-    rewritten links in it, than in `before`: what a rename must not leave behind."""
+    rewritten links in it, than in `before`: what a rename must not leave behind. A link that led nowhere may
+    wait for the new name."""
     def places(corpus, path):
         return [(number, link_target(m), leading(corpus, link_target(m), path)[1])
-                for number, _, matches in links_in(corpus, path, lambda status, hits: True, mdlink=MDLINK) for m in matches]
+                for number, _, matches in links_in(corpus, path, lambda status, hits: True, mdlink=FILE_LINK) for m in matches]
 
     found = []
     for path in sorted(before.notes):
         then = places(after, new if path == old else path)
         for (number, link, hits), (_, _, now) in zip(places(before, path), then):
-            if sorted(new if hit == old else hit for hit in hits) != sorted(now):
+            if hits and sorted(new if hit == old else hit for hit in hits) != sorted(now):
                 found.append({"from": path, "line": number, "link": link})
     return found
+
+
+def left(after, old, new):
+    """[{from, line, text}] of the lines in `after` that still name the note as it was, code and labels included. No
+    rule here reads every way to write a link, so the person looks at these."""
+    def named(path):
+        return [path, quote(path, safe="/"), path[:-3], quote(path[:-3], safe="/")]
+
+    stem, new_stem = PurePosixPath(old).stem, PurePosixPath(new).stem
+    ours = [*named(new), *([new_stem] if new_stem != stem else [])]
+    drop = re.compile("|".join(rf"{re.escape(name)}(?![\w-])" for name in ours), re.I)
+    stems = "|".join(re.escape(name) for name in dict.fromkeys((stem, quote(stem))))
+    # A bare name still leads to a note that only moved; a path or a filename does not.
+    still = re.compile(rf"(?<![\w-])(?:{stems})(?![\w-])" if new_stem != stem else rf"/(?:{stems})(?![\w-])|(?<![\w-])(?:{stems})\.md", re.I)
+    return [{"from": path, "line": number, "text": line} for path in sorted(after.notes)
+            for number, line in enumerate(after.snapshot.read(path).decode("utf-8").splitlines(), 1)
+            if still.search(drop.sub("", line))]
 
 
 def broken_by_move(root, corpus, old, new):

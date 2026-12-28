@@ -66,8 +66,7 @@ class PictureTest(VaultCase):
 
     def test_a_picture_that_cannot_be_used_is_refused(self):
         self.ok("snapshot", NOTE)
-        for content, name, why in ((SVG, "Taken.svg", "named Taken.svg already"), (SVG, "taken.svg", "already"),
-                                   (SVG, "a.png", "SVG"), ("<html/>", "a.svg", "SVG"), ("no xml", "a.svg", "SVG"),
+        for content, name, why in ((SVG, "a#b.svg", "letters"), (SVG, "a]b.svg", "letters"), (SVG, "a.png", "SVG"), ("<html/>", "a.svg", "SVG"), ("no xml", "a.svg", "SVG"),
                                    (SVG.replace("<rect", "<script/><rect"), "a.svg", "script"),
                                    (SVG.replace("<rect", '<image href="https://x.test/a.png"/><rect'), "a.svg", "outside"),
                                    (SVG.replace("<rect", "<style>@import url(https://x.test/f.css)</style><rect"), "a.svg", "outside")):
@@ -75,6 +74,31 @@ class PictureTest(VaultCase):
                 self.refused("picture", NOTE, "--file", self.drawn(content, name), why=why)
         self.put("raw/Mine.svg", SVG)
         self.refused("picture", NOTE, "--file", str(self.vault / "raw/Mine.svg"), why="outside the vault")
+
+    def test_a_name_that_is_taken_gets_a_number(self):
+        self.ok("snapshot", NOTE)
+        made = self.ok("picture", NOTE, "--file", self.drawn(name="taken.svg"))
+        self.assertEqual((made["picture"], made["embed"]), ("raw/assets/CS-Harness/taken-2.svg", "![[taken-2.svg]]"))
+        self.assertEqual(self.ok("picture", NOTE, "--file", self.drawn(name="taken.svg"))["embed"], "![[taken-2.svg]]")
+
+    def test_a_link_inside_the_file_may_be_quoted(self):
+        self.ok("snapshot", NOTE)
+        for link in ("url(#a)", "url('#a')", 'url( "#a" )', "url(data:image/png;base64,xx)"):
+            self.ok("picture", NOTE, "--file", self.drawn(SVG.replace("<rect", f"<style>g{{fill:{link}}}</style><rect")))
+        self.refused("picture", NOTE, "--file", self.drawn(SVG.replace("<rect", "<style>g{fill:url('b.svg#a')}</style><rect")),
+                     why="outside")
+
+    def test_a_folder_that_cannot_be_written_leaves_the_run_as_it_was(self):
+        (self.vault / "raw/assets/CS-Harness").symlink_to(self.base)
+        self.ok("snapshot", NOTE)
+        self.assertEqual(self.run_script("picture", NOTE, "--file", self.drawn())[0], 1)
+        self.ok("restore", NOTE)
+
+    def test_a_name_origin_took_after_the_gate_stops_the_landing(self):
+        self.placed()
+        land = self.approve()
+        self.elsewhere({"raw/assets/new/CS-Harness-map.svg": SVG})
+        self.refused(*land, why="raw/assets/new/CS-Harness-map.svg")
 
     def test_a_picture_changed_by_the_user_is_not_dropped_silently(self):
         self.placed()

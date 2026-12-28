@@ -126,7 +126,8 @@ question in this step: the gate shows everything.
    words in the arguments.
 2. **Tools.** Run each named tool as its file says, on the note as step 1 left it: metadata first, then
    links, diagram and lint. Independent ones run side by side. A drawn picture goes into the vault by
-   `NU picture "<N>" --file <picture_file>`: put the `embed` it returns under the diagram heading. A second one
+   `NU picture "<N>" --file <picture_file>`: put the `embed` it returns under the diagram heading, since a
+   name that is taken gets a number. A second one
    takes the place of the first, and `--clear` takes it out. A tool the profile does not allow is skipped
    and named at the gate.
 3. **Limits**, for both:

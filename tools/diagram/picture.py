@@ -21,7 +21,8 @@ import checkout as C  # noqa: E402  (paths, atomic writes)
 
 K, Refused = C.K, C.Refused
 SVG = "{http://www.w3.org/2000/svg}svg"
-LOADS = re.compile(r"@import|url\(\s*['\"]?(?!#|['\"]?data:)[^)\s]", re.I)  # in a style: `url(#id)` stays inside the file
+LOADS = re.compile(r"(@import)|url\(\s*['\"]?\s*([^'\")\s]+)", re.I)
+NAME = re.compile(r"[\w .-]+")  # what an embed can hold: `#`, `|`, `^` and brackets mean something there
 
 
 def read_svg(root, value):
@@ -43,23 +44,34 @@ def read_svg(root, value):
         if name == "script" or any(key.startswith("on") for key in attributes):
             raise Refused(f"{source.name} holds a script")
         loaded = [attributes[key] for key in ("href", "src") if key in attributes and name != "a"]
-        if any(not link.startswith(("#", "data:")) for link in loaded) or LOADS.search(
-                " ".join([*attributes.values(), element.text or "" if name == "style" else ""])):
+        style = " ".join([*attributes.values(), element.text or "" if name == "style" else ""])
+        loaded += [match[1] or match[2] for match in LOADS.finditer(style)]
+        if any(not link.startswith(("#", "data:")) for link in loaded):
             raise Refused(f"{source.name} loads something from outside the file")
     return data
 
 
-def place(root, note, value, ours=()):
-    """Where the picture goes, vault-relative. Obsidian finds an image by its name alone, so no other file may have
-    it; `ours` are pictures the run placed before."""
-    name = Path(value).name
-    path = f"raw/assets/{PurePosixPath(note).stem}/{name}"
+def namesakes(root, name):
+    """Every file of the vault with that filename."""
+    found = []
     for folder, folders, files in os.walk(root):
         folders[:] = [f for f in folders if f != ".git"]
-        for other in files:
-            taken = (Path(folder) / other).relative_to(root).as_posix()
-            if other.casefold() == name.casefold() and taken not in ours:
-                raise Refused(f"there is a file named {other} already: {taken}; give the picture another name")
+        found += [(Path(folder) / f).relative_to(root).as_posix() for f in files if f.casefold() == name.casefold()]
+    return sorted(found)
+
+
+def place(root, note, value, ours=()):
+    """Where the picture goes, vault-relative. Obsidian finds an image by its name alone, so a name that another file
+    has gets a number; `ours` are pictures the run placed before, which this one replaces."""
+    stem = Path(value).stem
+    if not NAME.fullmatch(stem):
+        raise Refused(f"{Path(value).name}: a picture's name holds letters, digits, spaces, `.`, `-` and `_` only")
+    name, number = f"{stem}.svg", 1
+    while set(namesakes(root, name)) - set(ours):
+        number += 1
+        name = f"{stem}-{number}.svg"
+    path = f"raw/assets/{PurePosixPath(note).stem}/{name}"
+    K.safe_path(root, path)  # refuses a symlink, before a run records the path
     return path
 
 

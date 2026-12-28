@@ -22,7 +22,7 @@ When the script cannot run here, take ASCII.
 
 - **Name:** `<note>-map.svg`, with `<note>` the note's filename without `.md`. For a new note use the domain and the
   concept in the same form, such as `Web-Server-Components-map.svg`. Obsidian finds an image by its name alone, so
-  the name must be unique in the vault.
+  a name that is taken gets a number when the file is put there.
 - **Background:** the picture paints its own, opaque, over the whole `viewBox`. An embedded SVG does not know whether
   the page is light or dark, so a transparent one, or `currentColor`, can end up black on black.
 - **Self-contained:** no script, and nothing loaded from outside the file.

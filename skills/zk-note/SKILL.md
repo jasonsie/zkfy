@@ -312,8 +312,11 @@ with a discard:
 python3 -B <zkfy-root>/tools/diagram/picture.py --vault "<vault_root>" --note "<note path>" --file "<picture_file>"
 ```
 
-`NL track <slug> <picture>` with the `picture` it prints. When it says the name is taken, rename the file, run it
-again and put the new `embed` into the note.
+- `NL track <slug> <picture>`, with the `picture` it prints.
+- A name that is taken gets a number. When the `embed` it prints is not the one in the note, put it in and run
+  `NL track <slug> "<note path>" --note` again.
+- **Asked for the other kind at the gate:** first drop the picture the run made, `NL discard <slug> --only <picture>`,
+  or it would land too. Then draw again, change the note and track both.
 
 ### Step 6: Cross-Pollinate
 

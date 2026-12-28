@@ -24,7 +24,8 @@ The agent also returns `kind` (`source picture`, `ascii`, `picture`, `mermaid` o
 sentence). Show both at the review, so the person can ask for the other kind. When `kind` is `picture`, it
 returns `picture_file`, a path outside the vault. The calling skill puts it into the vault, into
 `raw/assets/<note>/`, with the command it names; the picture then lands in the note's own commit, and goes when the
-run is dropped. When that command says the name is taken, rename the file and use the `embed` it prints. The note's
+run is dropped. A name that is taken gets a number, so use the `embed` that command
+prints. The note's
 former picture stays: name it at the review.
 
 ## Brief for diagram-agent

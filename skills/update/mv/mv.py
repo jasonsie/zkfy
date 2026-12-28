@@ -810,6 +810,8 @@ def unready(root, note, manifest, data):
             why.append(f"{path} is gone; draw it again, or run picture --clear")
         elif not pictures.shows(data.decode("utf-8"), path):
             why.append(f"{note} does not show {path}; put its embed in, or run picture --clear")
+        why += [f"{other} has the same name as {path}, and the note may show either; draw it again"
+                for other in pictures.namesakes(root, PurePosixPath(path).name) if other != path]
     return why
 
 

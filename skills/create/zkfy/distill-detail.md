@@ -1,6 +1,6 @@
-# Conceptual modeler: detail
+# Distill: detail
 
-The long form behind `agents/conceptual-modeler-agent.md`, which carries the short form and points
+The long form behind `distill.md` beside it, which carries the short form and points
 here: the atom-mode spinoff rules with two worked examples (Step 5a), and the error table.
 
 ## Spinoff detection, atom mode (Step 5a)
@@ -55,7 +55,7 @@ Queue.
 | (thesis only) Cannot identify a coherent macro thesis from source | Abort with suggestion to reclassify as atom instead. If the source has no macro claim, the modeler is likely mis-classifying a glossary-style source as thesis. | `echo -e "${RED}✗ ABORT:${RESET} No coherent macro thesis identifiable\n${DIM}  Reclassify as atom or refine source selection${RESET}"` |
 | (thesis only) Zero supporting themes pass the one-atom-per-chapter rule | Abort — thesis without supporting structure is just a claim. Recommend reclassification to atom or selection of a richer source. | `echo -e "${RED}✗ ABORT:${RESET} Thesis has no supporting themes — reclassify as atom${RESET}"` |
 | (thesis only) Every chapter < 200 chars after authoring | Abort — chapters are too thin to constitute a thesis; source is probably atom-shaped. | `echo -e "${RED}✗ ABORT:${RESET} All thesis chapters under-budget (<200) — reclassify as atom${RESET}"` |
-| `modality_hint = structural-bullets` but can produce only one component | Warn and emit a single Definition (atom) / executive summary (thesis) without Mental Model; signal diagram-agent will receive an empty hint | `echo -e "${YELLOW}⚠${RESET} Insufficient components for Structural Bullets\n${DIM}  diagram-agent will receive empty hint${RESET}"` |
+| `modality_hint = structural-bullets` but can produce only one component | Warn and emit a single Definition (atom) / executive summary (thesis) without Mental Model; signal the diagram step will receive an empty hint | `echo -e "${YELLOW}⚠${RESET} Insufficient components for Structural Bullets\n${DIM}  the diagram step will receive empty hint${RESET}"` |
 | Source has no extractable mental model at all | Warn, set `modality_hint = structural-bullets`, attempt component extraction; if still empty, escalate to the row above | `echo -e "${YELLOW}⚠${RESET} No extractable mental model from source${RESET}"` |
 | `discover_output` missing required fields | Abort — caller (skill orchestrator) must supply complete discover-layer output | `echo -e "${RED}✗ ABORT:${RESET} discover_output missing required fields${RESET}"` |
 

@@ -134,7 +134,7 @@ question in this step: the gate shows everything.
    - Keep the user's own edits. Touch only what the instruction or a tool calls for; every other section
      stays byte-identical.
    - Keep the profile, unless the instruction converts it. A conversion follows the target profile's
-     skeleton in `<zkfy-root>/agents/obsidian-formatter-agent.md` (step 4a atom, 4b thesis) and sets `Mode`.
+     skeleton in `<zkfy-root>/skills/create/zkfy/integrate.md` (step 4a atom, 4b thesis) and sets `Mode`.
    - Keep every frontmatter key in its order, plus `Src` and `Link`. The filename changes only by item 6. Only the lint tool adds a
      missing key.
    - Headings: 2–4 words; the vault's authoring rules apply.
@@ -217,6 +217,8 @@ Then:
   - Exit 2 with a `difference`: the user typed in one of those files during the run. Show it and ask: keep
     it (end the run; the snapshot stays for a later run), or put the snapshot back anyway
     (`restore --force`).
+- **Exit 2, "holds this run's work, but not as the run made it":** another commit took the run's changes in.
+  Show the user that commit. On their word, `restore --keep` ends the run and changes no file.
 
 ### 8. Land
 

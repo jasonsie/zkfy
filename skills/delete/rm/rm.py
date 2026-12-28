@@ -67,7 +67,7 @@ def target(root, value):
     if scope.is_map(note) or note in scope.files:
         raise Refused(f"{note} is a map, which the vault's scope policy names; delete it by hand")
     if C.status_of(root, note) == "??":
-        raise Refused(f"{note} has not landed yet; discard it with the note-land skill")
+        raise Refused(f"{note} has not landed yet; discard it with the land skill")
     if not C.blob(root, "HEAD", note):
         raise Refused(f"no note at {note}")
     return note, held(root, note)
@@ -83,8 +83,15 @@ def cmd_deleted(root, args):
     gone = C.git(root, "ls-files", "--deleted", "-z").stdout.decode("utf-8").split("\0")
     refs = C.out(root, "for-each-ref", "--format=%(refname)", RECORD).splitlines()
     runs = [C.read_tree(root, ref)[0]["note"] for ref in refs]
+
+    def unfinished(note):
+        try:
+            return bool(commits_of(root, note))
+        except Refused:  # on another branch: `land` says what to do about it
+            return True
+
     return {"deleted": sorted(path for path in gone if path and scope.eligible(path) and not scope.is_map(path)),
-            "unfinished": sorted(note for note in runs if commits_of(root, note))}
+            "unfinished": sorted(filter(unfinished, runs))}
 
 
 # --- the links to it ------------------------------------------------------------------------------------
@@ -287,7 +294,10 @@ def commits_of(root, note):
     """The commit a stopped or killed landing of this delete left on the base branch."""
     manifest = C.read_tree(root, record_ref(note))[0] or {}
     if manifest.get("attempt"):
-        made = attempt.find(root, manifest["attempt"])
+        try:
+            made = attempt.find(root, manifest["attempt"])
+        except attempt.Elsewhere:  # another commit holds the delete: nothing of this run is left to push
+            made = None
         return [made] if made else []
     return [attempt.followed(root, commit) for commit in (manifest.get("landing") or {}).get("commits", [])]
 
@@ -344,17 +354,25 @@ def land(root, args):
         if shown["fingerprint"] != args.approved:
             raise Refused(f"deleting {note} is not what was approved any more: the note or a link to it changed; "
                           f"show the gate again", {"plan": shown})
-        start = C.out(root, "rev-parse", "HEAD")
-        record(root, note, tried=attempt.mark(root, files))
+        tried = attempt.mark(root, files)
+        record(root, note, tried=tried)
         put_back = make(root, files)
         try:
             commits = [landing.commit(root, sorted(files), message, (), args.allow_large)]
         except BaseException as e:
-            if C.out(root, "rev-parse", "HEAD") == start:
-                put_back()
-                C.git(root, "update-ref", "-d", record_ref(note))
+            made = getattr(e, "data", {}).get("commits")
+            if made:
+                record(root, note, made)
+                raise
+            try:  # HEAD may have moved by a commit of the user's, which is not this delete
+                made = attempt.find(root, tried)
+            except attempt.Elsewhere:
+                made = None
             else:
-                record(root, note, getattr(e, "data", {}).get("commits") or [C.out(root, "rev-parse", "HEAD")])
+                if not made:
+                    put_back()
+            if not made:
+                C.git(root, "update-ref", "-d", record_ref(note))
             raise
         record(root, note, commits)
     try:

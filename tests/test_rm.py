@@ -231,7 +231,7 @@ class NoteDeleteTest(vault_case.VaultCase):
         self.refused("plan", MAP, why="is a map")
         self.refused("plan", "111.cs/CS-Missing.md", why="no note at")
         self.put("111.cs/CS-Draft.md", page())
-        self.refused("plan", "111.cs/CS-Draft.md", why="note-land")
+        self.refused("plan", "111.cs/CS-Draft.md", why="land skill")
 
     # --- the landing ---
 
@@ -300,6 +300,23 @@ class NoteDeleteTest(vault_case.VaultCase):
         commit = self.git(self.vault, "rev-parse", "HEAD")
         self.assertEqual(self.ok("deleted"), {"deleted": [], "unfinished": [NOTE]})
         self.assertEqual((self.ok("land", NOTE)["commits"], self.refs()), ([commit], ""))
+
+    def test_a_commit_of_the_user_during_the_landing_is_never_taken_for_the_delete(self):
+        before = self.holds()
+        land = self.land()
+        hook = self.hook(self.vault / ".git/hooks/pre-commit",
+                         'git update-ref HEAD "$(git commit-tree "HEAD^{tree}" -p HEAD -m mine)"; exit 1')
+        self.refused(*land, why="commit")
+        self.assertEqual((self.holds()[1:], self.ok("deleted")), (before[1:], {"deleted": [], "unfinished": []}))
+        hook.unlink()
+
+    def test_a_delete_somebody_else_committed_blocks_nothing(self):
+        command = [sys.executable, "-B", str(vault_case.ROOT / self.SCRIPT), "--vault", str(self.vault), *self.land()]
+        self.assertEqual(vault_case.kill_in(self.vault / ".git", "pre-commit", command, self.env), -9)
+        self.put("docs/more.md", "x\n")
+        self.git(self.vault, "add", "-A")
+        self.git(self.vault, "commit", "-qnm", "everything at once")
+        self.assertEqual(self.ok("deleted"), {"deleted": [], "unfinished": []})
 
     def test_a_long_note_needs_the_users_go(self):
         plan = self.ok("plan", "555.tools/Tools-Long.md")

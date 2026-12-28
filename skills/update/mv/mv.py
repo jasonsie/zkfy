@@ -43,7 +43,7 @@ primary checkout, reviewed in the user's editor, then committed and pushed to th
                                      the proposed lines, the lint, the commit's size, `problems` (every
                                      reason a landing would stop), `edit_problems` (the rule breaks the last
                                      edit-check found, which do not stop it) and the `fingerprint` of it all
-  restore NOTE [--force]             put back every file the snapshot holds, byte for byte, and drop it;
+  restore NOTE [--force | --keep]    put back every file the snapshot holds, byte for byte, and drop it;
                                      refuses when the user typed in one during the run, unless --force
   land NOTE --approved FINGERPRINT --message-file F [--edits IDS] [--allow-large REASON]
                                      after the user's approve: bring the base branch level with origin,
@@ -349,7 +349,15 @@ def tools_named(value):
 
 def cmd_restore(root, args):
     note, _ = note_of(root, args.note)
-    manifest, entries = require_snapshot(root, note)
+    try:
+        manifest, entries = require_snapshot(root, note)
+    except attempt.Elsewhere:
+        if not args.keep:
+            raise
+        git(root, "update-ref", "-d", snapshot_ref(note))
+        return {"note": note, "restored": [], "sha256": sha256(K.read_file(root, note))}
+    if args.keep:
+        raise Refused("--keep is for a run whose work another commit holds; restore without it")
     typed = typed_during(root, note, manifest, entries)
     if typed and not args.force:
         paths = ", ".join(dict.fromkeys(t["path"] for t in typed))
@@ -955,6 +963,7 @@ def main(argv=None):
     r = sub.add_parser("restore")
     r.add_argument("note")
     r.add_argument("--force", action="store_true", help="put the snapshot back even over a later change")
+    r.add_argument("--keep", action="store_true", help="end a run whose work another commit holds; no file changes")
     land = sub.add_parser("land")
     land.add_argument("note")
     land.add_argument("--approved", metavar="FINGERPRINT", help="the review the user approved")

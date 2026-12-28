@@ -73,6 +73,8 @@ infer it from the current folder.
   - One run: that one, with no question.
   - Several: match the user's words against each `slug` and `note`; unclear → ask which, as a pick list.
   - None: say that no note is pending.
+  - Exit 2, "holds this run's work, but not as the run made it": another commit took the note in. Show the user
+    that commit. On their word, `NL discard <slug> --keep <every path>` ends the run and changes no file.
   - A run whose `stage` is not `drafted` was stopped mid-landing: go to step 4 and land it again. One killed
     before its commit is `drafted` again: the next `NL` command takes out what it had written.
 

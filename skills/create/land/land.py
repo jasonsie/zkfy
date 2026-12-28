@@ -277,7 +277,7 @@ def lines_of(data):
 def cmd_plan(root, args):
     found = []
     for slug in dict.fromkeys(args.slugs):
-        manifest, _ = read_run(root, slug)
+        manifest, _ = settled(root, slug)
         files = {}
         for path, entry in sorted(manifest["files"].items()):
             state = state_of(root, path, entry)
@@ -297,7 +297,14 @@ def cmd_plan(root, args):
 
 
 def cmd_discard(root, args):
-    manifest, entries = settled(root, args.slug)
+    try:
+        manifest, entries = settled(root, args.slug)
+    except attempt.Elsewhere:
+        manifest, _ = read_run(root, args.slug)
+        if set(manifest["files"]) - set(recorded(root, manifest, args.keep or ())):
+            raise
+        C.git(root, "update-ref", "-d", record_ref(args.slug))
+        return {"slug": args.slug, "deleted": [], "left": sorted(manifest["files"]), "closed": True, "empty_folders": []}
     uncommitted(manifest)
     named = recorded(root, manifest, args.only or args.keep or ())
     doomed = named if args.only else sorted(path for path, entry in manifest["files"].items()
@@ -471,7 +478,7 @@ def main(argv=None):
         code, result = 1, {"error": str(e)}
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     if code:
-        print(f"note_land {args.command}: {result['error']}", file=sys.stderr)
+        print(f"land {args.command}: {result['error']}", file=sys.stderr)
         if result.get("difference"):
             sys.stderr.write(result["difference"])
     return code

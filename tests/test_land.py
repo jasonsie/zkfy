@@ -547,7 +547,41 @@ class NoteLandTest(unittest.TestCase):
         self.git(self.vault, "add", "-A")
         self.git(self.vault, "commit", "-qnm", "everything at once")
         self.refused("discard", "new-note", why="docs/more.md")
+        self.refused(*self.land(), why="docs/more.md")
+        self.ok("discard", "new-note", "--keep", NOTE, SOURCE)
         self.assertTrue((self.vault / NOTE).is_file())
+        self.assertEqual(self.ok("pending"), {"runs": []})
+
+    def test_a_note_the_user_changes_after_the_killed_commit_does_not_hide_that_commit(self):
+        self.draft()
+        self.killed("post-commit", *self.land())
+        self.put(NOTE, page("Fixed by hand."))
+        self.git(self.vault, "commit", "-qnm", "a fix by hand", "--", NOTE)
+        self.assertEqual(self.run_of("new-note")["stage"], "committed")
+        self.refused("discard", "new-note", why="committed already")
+
+    def test_a_killed_landing_is_settled_on_its_own_branch_only(self):
+        self.draft()
+        self.killed("post-commit", *self.land())
+        self.git(self.vault, "checkout", "-q", "-b", "elsewhere", "HEAD~1")
+        self.refused("discard", "new-note", why="main")
+        self.git(self.vault, "checkout", "-q", "main")
+        self.refused("discard", "new-note", why="committed already")
+
+    def test_a_commit_is_recognised_when_git_converts_line_endings(self):
+        self.git(self.vault, "config", "core.autocrlf", "input")
+        self.draft()
+        (self.vault / SOURCE).write_bytes(b"one\r\ntwo\r\n")
+        self.ok("track", "new-note", SOURCE)
+        self.killed("post-commit", *self.land())
+        self.refused("discard", "new-note", why="committed already")
+        self.ok(*self.land())
+
+    def test_another_run_learns_whose_killed_commit_is_in_the_way(self):
+        self.draft()
+        self.killed("post-commit", *self.land())
+        self.draft("other", OTHER, "raw/Other.md")
+        self.refused(*self.land(slug="other"), why="Finish landing new-note first")
 
     def test_a_run_of_an_older_version_still_lands(self):
         self.draft()

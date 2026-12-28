@@ -812,6 +812,17 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertEqual((self.read(NOTE), self.ok("state", NOTE)["next_step"]), (text, "land"))
         self.assertEqual(self.ok(*land)["commits"], [made])
 
+    def test_a_run_whose_work_somebody_else_committed_can_be_ended(self):
+        self.prepared_run()
+        self.killed("pre-commit", self.land(NOTE))
+        self.put(self.vault, "docs/more.md", "x\n")
+        self.git(self.vault, "add", "-A")
+        self.git(self.vault, "commit", "-qnm", "everything at once")
+        text = self.read(NOTE)
+        self.refused("restore", NOTE, "--force", why="docs/more.md")
+        self.ok("restore", NOTE, "--keep")
+        self.assertEqual((self.read(NOTE), self.refs()), (text, ""))
+
     def wait_for_git(self):
         """The killed script's own children run on for a moment; they unstage what they staged."""
         for _ in range(100):

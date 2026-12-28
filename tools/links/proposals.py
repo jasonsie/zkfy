@@ -224,12 +224,13 @@ def settle(root, manifest, entries, paths, like=None):
         return None
     made = attempt.find(root, tried) if tried else None
     if not made:
-        def now(path):
+        def pending(path, written):
             data = on_disk(root, path)
-            return None if data is None else C.sha256(data)
+            return written == (None if data is None else C.sha256(data)) \
+                and attempt.blob_of(root, path, data) != attempt.blob_at(root, "HEAD", path)
 
         undo = {path: (None if entry is None else C.kept(root, entries, entry), None)
-                for path, (entry, written) in adding.items() if now(path) == written != attempt.sha_at(root, "HEAD", path)}
+                for path, (entry, written) in adding.items() if pending(path, written)}
         put_all(root, undo, 0, like)
         unstage(root, {*adding, *paths})
     manifest["adding"], manifest["attempt"] = {}, None

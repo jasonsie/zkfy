@@ -11,8 +11,8 @@ subcommands belong to the launcher:
   vault-knowledge unbind [--dry-run]
       remove the binding
 
-Everything else goes to knowledge.py with --vault added: search, read, status, build, lint,
-reorg, ... (`vault-knowledge search --help` for one command's options).
+Everything else goes to knowledge.py with --vault added: search, read, status, build,
+lint, ... (`vault-knowledge search --help` for one command's options).
 """
 from __future__ import annotations
 

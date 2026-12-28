@@ -3,7 +3,7 @@
   picture.py --vault <root> --note <path> --file <svg>    copy the file to raw/assets/<note>/ and print the embed
 
 mv.py uses the functions, and keeps the picture among the files of its run. A new note's run records the copied file
-with `note_land.py track`.
+with `land.py track`.
 """
 from __future__ import annotations
 

@@ -12,14 +12,15 @@ import unittest
 import yaml
 
 ROOT = Path(__file__).parents[1]
-TYPES = {"read": ["query"], "update": ["mv"], "delete": ["rm"], "vault": ["index", "lint"]}
-UNSORTED = ["clip-to-zk", "note-land", "notion-to-zk", "query-to-note", "source-to-zk", "zk-note"]  # each waits for the skill that replaces it; a new skill goes in a type folder
-MOVED = ["note_update.py", "note_delete.py", "scripts/landing.py", "scripts/checkout.py", "scripts/proposals.py",
+TYPES = {"create": ["clip", "land", "zkfy"], "read": ["query"], "update": ["mv"], "delete": ["rm"], "vault": ["index", "lint"]}
+MOVED = ["note_land.py", "clip_note.py", "note_update.py", "note_delete.py", "scripts/landing.py", "scripts/checkout.py", "scripts/proposals.py",
          "knowledge-hook.py", "validate-zk-structure", "signal-index-update"]
-GONE = ["note-update", "note-delete", "vault-lint", "vault-index", "terminal-colors", "x-learn-study-sop", "vault-reorg"]
+AGENTS_GONE = ["conceptual-modeler-agent", "markdown-file-agent", "obsidian-formatter-agent", "video-agent", "zettelkasten-agent",
+               "cross-pollinator-agent", "diagram-agent"]
+GONE = ["clip-to-zk", "source-to-zk", "zk-note", "notion-to-zk", "query-to-note", "note-land", *AGENTS_GONE, "note-update", "note-delete", "vault-lint", "vault-index", "terminal-colors", "x-learn-study-sop", "vault-reorg"]
 SKILLS = sorted(ROOT.glob("skills/**/SKILL.md"))
-TEXTS = [f for folder in ("skills", "agents", "tools", "git") for f in sorted((ROOT / folder).rglob("*.md"))]
-LIMIT = 24000  # Antigravity reads only the first 24000 bytes of a skill or agent file
+TEXTS = [f for folder in ("skills", "sources", "tools", "git") for f in sorted((ROOT / folder).rglob("*.md"))]
+LIMIT = 24000  # Antigravity reads only the first 24000 bytes of a skill
 
 
 def frontmatter(path):
@@ -40,7 +41,7 @@ class PortableTest(unittest.TestCase):
 
     def test_skills_sit_in_the_folder_of_their_type(self):
         self.assertEqual(sorted(str(f.parent.relative_to(ROOT / "skills")) for f in SKILLS),
-                         sorted([*(f"{kind}/{name}" for kind, names in TYPES.items() for name in names), *UNSORTED]))
+                         sorted(f"{kind}/{name}" for kind, names in TYPES.items() for name in names))
 
     def test_the_manifests_name_every_type_folder(self):
         """Codex and Pi search all of skills/; Claude Code and Antigravity look one folder deep, and where the manifest says."""
@@ -59,42 +60,42 @@ class PortableTest(unittest.TestCase):
     def test_no_text_names_a_skill_that_is_gone(self):
         """docs/ADR and docs/plans keep the names of their time; TODO.md holds ideas. `refs/note-...` are stored runs."""
         files = [ROOT / name for name in ("README.md", "AGENTS.md", "GLOSSARY.md", "docs/CODEMAPS/plugin.md")]
-        for folder in ("skills", "agents", "tools", "git", "scripts", "hooks", "bin", "extensions"):
+        for folder in ("skills", "sources", "tools", "git", "scripts", "hooks", "bin", "extensions"):
             files += [f for f in (ROOT / folder).rglob("*") if f.is_file() and f.suffix != ".pyc"]
         found = [f"{f.relative_to(ROOT)}: {name}" for f in files for name in GONE
                  if re.search(rf"(?<!refs/)(?<!\.){name}(?![\w-]*\.md)", f.read_text(encoding="utf-8"))]
         found += [f"{f.relative_to(ROOT)}: {name}" for f in files for name in MOVED if name in f.read_text(encoding="utf-8")]
         self.assertEqual(found, [])
 
-    def test_every_agent_parses_strictly_and_inherits_the_model(self):
-        agents = sorted(ROOT.glob("agents/*.md"))
-        self.assertEqual([f.stem for f in agents], ["conceptual-modeler-agent", "markdown-file-agent",
-                                                    "obsidian-formatter-agent", "video-agent"])
-        for f in agents:
-            with self.subTest(agent=f.stem):
-                data, size, _ = frontmatter(f)
-                self.assertEqual(data.get("model", "inherit"), "inherit")
-                self.assertLess(size, LIMIT)
+    def test_no_agents_folder(self):
+        """A subagent reads the file of the layer it works for; an agent entry would load into every session."""
+        self.assertFalse((ROOT / "agents").exists())
 
-    def test_skill_and_agent_text_never_relies_on_claudes_path_variable(self):
+    def test_no_text_relies_on_claudes_path_variable(self):
         for f in TEXTS:
             self.assertNotIn("CLAUDE_PLUGIN_ROOT", f.read_text(encoding="utf-8"), f)
 
     def test_each_tool_has_its_folder_and_git_has_its_own(self):
         found = {folder: sorted(str(f.relative_to(ROOT / folder)) for f in (ROOT / folder).rglob("*")
-                                if f.is_file() and f.suffix != ".pyc") for folder in ("tools", "git")}
+                                if f.is_file() and f.suffix != ".pyc") for folder in ("sources", "tools", "git")}
         self.assertEqual(found, {
+            "sources": ["capture.md", "file.md", "notion.md", "question.md", "video.md", "web.md"],
             "tools": ["diagram/ascii.md", "diagram/diagram.md", "diagram/draw.md", "diagram/picture.md",
                       "diagram/picture.py", "links/backlinks.md", "links/links.md",
                       "links/proposals.py", "links/relink.py", "lint/lint.md", "metadata/discover.md", "metadata/metadata.md"],
-            "git": ["checkout.py", "landing.py", "message.md"]})
+            "git": ["attempt.py", "checkout.py", "landing.py", "message.md"]})
 
     def test_what_a_subagent_reads_is_no_agent_and_fits(self):
-        """Outside agents/ a header would only look like one no CLI loads."""
-        for f in [*ROOT.glob("tools/**/*.md"), *ROOT.glob("git/*.md")]:
+        for f in (f for f in TEXTS if f.name != "SKILL.md" and "references" not in f.parts):
             text = f.read_text(encoding="utf-8")
             self.assertTrue(text.startswith("# "), f)
             self.assertLess(len(text.encode("utf-8")), LIMIT, f)
+
+    def test_only_the_web_source_calls_web_clipper(self):
+        """Its options and exit codes are the web-clipper skill's to explain; one file holds what a run does with them."""
+        for f in TEXTS:
+            called = re.findall(r"web-clipper (?:\"|--|<|…)", f.read_text(encoding="utf-8"))
+            self.assertEqual(bool(called), f == ROOT / "sources/web.md", f)
 
     def test_no_commands_folder(self):
         self.assertFalse((ROOT / "commands").exists())
@@ -197,8 +198,8 @@ class PortableTest(unittest.TestCase):
         for f in TEXTS:
             for ref in re.findall(r"<zkfy-root>/([\w./-]*\w)", f.read_text(encoding="utf-8")):
                 self.assertTrue((ROOT / ref).exists(), f"{f.relative_to(ROOT)}: {ref} missing")
-        for f in [*ROOT.glob("agents/*.md"), *ROOT.glob("tools/**/*.md")]:
-            for ref in re.findall(r"`((?:agents|tools|docs|reference)/[^`\s<>]+\.md)`", f.read_text(encoding="utf-8")):
+        for f in TEXTS:
+            for ref in re.findall(r"`((?:agents|sources|tools|docs/ADR|reference)/[^`\s<>]+\.md)`", f.read_text(encoding="utf-8")):
                 self.assertFalse(ref.startswith("reference/"), f"{f.stem}: reference/ is gitignored")
                 self.assertTrue((ROOT / ref).exists(), f"{f.stem}: {ref} missing")
 

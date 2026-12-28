@@ -16,7 +16,7 @@ and a legacy note keeps its own shape: skip both, and say so.
 
 ## Draw
 
-Delegate to `diagram-agent` with the brief below. Put the block it returns under the note's diagram heading,
+Hand `draw.md` to a subagent with the brief below. Put the block it returns under the note's diagram heading,
 in place of the old one. Nothing else in the note changes. The order is: source picture, then ASCII or a drawn
 picture (equal; the model picks), then Mermaid, then Structural Bullets.
 
@@ -28,14 +28,12 @@ run is dropped. A name that is taken gets a number, so use the `embed` that comm
 prints. The note's
 former picture stays: name it at the review.
 
-## Brief for diagram-agent
+## Brief
 
 In a CLI without subagents, read the file the brief names and do its work in the session.
 
 ```
-Prompt: "You are delegated to act as the diagram-agent agent.
-
-Read the agent instructions at: <zkfy-root>/tools/diagram/draw.md
+Prompt: "Read <zkfy-root>/tools/diagram/draw.md and do it with these inputs.
 
 Then render the diagram for this note:
 modality_hint: <process | structure | state | relationship | comparison | structural-bullets>

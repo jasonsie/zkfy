@@ -29,7 +29,7 @@ A clip note may gain and lose lines here too; its body stays verbatim.
 These are **proposals**: never written by this tool. The review gate shows them as tick boxes, and the
 landing writes the ticked ones.
 
-- **Backlinks.** Delegate to `cross-pollinator-agent` with the brief below. Each proposal is one other note
+- **Backlinks.** Hand `backlinks.md` to a subagent with the brief below. Each proposal is one other note
   and the exact line it appends to that note's `### Links`:
 
   ```json
@@ -47,14 +47,12 @@ landing writes the ticked ones.
 
   Never create a map.
 
-## Brief for cross-pollinator-agent
+## Brief
 
 In a CLI without subagents, read the file the brief names and do its work in the session.
 
 ```
-Prompt: "You are delegated to act as the cross-pollinator-agent agent.
-
-Read the agent instructions at: <zkfy-root>/tools/links/backlinks.md
+Prompt: "Read <zkfy-root>/tools/links/backlinks.md and do it with these inputs.
 
 Then cross-pollinate this note (<new | existing, just updated>):
 New note path: <V>/<N>

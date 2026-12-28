@@ -176,7 +176,8 @@ The user reads `<V>/<N>` in Obsidian. Run `NU review "<N>"` and show, in one gat
   a file's `typed` difference when it has one: the user's own uncommitted edit there.
 - **Rename:** `rename.from` and `rename.to`, then each of `rename.links`: the file, the line now and the
   line after. Every one is rewritten on approve; there is no ticking.
-  Show `rename.left` too: lines that keep the old name (a label, code, a link in a form the run cannot read).
+  Show `rename.left` too: lines that keep the old name (a label, code, a link in a form the run cannot
+  read), and after a move the note's own lines with a relative path.
   When one is a link that would break, fix it before the approve. `<N>` stays where it is until then.
 - **Lines for other notes:** each of `proposals`, numbered by `id`: the file, and the line it adds (`lands_as`,
   when the note is renamed) or, for

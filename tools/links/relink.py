@@ -13,6 +13,7 @@ PLUGIN = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scripts")]
 import knowledge as K  # noqa: E402
 
+RELATIVE = re.compile(r"(?<![\w./])\.{1,2}/")
 EXTERNAL = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*:|#")
 # A Markdown link from the end of its label on, embeds included: in more forms than K.MDLINK takes, since a rename
 # must miss none. The label itself may hold brackets and links.
@@ -155,20 +156,21 @@ def misled(before, after, old, new):
 
 
 def left(after, old, new):
-    """[{from, line, text}] of the lines in `after` that still name the note as it was, code and labels included. No
-    rule here reads every way to write a link, so the person looks at these."""
+    """[{from, line, text}] of the lines in `after` that still name the note as it was, code and labels included, and
+    of the note's own lines with a relative path when its folder changed. No rule here reads every way to write a link, so the person looks at these."""
     def named(path):
         return [path, quote(path, safe="/"), path[:-3], quote(path[:-3], safe="/")]
 
     stem, new_stem = PurePosixPath(old).stem, PurePosixPath(new).stem
+    moved = PurePosixPath(old).parent != PurePosixPath(new).parent
     ours = [*named(new), *([new_stem] if new_stem != stem else [])]
-    drop = re.compile("|".join(rf"{re.escape(name)}(?![\w-])" for name in ours), re.I)
+    drop = re.compile("|".join(rf"(?<![\w-]){re.escape(name)}(?![\w-])" for name in ours), re.I)
     stems = "|".join(re.escape(name) for name in dict.fromkeys((stem, quote(stem))))
     # A bare name still leads to a note that only moved; a path or a filename does not.
     still = re.compile(rf"(?<![\w-])(?:{stems})(?![\w-])" if new_stem != stem else rf"/(?:{stems})(?![\w-])|(?<![\w-])(?:{stems})\.md", re.I)
     return [{"from": path, "line": number, "text": line} for path in sorted(after.notes)
             for number, line in enumerate(after.snapshot.read(path).decode("utf-8").splitlines(), 1)
-            if still.search(drop.sub("", line))]
+            if still.search(drop.sub("", line)) or path == new and moved and RELATIVE.search(line)]
 
 
 def broken_by_move(root, corpus, old, new):

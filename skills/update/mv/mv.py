@@ -306,7 +306,7 @@ def take_out_lines(root, note, manifest, entries):
         undo = {path: (None if entry is None else kept(root, entries, entry), None)
                 for path, (entry, written) in adding.items() if now(path) == written != committed(path)}
         proposals.put_all(root, undo, 0, lambda: mode_like(root, note, manifest["rename"]))
-        unstage(root, adding)
+        unstage(root, {*adding, *manifest["files"]})
     manifest["adding"] = {}
     write_snapshot(root, note, manifest, entries)
 

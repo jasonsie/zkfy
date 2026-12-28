@@ -138,6 +138,21 @@ class RenameTest(VaultCase):
         self.assertEqual([(l["from"], l["line"]) for l in left if l["from"] != USER],
                          [("111.cs/CS-Odd.md", 10), ("111.cs/CS-Odd.md", 11)])
 
+    def test_the_gate_lists_a_name_that_only_lost_its_first_word(self):
+        self.add({"111.cs/CS-React-Hooks.md": page(), "111.cs/CS-Odd.md": page("```x```\n[[CS-React-Hooks]]")})
+        self.started("React-Hooks", "111.cs/CS-React-Hooks.md")
+        left = self.ok("review", "111.cs/CS-React-Hooks.md")["rename"]["left"]
+        self.assertEqual([(l["from"], l["line"]) for l in left], [("111.cs/CS-Odd.md", 10)])
+
+    def test_the_gate_lists_the_moved_notes_own_relative_lines(self):
+        (self.vault / "111.cs/deep").mkdir()
+        self.add({OLD: page('[r]: ./CS-User.md\n<img src="../raw/pic.png">\nand so on...')})
+        self.started("111.cs/deep/CS-Old-Name.md")
+        left = self.ok("review", OLD)["rename"]["left"]
+        self.assertEqual([l["line"] for l in left if l["from"] == "111.cs/deep/CS-Old-Name.md"], [9, 10])
+        self.ok("rename", OLD, "--to", NEW)
+        self.assertEqual([l for l in self.ok("review", OLD)["rename"]["left"] if l["from"] == NEW], [])
+
     def test_a_link_that_waits_for_the_new_name_does_not_stop_the_rename(self):
         self.add({"555.tools/Tools-Folder.md": page("planned: [[CS-New-Name]]")})
         self.started()

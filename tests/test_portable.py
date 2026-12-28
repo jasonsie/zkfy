@@ -13,8 +13,7 @@ import yaml
 
 ROOT = Path(__file__).parents[1]
 TYPES = {"read": ["query"], "update": ["mv"], "delete": ["rm"], "vault": ["index", "lint"]}
-UNSORTED = ["clip-to-zk", "note-land", "notion-to-zk", "query-to-note", "source-to-zk", "vault-reorg",
-            "zk-note"]  # each waits for the skill that replaces it; a new skill goes in a type folder
+UNSORTED = ["clip-to-zk", "note-land", "notion-to-zk", "query-to-note", "source-to-zk", "zk-note"]  # each waits for the skill that replaces it; a new skill goes in a type folder
 MOVED = ["note_update.py", "note_delete.py", "scripts/landing.py", "scripts/checkout.py", "scripts/proposals.py",
          "knowledge-hook.py", "validate-zk-structure", "signal-index-update"]
 GONE = ["note-update", "note-delete", "vault-lint", "vault-index", "terminal-colors", "x-learn-study-sop"]

@@ -73,7 +73,7 @@ PLUGIN = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scripts")]
 from checkout import (  # noqa: E402  (git, paths, atomic writes, the snapshot's storage)
     COMMIT_LINE_LIMIT, GitError, Proposed, blob, changed_lines, difference, git, head_bytes, keep_bytes, kept, note_path, out,
-    primary, profile_of, read_snapshot, refusal, sha256, snapshot_ref, status_of, vault_relative, write_atomic, write_tree)
+    primary, profile_of, read_snapshot, read_tree, refusal, sha256, SNAPSHOT, snapshot_ref, status_of, vault_relative, write_atomic, write_tree)
 import knowledge as K  # noqa: E402
 import landing  # noqa: E402  (the landing's git steps, which agent-flow does)
 import proposals  # noqa: E402  (the lines a run would add to other notes)
@@ -100,6 +100,13 @@ def gone_in_a_landing(root, note):
     """Whether a rename's landing, killed or stopped, has taken the note from its old path already."""
     manifest = read_snapshot(root, note)[0]
     return bool(manifest and manifest["rename"] and (manifest["adding"] or commits_of(manifest)))
+
+
+def unfinished(root):
+    """{note: manifest} of each run whose rename is in a landing that was killed or stopped, by the old path."""
+    refs = out(root, "for-each-ref", "--format=%(refname)", SNAPSHOT).splitlines()
+    notes = [read_tree(root, ref)[0]["note"] for ref in refs]
+    return {note: read_snapshot(root, note)[0] for note in sorted(notes) if gone_in_a_landing(root, note)}
 
 
 def tracked_change(root, note):
@@ -192,7 +199,17 @@ def cmd_resolve(root, args):
                        {"suggestions": [{k: v for k, v in match(h["path"], "search").items() if k != "matched_by"}
                                         for h in hits]})
 
-    if re.search(r"[/\\]", value) or value.startswith((".", "~")):
+    by_path = re.search(r"[/\\]", value) or value.startswith((".", "~"))
+    stopped = unfinished(root)  # its note may be at neither path, or at the new one, where no run is found
+    for note, manifest in stopped.items():
+        names = {note, manifest["rename"]}
+        if (note_path(root, corpus.scope, value) in names if by_path else
+                name_key(re.sub(r"\.md$", "", value, flags=re.I)) in {name_key(PurePosixPath(n).stem) for n in names}):
+            _, entries = read_snapshot(root, note)
+            found = K.Note.parse(note, kept(root, entries, manifest["files"][note]), corpus.scope)
+            return {"note": note, "profile": profile_of(corpus.scope, found), "matched_by": "unfinished rename"}
+
+    if by_path:
         name = note_path(root, corpus.scope, value)
         if name in corpus.notes:
             return match(name, "path")
@@ -252,6 +269,12 @@ def require_snapshot(root, note, landing_it=False):
     return manifest, entries
 
 
+def mode_like(root, note, rename=None):
+    """A file whose permissions a note that is written anew takes: its own at either path, else the scope policy's."""
+    places = [K.safe_path(root, path) for path in (note, rename) if path]
+    return next((place for place in places if place.is_file()), K.safe_path(root, K.POLICY))
+
+
 def take_out_lines(root, note, manifest, entries):
     """Put back what a killed landing wrote: the ticked lines, and for a rename every file it moved or
     relinked. A file that changed since stays as it is, and a change that was committed stands."""
@@ -270,8 +293,7 @@ def take_out_lines(root, note, manifest, entries):
     else:
         undo = {path: (None if entry is None else kept(root, entries, entry), None)
                 for path, (entry, written) in adding.items() if now(path) == written != committed(path)}
-        like = K.safe_path(root, manifest["rename"] if not K.safe_path(root, note).is_file() else note)
-        proposals.put_all(root, undo, 0, lambda: like)
+        proposals.put_all(root, undo, 0, lambda: mode_like(root, note, manifest["rename"]))
     manifest["adding"] = {}
     write_snapshot(root, note, manifest, entries)
 
@@ -337,7 +359,7 @@ def cmd_restore(root, args):
     for path, name in sorted(manifest["files"].items()):
         old, target = kept(root, entries, name), K.safe_path(root, path)
         if not target.is_file() or target.read_bytes() != old:
-            write_atomic(target, old, mode_from=target if target.is_file() else K.safe_path(root, note))
+            write_atomic(target, old, mode_from=target if target.is_file() else mode_like(root, note, manifest["rename"]))
             restored.append(path)
     git(root, "update-ref", "-d", snapshot_ref(note))
     return {"note": note, "restored": restored, "sha256": sha256(K.read_file(root, note))}
@@ -438,7 +460,7 @@ def cmd_edited(root, args):
                       "markers": markers_in(new_data), "sections": changed,
                       "broken_by_edit": broken_by_edit(now, head, note)})
     found.sort(key=lambda entry: (not entry["markers"], entry["note"]))  # notes with instructions first
-    return {"edited": found}
+    return {"edited": found, "unfinished": list(unfinished(root))}
 
 
 def frontmatter_block(data):
@@ -611,14 +633,30 @@ def destination(root, note, value):
     taken = sorted(p for p in corpus.notes if p != note and PurePosixPath(p).stem.casefold() == stem.casefold())
     if taken or K.safe_path(root, name).exists():
         raise Refused(f"there is a note named {stem} already: {(taken or [name])[0]}")
-    if not K.safe_path(root, name).parent.is_dir():
+    if not is_folder(root, PurePosixPath(name).parent):
         raise Refused(f"there is no folder {PurePosixPath(name).parent}; an update makes none")
     if not K.FILENAME_RE.fullmatch(stem):
         raise Refused(f"{stem} breaks the filename rule: Domain-Concept-Name in Train-Case")
-    broken = relink.broken_by_move(root, corpus.notes[note], note, name)
+    broken = relink.broken_by_move(root, corpus, note, name)
     if broken:
         raise Refused(f"moving {note} would break its link to {', '.join(broken)}")
+    files, _ = relink.relink(corpus, note, name)
+    after = K.Corpus(Proposed(corpus.snapshot, {**files, note: None, name: files.get(note, K.read_file(root, note))}))
+    misled = relink.misled(corpus, after, note, name)
+    if misled:
+        raise Refused("the rename would lead elsewhere: " + "; ".join(
+            f"{link['from']}:{link['line']} {link['link']}" for link in misled), {"links": misled})
     return name
+
+
+def is_folder(root, folder):
+    """Whether the vault has `folder` under exactly this name; a filesystem may take another case for the same."""
+    place = root
+    for part in folder.parts:
+        if not place.is_dir() or part not in {entry.name for entry in place.iterdir()}:
+            return False
+        place = place / part
+    return place.is_dir()
 
 
 def cmd_rename(root, args):
@@ -646,9 +684,11 @@ def after_landing(root, note, manifest, changed):
 
 
 def not_ours(root, manifest, lines):
-    """Why the links of a rename cannot be rewritten: a file that holds one has an edit the run did not make."""
+    """Why the links of a rename cannot be rewritten: a file that holds one, now or as committed, has an edit the
+    run did not make."""
+    committed = inbound_sites(K.Corpus(K.Snapshot(root, "head")), manifest["note"]) if manifest["rename"] else ()
     return [f"{path} has uncommitted changes, which the rename would carry into the commit; commit or restore them"
-            for path in sorted({line["from"] for line in lines} - set(manifest["files"])) if status_of(root, path)]
+            for path in sorted({*(line["from"] for line in lines), *(path for path, _, _ in committed)} - set(manifest["files"])) if status_of(root, path)]
 
 
 def run_changes(root, note, manifest):
@@ -750,6 +790,12 @@ def cmd_review(root, args):
     rename = manifest["rename"]
     changed, relinked = after_landing(root, note, manifest, {}) if rename else ({}, [])
     linked = sorted({line["from"] for line in relinked} - {note})
+    refused = []
+    if rename:
+        try:
+            destination(root, note, rename)
+        except Refused as e:
+            refused = [e.reason]
     parsed, lint = K.Note.parse(note, data, scope), lint_of(root, note, {*others, *linked}, changed)
 
     def two_differences(path):
@@ -764,7 +810,7 @@ def cmd_review(root, args):
     ahead = landing.plan(root, sorted({note, *others, *linked, *(proposal["path"] for proposal in manifest["proposals"])}))
     current = {entries[name] for name in ("agent", *manifest["wrote"].values()) if name in entries}
     late = [t["difference"] for t in typed_during(root, note, manifest, entries) if t["since"] in current]
-    problems = unready(note, manifest, data) + not_ours(root, manifest, relinked) + [f"a new lint issue in {issue['path']}: {issue['rule']} {issue['detail']}"
+    problems = unready(note, manifest, data) + refused + not_ours(root, manifest, relinked) + [f"a new lint issue in {issue['path']}: {issue['rule']} {issue['detail']}"
                                                 for issue in lint if issue["new"]]
     return {"note": note, "profile": profile_of(scope, parsed), "tools": manifest["tools"],
             "typed": difference(head, found, "HEAD", "as the run found it"),
@@ -838,8 +884,7 @@ def land(root, args):
             raise Refused(f"{note} and the files the run kept are as HEAD has them; nothing to land")
         commits = [proposals.commit(root, paths, ticked, message, (), args.allow_large,
                                     ours=manifest["files"], keep=keep, also=also,
-                                    like=(lambda: K.safe_path(root, note if K.safe_path(root, note).is_file() else rename))
-                                    if rename else None)]
+                                    like=(lambda: mode_like(root, note, rename)) if rename else None)]
         record(commits)
     try:
         landed = landing.push(root, commits, "--direct")

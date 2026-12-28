@@ -95,6 +95,70 @@ class RenameTest(VaultCase):
         (self.vault / "555.tools/deep").mkdir()
         self.refused("rename", OLD, "--to", "555.tools/deep/CS-Old-Name.md", why="../raw/pic.png")
 
+    def add(self, files):
+        """More notes on the base branch, on origin too."""
+        for path, content in files.items():
+            self.put(path, content)
+        self.build(self.vault)
+        self.git(self.vault, "add", ".")
+        self.git(self.vault, "commit", "-qnm", "more")
+        self.git(self.vault, "push", "-q")
+
+    def test_each_way_to_write_a_link_follows(self):
+        self.add({"555.tools/Tools-Rel.md": page("[a](../111.cs/CS-Old-Name.md#Definition) and [t](../111.cs/CS-Old-Name.md \"tip\")"),
+                  "111.cs/CS-Dot.md": page("[a](./CS-Old-Name.md) [q](<CS-Old-Name.md>)"),
+                  "111.cs/CS-Part.md": page("[[111.cs/CS-Old-Name|p]]")})
+        self.started()
+        self.ok(*self.approve())
+        self.assertIn(f"[a]({NEW}#Definition) and [t]({NEW} \"tip\")", self.read("555.tools/Tools-Rel.md"))
+        self.assertIn(f"[a]({NEW}) [q]({NEW})", self.read("111.cs/CS-Dot.md"))
+        self.assertIn("[[111.cs/CS-New-Name|p]]", self.read("111.cs/CS-Part.md"))
+
+    def test_a_link_by_the_end_of_the_path_follows(self):
+        self.add({"111.cs/deep/CS-Part.md": page(), USER: page("[[deep/CS-Part]]")})
+        self.started("CS-Whole.md", "111.cs/deep/CS-Part.md")
+        self.ok(*self.approve("111.cs/deep/CS-Part.md"))
+        self.assertIn("[[111.cs/deep/CS-Whole]]", self.read(USER))
+
+    def test_the_moved_notes_own_relative_links_follow(self):
+        self.add({OLD: page("[a](./CS-User.md) [b](../555.tools/CS-Elsewhere.md)")})
+        self.started("555.tools/CS-Old-Name.md")
+        self.ok(*self.approve())
+        self.assertIn(f"[a]({USER}) [b](../555.tools/CS-Elsewhere.md)", self.read("555.tools/CS-Old-Name.md"),
+                      "the second still leads there")
+
+    def test_a_rename_that_would_lead_a_link_elsewhere_is_refused(self):
+        for files, line in (({"555.tools/CS-Old-Name.md": page("another")}, "CS-Old-Name"),
+                            ({"555.tools/CS-Other.md": page().replace("[Older]", "[CS-New-Name]"),
+                              "555.tools/CS-Third.md": page("[[CS-New-Name]]")}, "CS-New-Name")):
+            with self.subTest(line=line):
+                self.add(files)
+                self.ok("snapshot", OLD)
+                found = self.refused("rename", OLD, "--to", NEW, why="would lead elsewhere")
+                self.assertIn(line, " ".join(link["link"] for link in found["links"]))
+                self.ok("restore", OLD)
+                for path in files:
+                    self.git(self.vault, "rm", "-q", path)
+                self.build(self.vault)
+                self.git(self.vault, "add", ".")
+                self.git(self.vault, "commit", "-qnm", "less")
+
+    def test_a_link_that_turns_wrong_after_the_rename_was_asked_is_a_problem(self):
+        self.started()
+        self.add({"555.tools/CS-Old-Name.md": page("another")})
+        self.assertIn("would lead elsewhere", " ".join(self.ok("review", OLD)["problems"]))
+        self.refused(*self.approve(), why="would lead elsewhere")
+
+    def test_a_folder_named_in_another_case_is_refused(self):
+        self.add({"111.cs/Sub/CS-Keep.md": page()})
+        self.ok("snapshot", OLD)
+        self.refused("rename", OLD, "--to", "111.cs/sub/CS-New-Name.md", why="no folder")
+
+    def test_a_link_the_user_took_out_without_committing_is_a_problem(self):
+        self.put(MAP, self.read(MAP).replace("[[CS-Old-Name]]", "x"))
+        self.started()
+        self.assertIn(MAP, " ".join(self.ok("review", OLD)["problems"]))
+
     def test_clear_takes_the_rename_back_and_stop_leaves_everything(self):
         before = self.holds()
         self.started()
@@ -202,6 +266,34 @@ class RenameTest(VaultCase):
         else:
             hook.write_text(works)
         return land
+
+    def test_a_landing_that_stopped_is_found_again_by_any_of_its_names(self):
+        for hook in ("pre-commit", "post-commit"):
+            self.killed(hook)
+            self.assertEqual(self.ok("edited")["unfinished"], [OLD])
+            for name in (OLD, "CS-Old-Name", NEW, "CS-New-Name"):
+                with self.subTest(hook=hook, name=name):
+                    self.assertEqual(self.ok("resolve", name)["note"], OLD)
+            if hook == "pre-commit":
+                self.ok("restore", OLD)
+                self.assertEqual(self.ok("edited")["unfinished"], [])
+
+    def test_stop_brings_the_note_back_when_the_new_file_was_deleted_too(self):
+        before = self.holds()
+        self.killed("pre-commit")
+        (self.vault / NEW).unlink()
+        self.ok("restore", OLD)
+        self.assertEqual(self.holds(), before)
+
+    def test_text_typed_while_a_refused_landing_ran_is_kept(self):
+        self.started()
+        land = self.approve()
+        hook = self.vault / ".git/hooks/pre-commit"
+        self.hook(hook, f'echo "typed meanwhile" >> "{self.vault / NEW}"\nexit 1')
+        self.assertEqual(self.refused(*land, why="commit")["typed_in"], [NEW])
+        self.assertEqual(self.read(OLD), FILES[OLD])
+        self.assertIn("typed meanwhile", self.read(NEW))
+        self.assertIn("[[CS-Old-Name]]", self.read(USER))
 
     def test_a_landing_killed_before_its_commit_is_undone_by_stop(self):
         before = self.holds()

@@ -119,6 +119,11 @@ def with_edits(root, ticked, ours=()):
     return changed
 
 
+def on_disk(root, path):
+    target = K.safe_path(root, path)
+    return target.read_bytes() if target.is_file() else None
+
+
 def put(root, path, data, like):
     """Write `data` to the file, or remove it for None; a new file takes the mode of `like`."""
     target = K.safe_path(root, path)
@@ -136,7 +141,8 @@ def put_all(root, files, side, like):
 
 
 def commit(root, paths, ticked, message, own, allow_large, ours=(), keep=lambda changed: None, also=None, like=None):
-    """One commit: the run's `paths` and the ticked lines. A refusal puts the edited notes back. `keep` is
+    """One commit: the run's `paths` and the ticked lines. A refusal puts the edited notes back, except a file
+    that changed meanwhile: it stays, and the refusal names it in `typed_in`. `keep` is
     told what is about to be written (as with_edits gives it), and {} once that is put back."""
     changed, before = with_edits(root, ticked, ours), C.out(root, "rev-parse", "HEAD")
     changed = also(changed) if also else changed
@@ -144,8 +150,13 @@ def commit(root, paths, ticked, message, own, allow_large, ours=(), keep=lambda 
     try:
         put_all(root, changed, 1, like)
         return landing.commit(root, sorted({*paths, *changed}), message, own, allow_large)
-    except BaseException:
+    except BaseException as e:
+        typed = []
         if C.out(root, "rev-parse", "HEAD") == before:
-            put_all(root, changed, 0, like)
+            typed = sorted(path for path, versions in changed.items() if on_disk(root, path) not in versions)
+            put_all(root, {path: versions for path, versions in changed.items() if path not in typed}, 0, like)
             keep({})
+        if typed and isinstance(e, Refused):
+            raise Refused(f"{e.reason}; {', '.join(typed)} changed meanwhile and stays as it is now, the rest was "
+                          f"put back", {**e.data, "typed_in": typed}, e.code) from None
         raise

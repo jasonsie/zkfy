@@ -368,7 +368,7 @@ class NoteUpdateTest(unittest.TestCase):
 
     def test_edited_lists_nothing_when_no_note_is_edited(self):
         self.put(self.vault, ".obsidian/workspace.json", '{"open": 1}\n')
-        self.assertEqual(self.ok("edited"), {"edited": []})
+        self.assertEqual(self.ok("edited"), {"edited": [], "unfinished": []})
 
     def test_edited_names_the_sections_the_hand_edit_changed(self):
         self.put(self.vault, THEMES_NOTE, THEMES.replace("Model.", "A better model."))

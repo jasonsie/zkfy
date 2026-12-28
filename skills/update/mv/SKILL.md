@@ -25,7 +25,8 @@ What the user can ask for, alone or together:
   | `diagram` | redraws the diagram | `<zkfy-root>/tools/diagram/diagram.md` |
   | `metadata` | sets tags, aliases and categories | `<zkfy-root>/tools/metadata/metadata.md` |
 
-- **A new name or folder:** "rename to …", "move to …". Every link to the note follows it.
+- **A new name or folder:** "rename to …", "move to …". Every link to the note follows it, in the notes of the vault's scope;
+  a link in a file outside that scope is not seen, and stays.
 - **Nothing more than their own edit:** the user changed the note by hand, and the run lands it as typed.
 
 Two checks run every time, named or not: links to a heading the update renamed or removed are repointed, and
@@ -68,6 +69,7 @@ Done when `<V>/docs/knowledge/scope.json` exists.
   - Exit 2: stop, listing any `suggestions`. A note the user deleted is the `rm` skill's.
 - **No note named:** `NU edited` lists the notes with uncommitted edits, those with markers first.
   - One entry: that is `<N>`, with no question.
+  - `unfinished` names notes whose rename stopped halfway, by their old path: finish that first, as `<N>`.
   - Several: ask which, as a pick list naming each one's `markers`.
   - None: ask which note to update, and resolve the answer.
 
@@ -149,7 +151,8 @@ question in this step: the gate shows everything.
 6. **Rename or move**, when asked for: run `NU rename "<N>" --to <path>`; a bare filename keeps the folder.
    The name follows `Domain-Concept-Name-In-Train-Case.md`; when the user gave none, propose one. Nothing
    moves now: the landing does it. A refusal says why (the name is taken, the folder is not there, a
-   relative link would break): settle it with the user. `--clear` takes the rename back. A `map` and a
+   relative link would break, or `links` would lead to another note): settle it with the user. A link that two
+   notes answer to is written with its path first, in its own run. `--clear` takes the rename back. A `map` and a
    change of letter case only are refused.
 7. **Check the edit, last.** Run `NU edit-check "<N>"`, adding `--adds <key>` for each key the lint tool
    added, and `--tools <name>,<name>` for tools the user named after the snapshot. Run it even when the agent
@@ -229,6 +232,9 @@ Refusals:
   - A proposal's place is gone, or its file has the user's own uncommitted edits: leave it out, or ask.
   - Origin changed `<N>` too, or one of the reasons `problems` lists: name it, and land again once it is
     fixed.
+  - `typed_in`: files somebody changed while the landing ran. They stay as they are now, with the landing's
+    lines; the rest was put back. Show them. For a rename the new file may be one: move its new text into
+    `<N>`, then ask before deleting it.
 - **After it** (`commits` in the result): that commit exists and was not pushed. Report it and the error;
   never undo it. Once the cause is fixed, the same command goes on from there. When the error is
   `rebase: …`, origin gained a note meanwhile and both changed the catalogs: running it again does not help.

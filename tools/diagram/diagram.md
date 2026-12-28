@@ -17,8 +17,15 @@ and a legacy note keeps its own shape: skip both, and say so.
 ## Draw
 
 Delegate to `diagram-agent` with the brief below. Put the block it returns under the note's diagram heading,
-in place of the old one. Nothing else in the note changes. The order is Image > ASCII > Mermaid > Structural
-Bullets.
+in place of the old one. Nothing else in the note changes. The order is: source picture, then ASCII or a drawn
+picture (equal; the model picks), then Mermaid, then Structural Bullets.
+
+The agent also returns `kind` (`source picture`, `ascii`, `picture`, `mermaid` or `bullets`) and `why` (one
+sentence). Show both at the review, so the person can ask for the other kind. When `kind` is `picture`, it
+returns `picture_file`, a path outside the vault. The calling skill puts it into the vault, into
+`raw/assets/<note>/`, with the command it names; the picture then lands in the note's own commit, and goes when the
+run is dropped. When that command says the name is taken, rename the file and use the `embed` it prints. The note's
+former picture stays: name it at the review.
 
 ## Brief for diagram-agent
 
@@ -35,8 +42,12 @@ description: <what the diagram must show, from the note's text>
 source_image: <an image of the source to reuse, or null; always null for an existing note>
 context: <the note's title and its Definition or Abstract / 執行摘要 / Executive Summary>
 
-Honor the CLAUDE.md priority chain: Image > ASCII > Mermaid > Structural Bullets.
+Choose the kind in this order: source picture, then ASCII or a drawn picture (equal; you pick by what
+shows this idea best), then Mermaid, then Structural Bullets.
 
 Return:
-- rendered_diagram_block: the exact markdown block to put under ### Map (or ### Mental Model, matching the note's heading)"
+- rendered_diagram_block: the exact markdown block to put under ### Map (or ### Mental Model, matching the note's heading)
+- kind: source picture | ascii | picture | mermaid | bullets
+- why: one sentence on why you picked that kind
+- picture_file: only for kind picture; the absolute path of the SVG, written outside the vault"
 ```

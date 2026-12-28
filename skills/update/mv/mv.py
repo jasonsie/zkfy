@@ -355,7 +355,8 @@ def cmd_restore(root, args):
         if not args.keep:
             raise
         git(root, "update-ref", "-d", snapshot_ref(note))
-        return {"note": note, "restored": [], "sha256": sha256(K.read_file(root, note))}
+        left = K.safe_path(root, note)  # gone when that commit holds a rename
+        return {"note": note, "restored": [], "sha256": sha256(left.read_bytes()) if left.is_file() else None}
     if args.keep:
         raise Refused("--keep is for a run whose work another commit holds; restore without it")
     typed = typed_during(root, note, manifest, entries)

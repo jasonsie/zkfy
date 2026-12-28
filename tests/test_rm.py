@@ -301,6 +301,19 @@ class NoteDeleteTest(vault_case.VaultCase):
         self.assertEqual(self.ok("deleted"), {"deleted": [], "unfinished": [NOTE]})
         self.assertEqual((self.ok("land", NOTE)["commits"], self.refs()), ([commit], ""))
 
+    def test_a_delete_killed_before_its_commit_is_undone(self):
+        for gone in (False, True):
+            with self.subTest(deleted_by_the_user=gone):
+                if gone:
+                    (self.vault / NOTE).unlink()
+                before, land = self.holds(), self.land()
+                command = [sys.executable, "-B", str(vault_case.ROOT / self.SCRIPT), "--vault", str(self.vault), *land]
+                self.assertEqual(vault_case.kill_in(self.vault / ".git", "pre-commit", command, self.env), -9)
+                self.assertNotEqual(self.holds(), before)
+                self.assertEqual(self.ok("deleted"), {"deleted": [NOTE] if gone else [], "unfinished": []})
+                self.assertEqual((self.holds(), self.refs()), (before, ""))
+        self.ok(*land)
+
     def test_a_commit_of_the_user_during_the_landing_is_never_taken_for_the_delete(self):
         before = self.holds()
         land = self.land()

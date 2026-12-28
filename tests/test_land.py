@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -492,6 +493,28 @@ class NoteLandTest(unittest.TestCase):
                 self.ok("discard", "new-note")
                 self.assertEqual(((self.vault / HARNESS).read_bytes(), (self.vault / MAP).read_bytes()), before)
                 self.assertEqual((self.staged(), self.git(self.vault, "status", "--porcelain")), ("", ""))
+
+    def test_a_run_is_not_dropped_while_the_commit_of_its_killed_landing_goes_on(self):
+        self.draft()
+        pid, go = self.base / "pid", self.base / "go"
+        hook = self.vault / ".git/hooks/pre-commit"
+        hook.write_text(f'#!/bin/sh\nwhile [ ! -s "{pid}" ]; do sleep 0.05; done\nkill -9 $(cat "{pid}")\n'
+                        f'while [ ! -e "{go}" ]; do sleep 0.05; done\n')
+        hook.chmod(0o755)
+        p = subprocess.Popen([sys.executable, "-B", str(SCRIPT), "--vault", str(self.vault), *self.land()],
+                             env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        pid.write_text(str(p.pid))
+        self.assertEqual(p.wait(), -9)
+        self.refused("discard", "new-note", why="another landing")
+        self.assertTrue((self.vault / NOTE).is_file())
+        go.touch()
+        for _ in range(100):
+            if self.refused("discard", "new-note")["error"].startswith("new-note is committed already"):
+                break
+            time.sleep(0.1)
+        else:
+            self.fail("the commit that went on was not found")
+        hook.unlink()
 
     def test_a_landing_killed_before_its_commit_can_be_run_again(self):
         self.draft()

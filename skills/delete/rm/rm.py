@@ -46,6 +46,7 @@ sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scrip
 import attempt  # noqa: E402  (whether a killed landing made its commit)
 import checkout as C  # noqa: E402  (git, the note's path rules, the records' storage)
 import landing  # noqa: E402  (the landing's git steps, which agent-flow does)
+import proposals  # noqa: E402  (writing files, and taking a killed landing's out of the index)
 from relink import leads_to, link_target, links_in, with_links  # noqa: E402  (where a note's links are)
 
 K, Refused = C.K, C.Refused
@@ -80,18 +81,20 @@ def held(root, path):
 
 def cmd_deleted(root, args):
     scope = K.Snapshot(root).scope
-    gone = C.git(root, "ls-files", "--deleted", "-z").stdout.decode("utf-8").split("\0")
     refs = C.out(root, "for-each-ref", "--format=%(refname)", RECORD).splitlines()
     runs = [C.read_tree(root, ref)[0]["note"] for ref in refs]
 
     def unfinished(note):
         try:
+            settle(root, note)
             return bool(commits_of(root, note))
         except Refused:  # on another branch: `land` says what to do about it
             return True
 
+    left = sorted(filter(unfinished, runs))  # first, since it may put a note back
+    gone = C.git(root, "ls-files", "--deleted", "-z").stdout.decode("utf-8").split("\0")
     return {"deleted": sorted(path for path in gone if path and scope.eligible(path) and not scope.is_map(path)),
-            "unfinished": sorted(filter(unfinished, runs))}
+            "unfinished": left}
 
 
 # --- the links to it ------------------------------------------------------------------------------------
@@ -276,6 +279,7 @@ def unkept(root, note, files):
 
 
 def cmd_plan(root, args):
+    settle(root, spelled(root, args.note))
     made = commits_of(root, spelled(root, args.note))
     if made:
         raise Refused(f"{args.note} is committed already ({made[0][:7]}); land it again to finish")
@@ -302,8 +306,31 @@ def commits_of(root, note):
     return [attempt.followed(root, commit) for commit in (manifest.get("landing") or {}).get("commits", [])]
 
 
-def record(root, note, commits=(), tried=None):
-    C.write_tree(root, record_ref(note), {"note": note, "landing": {"commits": list(commits)}, "attempt": tried}, {})
+def record(root, note, commits=(), tried=None, gone=()):
+    """`gone`: the files the user had deleted before the landing."""
+    C.write_tree(root, record_ref(note), {"note": note, "landing": {"commits": list(commits)}, "attempt": tried,
+                                          "gone": list(gone)}, {})
+
+
+def settle(root, note, locked=False):
+    """Undo a landing that was killed before its commit: every file it changed is as HEAD has it again, since a
+    delete starts from committed files only. A file that changed since stays."""
+    if not (C.read_tree(root, record_ref(note))[0] or {}).get("attempt"):
+        return
+    if not locked:
+        with landing.one_at_a_time(root):
+            return settle(root, note, locked=True)
+    manifest = C.read_tree(root, record_ref(note))[0] or {}
+    if not manifest.get("attempt") or commits_of(root, note):
+        return
+    paths, undo = manifest["attempt"]["paths"], {}
+    for path, blob in paths.items():
+        now = attempt.blob_of(root, path, proposals.on_disk(root, path))
+        if now == blob != attempt.blob_at(root, "HEAD", path) and path not in manifest["gone"]:
+            undo[path] = (C.head_bytes(root, path), None)
+    proposals.put_all(root, undo, 0, lambda: K.safe_path(root, K.POLICY))
+    proposals.unstage(root, paths)
+    C.git(root, "update-ref", "-d", record_ref(note))
 
 
 def make(root, files):
@@ -342,6 +369,7 @@ def cmd_land(root, args):
 
 def land(root, args):
     note = spelled(root, args.note)
+    settle(root, note, locked=True)
     commits = commits_of(root, note)
     if not commits:
         if not (args.approved and args.message_file):
@@ -355,7 +383,7 @@ def land(root, args):
             raise Refused(f"deleting {note} is not what was approved any more: the note or a link to it changed; "
                           f"show the gate again", {"plan": shown})
         tried = attempt.mark(root, files)
-        record(root, note, tried=tried)
+        record(root, note, tried=tried, gone=[path for path in files if not K.safe_path(root, path).exists()])
         put_back = make(root, files)
         try:
             commits = [landing.commit(root, sorted(files), message, (), args.allow_large)]

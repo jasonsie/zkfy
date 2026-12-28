@@ -380,6 +380,15 @@ class RenameTest(VaultCase):
         self.ok("restore", OLD)
         self.assertEqual(self.holds(), before)
 
+    def test_a_rename_somebody_else_committed_can_be_ended(self):
+        self.killed("pre-commit")
+        self.put("docs/more.md", "x\n")
+        self.git(self.vault, "add", "-A")
+        self.git(self.vault, "commit", "-qnm", "everything at once")
+        self.refused("restore", OLD, why="docs/more.md")
+        self.ok("restore", OLD, "--keep")
+        self.assertEqual(self.git(self.vault, "for-each-ref", "refs/note-update"), "")
+
     def test_a_landing_killed_before_its_commit_can_be_run_again(self):
         self.killed("pre-commit")
         self.ok(*self.approve())

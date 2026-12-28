@@ -1,6 +1,6 @@
 """zkfy's side of a landing. Every git step that commits, pushes, opens a pull request or moves the base
 branch is agent-flow's (`agent-flow land`, docs/ADR/0010-landing-through-agent-flow.md); this module calls
-it for note_land.py, mv.py and rm.py, and adds what only zkfy knows: the vault's own
+it for land.py, mv.py and rm.py, and adds what only zkfy knows: the vault's own
 check, which files the ratchet hook may add to a commit, and which run a commit belongs to.
 """
 from __future__ import annotations
@@ -34,17 +34,25 @@ class Refused(Exception):
         self.reason, self.data, self.code = reason, data or {}, code
 
 
+_lock = []  # the open lock file of the landing this process does
+
+
 @contextmanager
 def one_at_a_time(root):
     """One landing in a vault at a time, a note's or an update's: each moves the base branch, over several
-    agent-flow steps that lock only themselves."""
+    agent-flow steps that lock only themselves. `step` hands the lock on, so it outlives a killed script for as
+    long as the agent-flow it started still works."""
     with open(root / ".git" / "zkfy-land.lock", "w") as stream:
         try:
             if fcntl:
                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             raise Refused("another landing is running in this vault; land again when it ends") from None
-        yield
+        _lock.append(stream)
+        try:
+            yield
+        finally:
+            _lock.remove(stream)
 
 
 def require_agent_flow():
@@ -60,7 +68,8 @@ def step(root, name, *args, own=()):
     require_agent_flow()
     owned = [word for commit in own for word in ("--own", commit)]
     p = subprocess.run([shutil.which("agent-flow"), "land", name, "--repo", str(root), *owned, *map(str, args)],
-                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                       pass_fds=[stream.fileno() for stream in _lock] if fcntl else ())
     try:
         result = json.loads(p.stdout)
     except ValueError:
@@ -78,13 +87,20 @@ def step(root, name, *args, own=()):
 
 def runs_holding(root, commits):
     """The pending runs, by name, that made any of `commits`."""
+    import attempt  # it needs this module's Refused
     def git(*args):
         return subprocess.run(["git", "-C", str(root), *args], stdout=subprocess.PIPE, check=True).stdout.decode("utf-8")
     found = []
     for ref in git("for-each-ref", "--format=%(refname)", *RECORDS).splitlines() if commits else ():
         manifest = json.loads(git("cat-file", "blob", f"{ref}:manifest.json"))
         landing = manifest.get("landing") or {}
-        if {landing.get("commit"), *landing.get("commits", ())} & set(commits):
+        made = {landing.get("commit"), *landing.get("commits", ())}
+        if manifest.get("attempt"):
+            try:
+                made.add(attempt.find(root, manifest["attempt"]))
+            except Refused:
+                pass
+        if made & set(commits):
             found.append(manifest.get("slug") or manifest["note"])
     return sorted(found)
 

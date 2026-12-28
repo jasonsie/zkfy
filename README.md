@@ -4,46 +4,24 @@ A plugin for Claude Code, Codex, Pi and Antigravity that transforms unstructured
 
 ## What It Does
 
-zkfy automates the process of converting web content, YouTube videos, and raw text into well-structured Zettelkasten literature notes:
+You name a source or a note, zkfy does the work in your vault, and you decide at one stop what goes to GitHub.
 
-- **Extracts content** from URLs, YouTube videos, or plain text
-- **Generates clean Markdown** following your formatting rules
-- **Integrates into your vault** with proper frontmatter and backlinks
-- **Proposes Maps of Content (MOC) entries** for you to approve
-- **Proposes bidirectional links** between related notes (applied only after your approval)
+| You want | You type |
+|---|---|
+| a source kept word for word | `/zkfy:clip <source>` |
+| a source distilled into one note | `/zkfy:zkfy <source>` |
+| a waiting new note approved or dropped | `/zkfy:land` |
+| an answer from the vault | `/zkfy:query <question>` |
+| one note changed, renamed or moved | `/zkfy:mv <note>` |
+| one note deleted, with every link to it | `/zkfy:rm <note>` |
+| the vault checked for contradictions, orphans and gaps | `/zkfy:lint <folder>` |
+| the catalog rebuilt or checked | `/zkfy:index` |
 
-## Features
+A source is a web page, a video, a Notion page, a file, a text, or a question to the vault.
 
-### Multi-Phase Pipeline
+That is Claude Code's form. Pi takes `/skill:clip`, Antigravity `/clip`, and Codex lists the skills under `/skills`. Only you can start `clip`, `zkfy`, `mv` and `rm`; the agent may start the others itself.
 
-```
-INPUT → [VIDEO TRANSCRIPTION] → MARKDOWN GENERATION → ANALYSIS → FORMATTING → CROSS-POLLINATION (PROPOSALS) → VALIDATE → REVIEW GATE → LAND
-```
-
-1. **Phase 0 (Conditional)**: Extract video transcripts from YouTube/Vimeo
-2. **Phase 1**: Convert content to clean, formatted Markdown
-3. **Phase 2**: Integrate into vault via `zk-note` skill — 4-role Hybrid Atom/Thesis pipeline (zettelkasten-agent, `tools/metadata/discover.md` → conceptual-modeler-agent → diagram-agent, `tools/diagram/draw.md` → obsidian-formatter-agent); spinoff candidates are reported, never saved
-4. **Phase 2.5**: Cross-pollinate — propose backlinks for 5-10 existing related notes (dry run); none is written yet
-5. **Phase 3**: Validate — run the structural lint on the new note
-6. **Phase 4**: Review gate — the note sits in the vault uncommitted, so you read it in Obsidian; approve lands it as one commit through a pull request merged at once, and writes the backlinks you ticked; discard removes what you name (`note-land`)
-
-### Seven Core Operations (LLM Wiki Pattern)
-
-Each is a skill, invoked by its bare name: `/zkfy:source-to-zk` in Claude Code, `/skill:source-to-zk` in Pi, `/source-to-zk` in Antigravity; Codex lists them under `/skills`.
-
-| Operation | Skill | Description |
-|-----------|-------|-------------|
-| **Ingest** | `source-to-zk` | Source → note in the vault, uncommitted → cross-pollinate (proposals) → lint → review gate → land |
-| **Clip** | `clip-to-zk` | File a source verbatim as a `Mode: clip` note, images renamed, backlinks proposed → review gate → land |
-| **Query** | `query-to-note` | Search vault → synthesize → permanent note in the vault, uncommitted → cross-pollinate (proposals) → lint → review gate → land |
-| **Land** | `note-land` | A new note's review gate: approve → one commit, a pull request merged at once, `main` fast-forwarded; or discard all or part of it. Also picks up a note left pending by an earlier session |
-| **Lint** | `lint` | Detect contradictions, orphans, stale content, concept gaps → proposed fixes applied only on approval |
-| **Update** | `mv` | One note to `main`: your instruction, a new name or folder, the tools you name (links, lint, diagram, metadata) or your Obsidian edit → edited in place → one review gate, with lines for other notes as tick boxes → one commit, pushed |
-| **Delete** | `rm` | One note and every link to it: the gate shows what each linking line becomes → on approve one commit, pushed |
-
-### Where This Is Going: 2.0.0
-
-The skills are being sorted by what they do to a note. The graph shows the target; the table above shows the skills that exist today. `tools/` and `git/` exist already. The reasons are in [ADR-0014](docs/ADR/0014-four-layers-and-short-names.md).
+### How it fits together
 
 ```
 1. VERBS     create: clip zkfy land │ read: query │ update: mv │ delete: rm │ vault: lint index
@@ -57,33 +35,19 @@ The skills are being sorted by what they do to a note. The graph shows the targe
 4. GIT LINE  branch, PR, merge                      commit, push to main
 ```
 
-### Specialized Agents
+- **Verbs** (`skills/`) are what you type.
+- **Sources** (`sources/`) turn any source into one file in `raw/`.
+- **Tools** (`tools/`) work on a note after its text: links, lint, diagram, metadata. New notes get them; the `mv` skill runs the ones you name.
+- **The git line** (`git/`) hands every commit and push to agent-flow.
 
-- **video-agent**: Fetches video transcripts (YouTube, Vimeo)
-- **markdown-file-agent**: Captures URLs with the `web-clipper` plugin (full page, images localized) and converts text or transcripts to Markdown
-- **conceptual-modeler-agent**: Distill layer — classifies `note_mode` (atom vs thesis per ADR-0002), produces mode-appropriate artifact (atom: one-line definition + optional Why/Boundary/Code; thesis: executive summary + theme chapters + optional appendix), emits mental model + spinoff candidates, self-validates mode-aware char budget
-- **obsidian-formatter-agent**: Integrate layer — mode-branched skeleton assembly, writes `Mode: atom | thesis` frontmatter, filename, empty `Before`/`Next`, suggested MOC entries, file writing
+The reasons are in [ADR-0014](docs/ADR/0014-four-layers-and-short-names.md).
 
-Four more roles live with the shared tools in `tools/`. They are not plugin agents. A general subagent reads the file and does the work; in a CLI without subagents, the session does.
+### What you can rely on
 
-- **diagram-agent** (`tools/diagram/draw.md`): Draws a note's diagram (a source picture, else ASCII or a drawn picture as fits, else Mermaid or bullets)
-- **ascii-diagram-agent** (`tools/diagram/ascii.md`): ASCII diagram generation
-- **zettelkasten-agent** (`tools/metadata/discover.md`): Discover layer — atomic concept identification, domain selection, metadata classification (Categories/Sub-Categories/Aliases/tags), related-notes discovery
-- **cross-pollinator-agent** (`tools/links/backlinks.md`): Knowledge graph enrichment — proposes backlinks to existing related notes (dry run), flags contradictions
-
-### Smart Features
-
-- **Zero data loss**: Preserves all source content during transformation
-- **Automatic domain detection**: Places notes in correct folders (cs/, web/, ai/, etc.)
-- **Navigation fields**: New notes carry empty `Before`/`Next`; neighbors are never rewired automatically
-- **Diagram generation**: Creates visual aids for complex topics
-- **Cross-pollination**: New notes propose backlinks to existing related notes; you tick them at the review gate and the landing writes them
-- **Local until approved**: a new note, and the source kept with it, stay uncommitted in the vault until you approve; nothing is committed, branched or pushed before that, and `/note-land` lands or discards a note left pending
-- **Vault catalog**: `.claude/index.md` and related catalog files are generated only by `vault-knowledge build`; `.claude/log.md` is frozen history and is no longer written
-- **Semantic linting**: 12 health checks (contradictions, staleness, orphans, missing pages, weak links, concept gaps, cross-ref gaps, Concept-First conformance, Hybrid Mode conformance)
-- **Note updates**: `/zkfy:mv [note]` takes one note from "change this", "refresh it", "rename it", "move it" or "I already changed it" to pushed on `main`: edited in place so you review the final version in Obsidian, one stop, one commit, and every file put back on Stop. A rename or move rewrites every link to the note.
-- **Note deletes**: `/zkfy:rm [note]` shows every line that links the note and what it becomes (gone, kept as words, or pointed at another note), then removes the note, those links and the images only it shows in one commit on `main`
-- **Progress tracking**: Visual feedback for each pipeline phase
+- **Local until approved.** A new note stays uncommitted in the vault, so you read it in Obsidian first. Nothing is committed or pushed before you approve.
+- **Lines for other notes are proposals.** You tick them at the stop, and the landing writes only those.
+- **No guessing.** A video without a transcript stops the run. An unclear folder is a question to you.
+- **A landing that gets killed is not lost.** The next command finishes it, or takes out what it had written.
 
 ## Installation
 
@@ -160,89 +124,49 @@ Codex runs the hooks from `~/.codex/hooks.json`, not from the plugin: Codex trus
 vault-knowledge bind --vault /path/to/your/vault
 ```
 
-### Optional prompt overrides
+### Optional prompt override
 
-The agents carry their own extraction and note-structure rules, and the formatter also reads
-the vault's `docs/workflows/vault-authoring.md` when the vault has one. To override them on
-one machine, create any of:
-
-**`~/.claude/prompts/crawler.prompt.md`** — Markdown formatting rules for content extraction
-
-**`~/.claude/prompts/obsidian-note.prompt.md`** — Zettelkasten literature note structure rules
-
-**`~/.claude/prompts/notion-crawler.prompt.toml`** — Custom rules for Notion content extraction
+The `zkfy` skill follows the vault's `docs/workflows/vault-authoring.md` when the vault has one. To add rules of your own on one machine, write them to `~/.claude/prompts/obsidian-note.prompt.md`.
 
 ## Usage
 
-### Skills
-
 The examples use Claude Code's form, `/zkfy:<skill>`; the other CLIs take the bare skill name.
 
-#### `source-to-zk` — Web, Video, or Text to Zettelkasten
+#### The `clip` skill — Keep a source word for word
 
 ```bash
-# Navigate to your Obsidian vault
-cd /path/to/your/vault
-
-# Run with any source type
-/zkfy:source-to-zk <url-or-text-or-file>
+/zkfy:clip https://example.com/article
+/zkfy:clip raw/some-clip.md
+/zkfy:clip <file | text | video | Notion page | question> [domain] [--vault <root>]
 ```
 
-Examples:
+The note is marked `Mode: clip`. Its body is the source as captured, with frontmatter above and `### Links` below. Images are saved and renamed after the note. A scripted widget becomes a static picture that Obsidian can show, and the note says so in `Source-Edits`. The copy in `raw/` goes once the note is written; a clip you had there yourself goes only after the landing. Design: `docs/ADR/0004-clip-mode-verbatim-notes.md`.
+
+#### The `zkfy` skill — Distill a source into one note
 
 ```bash
-# From a YouTube video
-/zkfy:source-to-zk https://www.youtube.com/watch?v=dQw4w9WgXcQ
-
-# From a web article
-/zkfy:source-to-zk https://example.com/article
-
-# From raw text
-/zkfy:source-to-zk "Your content here..."
-
-# From a file
-/zkfy:source-to-zk /path/to/source.txt
+/zkfy:zkfy https://www.youtube.com/watch?v=dQw4w9WgXcQ
+/zkfy:zkfy /path/to/source.txt
+/zkfy:zkfy "How does RAG compare to the LLM Wiki pattern?"
 ```
 
-#### `query-to-note` — Promote Query Answers to Permanent Notes
+1. **Capture:** the source becomes one file in `raw/`.
+2. **Discover:** the concept, the folder, tags and related notes.
+3. **Distill:** one concept becomes an **atom** note, at most 500 characters. An argument with several themes becomes a **thesis** note, one chapter per theme.
+4. **Diagram:** a good picture from the source, else ASCII or a drawn picture, whichever shows the idea best.
+5. **Write, link, lint.** Other concepts it found are listed in the report, never saved.
 
-Search the vault, synthesize an answer, and file it as a permanent Zettelkasten note.
+A question is answered only from your own notes, each claim linked to its note, and filed as `Type: permanent`. A note that answers it already is offered first.
+
+#### The `land` skill — Approve or drop a new note
+
+`clip` and `zkfy` end here by themselves. For a note left waiting, in any later session:
 
 ```bash
-/zkfy:query-to-note "How does RAG compare to the LLM Wiki pattern?"
-/zkfy:query-to-note "What are the trade-offs between SSR and CSR?"
-/zkfy:query-to-note "Summarize all backtracking algorithm patterns in the vault"
+/zkfy:land [note] [approve | discard]
 ```
 
-Pipeline: `vault-knowledge search`/`read` → synthesize → zk-note → cross-pollinate (proposals) → lint + build
-
-#### `lint` — Semantic Health Checks
-
-Run 12 semantic health checks on the vault to detect contradictions, stale content, orphans, and Concept-First / Hybrid Mode spec violations.
-
-```bash
-/zkfy:lint 333.ai/                   # Lint the AI directory
-/zkfy:lint . --checks 3,4            # Check orphans and missing pages only
-/zkfy:lint 111.cs/ --fix             # Lint CS directory and propose fixes for checks 5,6,7,10 (applied only after approval)
-/zkfy:lint 222.web/ --checks 8,9,10  # Concept-First spec violations only
-/zkfy:lint . --checks 8,9,11,12      # Hybrid Mode conformance only
-```
-
-The 12 checks: (1) Contradictions, (2) Stale content, (3) Orphan pages, (4) Missing pages, (5) Weak links [fixable], (6) Concept gaps [fixable], (7) Cross-ref gaps [fixable], (8) Missing required-core section, (9) Body over 500-char budget, (10) Legacy `--preserve` artifacts [fixable], (11) Thesis chapter budget, (12) Dangling thesis back-link
-
-Checks 8–12 enforce the Concept-First and Hybrid Mode specs (see `docs/ADR/0001-concept-first-pipeline.md` and `docs/ADR/0002-hybrid-atom-thesis-mode.md`); Checks 8, 9 and 10 also know `Mode: clip` (`docs/ADR/0004-clip-mode-verbatim-notes.md`). Notes with `Date` before 2026-05-28 receive LOW severity for these checks; newer notes get the intrinsic severity.
-
-**Note modes** (ADR-0002, ADR-0004). Every note declares `Mode: atom | thesis | clip` in frontmatter. The modeler picks atom or thesis per source: atom notes hold a single concept (≤ 500-char body); thesis notes carry a macro claim with supporting theme chapters (per-chapter 200–1500-char soft target). Clip notes (`Mode: clip`, from `/zkfy:clip-to-zk`) hold a source verbatim, with no body budget; Checks 9, 10 and 11 skip them. Completion reports show 🧬 Mode after the note location.
-
-#### `clip-to-zk` — File a Source Verbatim
-
-Keep a source exactly as captured instead of distilling it.
-
-```bash
-/zkfy:clip-to-zk <url | raw/clip.md | file | text | video> [domain] [--vault <root>]
-```
-
-It writes a `Mode: clip` note: the body is the source verbatim, with zkfy frontmatter, a Train-Case filename in a domain sub-folder, and a `### Links` section appended. Images are renamed to match the note. A scripted widget (raw HTML with a `<script>`) becomes a static snapshot that Obsidian shows, named in `Source-Edits`. Backlinks to related notes are proposed, never applied without approval. The `raw/` copy is removed only after the new note passes verification and lint. It needs the `web-clipper` plugin command. One source per run. Design: `docs/ADR/0004-clip-mode-verbatim-notes.md`, `docs/ADR/0007-capture-stage-edits.md`.
+Approve makes one commit, a pull request that is merged at once, and brings your Mac level. Discard removes all or part of what the run made.
 
 #### The `mv` skill — Update one note and land it
 
@@ -263,7 +187,7 @@ Change one existing note and land it on `main` without hand-running git.
 
 With no note named, it takes the note you edited; several give you a pick list. The agent snapshots the note and edits it in place in your vault, so Obsidian shows the final version. Then it stops once, at the review gate. The gate shows your edit and the run's changes apart, and lists the lines it would add to other notes (backlinks, a map line) as tick boxes. You can ask for more there, another tool included. Links to a heading the change renamed or removed are repointed every time. A rename or move happens at the landing: the gate lists each link line now and after, and approving rewrites them all. A bare filename keeps the folder. A name that is taken, a folder that is not there, a relative link that would break, a map and a change of letter case only are refused. The name follows `Domain-Concept-Name-In-Train-Case.md`.
 
-No skill merges two notes. Move the text into one note with `mv`, then delete the other with `rm`.
+No skill merges two notes. Move the text into one note with the `mv` skill, then delete the other with the `rm` skill.
 
 "Approve" makes one commit with the lines you ticked and pushes it to `main`. Stop puts every file back byte for byte, your own edit included. The vault must be on `main`, with no unpushed commits of its own. It needs agent-flow 0.2.0 or later (`agent-flow land`), and its in-place paths for the vault (`/worktree-flow --in-place "<globs>"`). Design: `docs/ADR/0008-in-place-note-updates.md`, `docs/ADR/0012-one-stop-updates-with-named-tools.md`.
 
@@ -275,85 +199,33 @@ Delete one note without leaving broken links behind.
 /zkfy:rm [path | filename | alias] ["point its links at <other note>"] [--vault <root>]
 ```
 
-One gate lists every line that links the note, in notes and maps, and what each becomes. A list line that is there only for the link goes; any other line keeps its words without the link. You can change any of them, or point a link at another note. Images that only this note shows are listed too, and you choose whether they go. Nothing in the vault changes before you approve. Then the note, the links and the images go in one commit, pushed to `main`. A note you already deleted in Obsidian is picked up the same way. A new note that has not landed is discarded with `note-land` instead, and a map is deleted by hand. It needs agent-flow 0.2.0 or later. Design: `docs/ADR/0011-deleting-a-note.md`.
+One gate lists every line that links the note, in notes and maps, and what each becomes. A list line that is there only for the link goes; any other line keeps its words without the link. You can change any of them, or point a link at another note. Images that only this note shows are listed too, and you choose whether they go. Nothing in the vault changes before you approve. Then the note, the links and the images go in one commit, pushed to `main`. A note you already deleted in Obsidian is picked up the same way. A new note that has not landed is discarded with `land` instead, and a map is deleted by hand. It needs agent-flow 0.2.0 or later. Design: `docs/ADR/0011-deleting-a-note.md`.
 
-#### `notion-to-zk` — Notion Page to Zettelkasten
+#### `lint` — Semantic Health Checks
 
-Import any Notion page directly into your vault via MCP integration.
+Run 12 semantic health checks on the vault to detect contradictions, stale content, orphans, and Concept-First / Hybrid Mode spec violations.
 
 ```bash
-/zkfy:notion-to-zk https://www.notion.so/workspace/Page-Title-abc123
+/zkfy:lint 333.ai/                   # Lint the AI directory
+/zkfy:lint . --checks 3,4            # Check orphans and missing pages only
+/zkfy:lint 111.cs/ --fix             # Lint CS directory and propose fixes for checks 5,6,7,10 (applied only after approval)
+/zkfy:lint 222.web/ --checks 8,9,10  # Concept-First spec violations only
+/zkfy:lint . --checks 8,9,11,12      # Hybrid Mode conformance only
 ```
 
-Uses the plugin's `notion` MCP server (`.mcp.json` for Claude Code and Codex, `mcp_config.json` for Antigravity, registered by `extensions/zkfy.ts` in Pi); connect it once when asked.
+The 12 checks: (1) Contradictions, (2) Stale content, (3) Orphan pages, (4) Missing pages, (5) Weak links [fixable], (6) Concept gaps [fixable], (7) Cross-ref gaps [fixable], (8) Missing required-core section, (9) Body over 500-char budget, (10) Legacy `--preserve` artifacts [fixable], (11) Thesis chapter budget, (12) Dangling thesis back-link
 
-### Web clipping
+Checks 8–12 enforce the Concept-First and Hybrid Mode specs (see `docs/ADR/0001-concept-first-pipeline.md` and `docs/ADR/0002-hybrid-atom-thesis-mode.md`); Checks 8, 9 and 10 also know `Mode: clip` (`docs/ADR/0004-clip-mode-verbatim-notes.md`). Notes with `Date` before 2026-05-28 receive LOW severity for these checks; newer notes get the intrinsic severity.
 
-URL sources are captured by the `web-clipper` plugin
-([jasonsie/web-clipper](https://github.com/jasonsie/web-clipper)),
-exactly as Obsidian Web Clipper would: full body, the clip frontmatter, and every image,
-inline SVG and canvas graph saved under the vault's attachment folder as `![[…]]` links.
-`source-to-zk <url>` uses it in Phase 1, and it can be run on its own:
+**Note modes** (ADR-0002, ADR-0004). Every note declares `Mode: atom | thesis | clip` in frontmatter. The `zkfy` skill picks atom or thesis per source: atom notes hold a single concept (≤ 500-char body); thesis notes carry a macro claim with supporting theme chapters (per-chapter 200–1500-char soft target). Clip notes (`Mode: clip`, from the `clip` skill) hold a source verbatim, with no body budget; Checks 9, 10 and 11 skip them. Completion reports show 🧬 Mode after the note location.
 
-```
-/web-clipper:web-clipper https://example.com/article
-/web-clipper:web-clipper --localize raw/some-clip.md      # download remote images of an existing clip
-```
+### Web pages
 
-Pages behind a bot challenge, login or paywall cannot be fetched headlessly: the clipper
-stops with exit 2, and the recourse is to save the rendered page from your own browser and
-rerun with `--html <file>`. There is no scraping-service fallback.
+Web pages are captured by the `web-clipper` plugin ([jasonsie/web-clipper](https://github.com/jasonsie/web-clipper)), with their images. A page behind a login or a bot check needs you: save it from your browser, or let the agent read it in your own Chrome. zkfy asks which.
 
-### Output
+### Notion pages
 
-The plugin generates:
-
-1. **Source file**: Saved to `raw/` with original content
-2. **Literature note**: Placed in appropriate domain folder (e.g., `web/`, `ai/`) with empty `Before`/`Next`
-3. **Suggested MOC entries**: MOC path + line, applied only after your approval
-4. **Proposed cross-pollination**: 5-10 existing related notes with proposed backlinks, applied only after your approval
-5. **Spinoff candidates**: Listed in the report only (not saved)
-6. **Lint result**: `vault-knowledge lint` violations touching the new or edited files
-7. **Catalog**: Rebuilt via `vault-knowledge build`
-
-### Note Structure
-
-Generated notes follow this format:
-
-```markdown
----
-Date: 2026-02-10
-Type: literature
-Categories: [Web, React]
-Sub-Categories: [Hooks, State Management]
-Aliases: [React Hooks, useState]
-tags: [design-pattern, advanced]
-Before: ''
-Next: ''
-Link: 'https://source-url.com'
-Src: '[[raw/20260210-source]]'
----
-
-# Note Title
-
-## Abstract
-
-- Key point 1
-- Key point 2
-- Key point 3
-
-## Section 1: Main Concept
-
-Content with code examples...
-
-## Section 2: Related Concept
-
-More content...
-
-## Links
-
-- [[Related-Note]] - Explanation of relationship
-```
+The plugin brings its own `notion` server. Connect it once when asked.
 
 ## File Naming Convention
 
@@ -374,12 +246,12 @@ The plugin follows agent-setup's `portable-plugin` rules; a feature a CLI cannot
 
 | | Claude Code | Codex | Pi | Antigravity |
 |---|---|---|---|---|
-| Skills (11) | yes, as `/zkfy:<skill>` | yes | yes, as `/skill:<skill>` | yes, as `/<skill>` |
-| The gates and landing of the `mv`, `rm` and `note-land` skills (needs agent-flow and its in-place paths; `note-land` also `gh`) | yes, gates as dialogs | yes, gates as plain-text replies | yes, gates as plain-text replies | yes, gates as plain-text replies |
+| Skills (8) | yes, as `/zkfy:<skill>` | yes | yes, as `/skill:<skill>` | yes, as `/<skill>` |
+| The gates and landing of the `mv`, `rm` and `land` skills (needs agent-flow and its in-place paths; `land` also `gh`) | yes, gates as dialogs | yes, gates as plain-text replies | yes, gates as plain-text replies | yes, gates as plain-text replies |
 | `vault-knowledge` on PATH | the plugin's `bin/` | a link in `~/.local/bin`, as is the `zkfy-hook` its hooks need | a link in `~/.local/bin` | a link in `~/.local/bin` |
 | Hooks (vault guard, catalog reminder) | yes | yes, from `hooks/codex.json`: agent-setup puts them in `~/.codex/hooks.json`, and you trust them once in `/hooks` (they keep that trust through updates) | yes, through `extensions/zkfy.ts` | yes (`hooks.json`); the reminder arrives with the write's approval, since Antigravity's PostToolUse carries nothing back to the agent |
 | MCP server `notion` | yes (`.mcp.json`) | yes (`.mcp.json`) | yes, `extensions/zkfy.ts` registers it | yes (`mcp_config.json`) |
-| Agents (4) | yes | no plugin agents in Codex; skills read the agent file in the session | no subagents; skills read the agent file in the session | yes |
+| Subagents | yes | the session does the work itself | the session does the work itself | yes |
 
 `agy plugin validate --strict` reports two warnings by design: `.mcp.json` and `AGENTS.md` are the files Claude Code, Codex and the maintainers read, not Antigravity's.
 
@@ -404,12 +276,11 @@ zkfy/
 ├── bin/
 │   ├── vault-knowledge          # The knowledge CLI on PATH: bind, unbind, then knowledge.py's commands
 │   └── zkfy-hook                # guard | reminder: runs the hook scripts by a fixed name, for Codex's ~/.codex/hooks.json
-├── agents/
-│   ├── video-agent.md            # Video transcript extraction
-│   ├── markdown-file-agent.md    # Content extraction + Markdown conversion
-│   ├── conceptual-modeler-agent.md # Distill layer (detail in docs/agents/)
-│   └── obsidian-formatter-agent.md # Integrate layer
 ├── skills/
+│   ├── create/
+│   │   ├── clip/                # A source word for word; clip.py writes and checks the note
+│   │   ├── zkfy/                # A source distilled: distill.md, distill-detail.md, integrate.md
+│   │   └── land/                # A new note's review gate; land.py keeps the run's record and lands or discards it
 │   ├── read/
 │   │   └── query/               # Read-only vault queries via vault-knowledge search/read
 │   ├── update/
@@ -418,16 +289,13 @@ zkfy/
 │   ├── delete/
 │   │   └── rm/                  # One note and every link to it, gone in one commit after one gate
 │   │       └── rm.py            # Its mechanical steps: deleted, plan, land
-│   ├── vault/
-│   │   ├── index/               # Catalog generation via vault-knowledge build
-│   │   └── lint/                # 12 semantic health checks (methods in references/checks.md)
-│   ├── source-to-zk/            # Ingest: web/video/text → vault
-│   ├── clip-to-zk/              # Verbatim clip notes (Mode: clip), with scripts/clip_note.py
-│   ├── query-to-note/           # Query: search → synthesize → file as note
-│   ├── notion-to-zk/            # Notion page → vault (via MCP)
-│   ├── zk-note/                 # The 4-role integration pipeline
-│   └── note-land/               # A new note's review gate: land it through a pull request, or discard it
-├── tools/                       # Shared tools and roles, one folder each, for the `mv` skill and the note skills
+│   └── vault/
+│       ├── index/               # Catalog generation via vault-knowledge build
+│       └── lint/                # 12 semantic health checks (methods in references/checks.md)
+├── sources/                     # Any source becomes one file in raw/
+│   ├── capture.md               # Which file handles a source, and what each must deliver
+│   └── web.md  video.md  file.md  notion.md  question.md
+├── tools/                       # What is done to a note after its text, one folder each
 │   ├── links/
 │   │   ├── links.md             # The links tool
 │   │   ├── backlinks.md         # Knowledge graph enrichment
@@ -445,13 +313,12 @@ zkfy/
 │       ├── metadata.md          # The metadata tool
 │       └── discover.md          # Discover layer
 ├── git/
+│   ├── attempt.py               # Whether a landing that was killed made its commit
 │   ├── checkout.py              # Git, paths, atomic writes and records of the vault's primary checkout
-│   ├── landing.py               # The commits and pushes of mv.py, note_land.py and rm.py, all through `agent-flow land`
+│   ├── landing.py               # The commits and pushes of land.py, mv.py and rm.py, all through `agent-flow land`
 │   └── message.md               # The form of a landing's commit message, once for all skills
 ├── scripts/
 │   ├── knowledge.py             # Scoped vault CLI: search, read, build, lint
-│   ├── clip_note.py             # clip-to-zk's file operations
-│   ├── note_land.py             # note-land's mechanical steps: open, track, propose, pending, plan, land, discard
 │   └── needs.py                 # The outside tools and the oldest version of each that works
 ├── hooks/
 │   ├── claude.json              # PreToolUse / PostToolUse hooks (Claude Code; named in .claude-plugin/plugin.json)
@@ -459,36 +326,22 @@ zkfy/
 │   ├── guard.sh                 # Vault structure guard
 │   ├── scope.py                 # The hooks' bridge to a vault's scope policy
 │   └── reminder.sh              # Catalog maintenance reminder
-└── tests/                       # unittest: knowledge, clip_note, mv, mv_rename, note_land, rm, the launcher, the hooks, the Pi extension, the portable invariants
+└── tests/                       # unittest: knowledge, clip, land, mv, rm, the launcher, the hooks, the Pi extension, the portable invariants
 ```
-
-### Agent Delegation
-
-The pipeline uses a multi-stage design:
-
-1. `markdown-file-agent` captures URLs with the `web-clipper` plugin (text and transcripts are converted directly); may delegate to `diagram-agent` (`tools/diagram/draw.md`) for complex visuals
-2. `zk-note` skill orchestrates the vault integration pipeline:
-   - `zettelkasten-agent` (`tools/metadata/discover.md`) — analyzes content, extracts atomic concept, writes Feynman explanations
-   - `obsidian-formatter-agent` — generates filename, frontmatter, writes to vault, returns suggested MOC entries
-3. `cross-pollinator-agent` (`tools/links/backlinks.md`, `Dry run: true`) — proposes backlinks for 5-10 existing related notes, flags contradictions; you approve what is applied
-4. Validate — `vault-knowledge lint`, then `vault-knowledge build` to regenerate the catalog
-
-Each agent has a single, clear purpose and standardized terminal output formatting.
 
 ### Error Handling
 
-- **Video extraction failures**: Abort entire workflow (no fallbacks)
-- **Markdown generation failures**: Report error, suggest alternatives
-- **Integration failures**: Ask user for clarification (e.g., domain selection)
-- **Cross-pollination failures**: Warn user, note is still created
-- **Lint/build failures**: Warn user, note and approved cross-pollination are still done
+- **A capture fails or is partial:** the run stops. No summary takes its place.
+- **The domain or folder is unclear:** you are asked.
+- **Proposing links fails:** a warning; the note is still made.
+- **Lint finds an issue on the note:** it is fixed before the review gate.
 
 ## Development
 
 ### Testing
 
 ```bash
-# Unit tests: knowledge, clip_note, mv_rename, the launcher, the hooks in every CLI's shape, the Pi extension (needs node), the portable-plugin invariants
+# Unit tests: every script, the launcher, the hooks in every CLI's shape, the Pi extension (needs node), the portable-plugin invariants
 python3 -B -m unittest discover -s tests -p 'test_*.py'
 
 # The portable-plugin check (agent-setup's skill): no error in either validator
@@ -496,8 +349,8 @@ claude plugin validate .
 agy plugin validate --strict .      # two warnings by design, see Support by CLI
 
 # In a vault, end to end
-/zkfy:source-to-zk <test-source>
-/zkfy:query-to-note "How does X compare to Y?"
+/zkfy:clip <test-source>
+/zkfy:zkfy "How does X compare to Y?"
 /zkfy:lint 333.ai/
 
 # One hook script, both payload shapes, by hand: outside a vault a new note (frontmatter with Type:
@@ -506,35 +359,19 @@ agy plugin validate --strict .      # two warnings by design, see Support by CLI
 printf '{"tool_name":"Write","cwd":"%s","tool_input":{"file_path":"%s/note.md","content":"---\\nType: literature\\nCategories: [CS]\\n---\\n"}}' "$PWD" "$PWD" | hooks/guard.sh
 ```
 
-### Modifying Agents
+### Changing instructions
 
-Each agent in `agents/*.md` has:
-- **YAML frontmatter**: name, description, tools, `model: inherit`, color (strict YAML: quote any value holding punctuation)
-- **System prompt**: role, procedures, error handling
-- **Output formatting**: standardized progress indicators
-
-When modifying agents:
-1. Maintain numbered step patterns (`[1/N]`, `[2/N]`)
-2. Use consistent color codes
-3. Follow zero data loss policy
-
-## Design Principles
-
-1. **Atomic Responsibility**: Each agent has one clear purpose
-2. **Zero Data Loss**: Preserve all source content in transformations
-3. **Progress Visibility**: Use TaskCreate/TaskUpdate for tracking
-4. **Graceful Degradation**: Handle missing optional dependencies
-5. **User Confirmation**: Ask for input when approach is unclear
+Each step's instructions stand in one file of its layer, and a rule is said once. A skill holds only the order and the limits, and points to the files in `sources/` and `tools/`. A subagent reads such a file and does the work.
 
 ## Requirements
 
 - **Claude Code, Codex, Pi or Antigravity**: a current version (see Support by CLI)
 - **Python 3.10+** with PyYAML, for `vault-knowledge`
 - **Obsidian**: With proper vault structure
-- **Prompt overrides** _(optional)_: `~/.claude/prompts/crawler.prompt.md`, `obsidian-note.prompt.md`
+- **Prompt overrides** _(optional)_: `~/.claude/prompts/obsidian-note.prompt.md`
 - **agent-flow plugin** ([jasonsie/agent-flow](https://github.com/jasonsie/agent-flow)): to land a note, an update or a delete; it needs Python 3.11+ and a signed-in `gh`
 - **web-clipper plugin** ([jasonsie/web-clipper](https://github.com/jasonsie/web-clipper)): for web pages; it needs Node 21+, the built `obsidian-clipper` CLI and Python Playwright
-- **Notion MCP** _(optional)_: the plugin's own server, for `notion-to-zk` (not in Pi)
+- **Notion MCP** _(optional)_: the plugin's own server, for Notion pages
 
 ## License
 

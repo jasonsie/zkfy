@@ -5,7 +5,7 @@ Sets the note's `tags`, `Aliases` and `Categories` to what its text calls for. T
 
 ## In the note itself
 
-Delegate to `zettelkasten-agent` with the brief below, and compare the values it returns with the note's.
+Hand `discover.md` to a subagent with the brief below, and compare the values it returns with the note's.
 
 - Add the values the text calls for, and drop those it no longer does.
 - Change only these three keys, and only those the note already has. No key is added or removed. `Date`,
@@ -14,18 +14,16 @@ Delegate to `zettelkasten-agent` with the brief below, and compare the values it
 
 Its `related_notes` feed the links tool, when that runs too.
 
-## Brief for zettelkasten-agent
+## Brief
 
-This brief is for a note that exists. A new note gets its metadata from the pipeline's Discover step, which
-runs the whole agent.
+This brief is for a note that exists. A new note gets its metadata from the `clip` or `zkfy` skill, which
+runs the whole file.
 
 In a CLI without subagents, read the file the brief names and do its work in the session. When the user has
 uncommitted edits in the note, write its HEAD copy to a file outside the vault first.
 
 ```
-Prompt: "You are delegated to act as the zettelkasten-agent agent.
-
-Read the agent instructions at: <zkfy-root>/tools/metadata/discover.md
+Prompt: "Read <zkfy-root>/tools/metadata/discover.md and do it with these inputs.
 
 This is an existing note, not an ingest. Run only step 3 (Classify Metadata) and step 4 (Discover
 Relationships), on the note's text as it is now. Pick no concept, folder or filename, and write nothing.

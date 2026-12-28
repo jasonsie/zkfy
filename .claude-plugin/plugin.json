@@ -14,6 +14,7 @@
       "automation"
    ],
    "skills": [
+      "./skills/create/",
       "./skills/read/",
       "./skills/update/",
       "./skills/delete/",

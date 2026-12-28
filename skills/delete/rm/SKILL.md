@@ -34,7 +34,7 @@ Rules for the whole run:
   (`<zkfy-root>/docs/ADR/0010-landing-through-agent-flow.md`).
 - **`ND land` runs only after the user's approve** in this conversation, for the change the gate showed.
 - **One note per run.** Asked to delete several, run them one after the other, each with its own gate.
-- **Not for these:** a new note that has not landed (`note-land` discards it), a map, two notes that say the
+- **Not for these:** a new note that has not landed (the `land` skill discards it), a map, two notes that say the
   same thing (first move the text into one with the `mv` skill, then delete the other here).
 
 **Stop.** An `ND` exit of 1 or 2 ends the run, unless a step below says what to do with it. Report the step,

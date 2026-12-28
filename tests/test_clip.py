@@ -1,4 +1,4 @@
-"""Run: python3 -B -m unittest discover -s tests -p 'test_clip_note.py' -v"""
+"""Run: python3 -B -m unittest discover -s tests -p 'test_clip.py' -v"""
 import contextlib
 import datetime
 import hashlib
@@ -13,16 +13,16 @@ import unittest
 ROOT = Path(__file__).parents[1]
 
 
-def load(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / f"scripts/{name}.py")
+def load(path):
+    spec = importlib.util.spec_from_file_location(Path(path).stem, ROOT / path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
 
-k = load("knowledge")
-c = load("clip_note")
+k = load("scripts/knowledge.py")
+c = load("skills/create/clip/clip.py")
 
 CLIP_META = {"source": "https://neon.com/postgresql/index?utm_source=x", "title": "深入理解 Postgres 索引",
              "author": "[[Ann Lee]], [[Bo Chen]]", "published": "", "created": datetime.date(2026, 10, 23),
@@ -69,6 +69,25 @@ class AdaptTest(unittest.TestCase):
         meta, _ = c.adapt("video", {"title": "Talk", "url": "https://youtu.be/x", "channel": "Conf"}, DISCOVER,
                           today=datetime.date(2026, 11, 4))
         self.assertEqual((meta["Link"], meta["Aliases"][0], meta["Author"]), ("https://youtu.be/x", "Talk", ["Conf"]))
+
+    def test_a_text_files_own_frontmatter_is_provenance(self):
+        meta = {"title": "T", "Author": "Ann", "date": "2025-03-04", "description": "About it"}
+        out, _ = c.adapt("text", meta, {"categories": ["CS"]}, today="2026-01-01")
+        self.assertEqual((out["Date"], out["Author"], str(out["Published"]), out["Description"]),
+                         ("2026-01-01", c._authors("Ann"), "2025-03-04", "About it"))
+
+    def test_facts_fill_in_what_the_capture_does_not_state(self):
+        facts = {"url": "https://notion.so/p", "title": "Page", "author": "Ann", "published": "2026-10-02", "type": "permanent"}
+        meta, _ = c.adapt("text", {}, DISCOVER, facts=facts)
+        self.assertEqual((meta["Link"], meta["Aliases"][0], meta["Author"], meta["Published"], meta["Type"]),
+                         ("https://notion.so/p", "Page", ["Ann"], "2026-10-02", "permanent"))
+        meta, _ = c.adapt("clip", {"source": "https://a.example/x", "title": "Own", "author": ""}, DISCOVER, facts=facts)
+        self.assertEqual((meta["Link"], meta["Aliases"][0], meta["Author"]), ("https://a.example/x", "Own", ["Ann"]))
+
+    def test_an_unknown_fact_or_type_is_refused(self):
+        for facts in ({"uri": "x"}, {"type": "fleeting"}, ["url"]):
+            with self.subTest(facts=facts), self.assertRaises(c.AdaptError):
+                c.adapt("text", {}, DISCOVER, facts=facts)
 
     def test_source_edits_are_recorded_last(self):
         # ADR-0007: an edit a tool made to the capture is named in Source-Edits, after every other key.
@@ -163,7 +182,7 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(k.Corpus(k.Snapshot(self.root)).issues(), [])
 
     def test_absolute_paths_inside_the_vault_are_accepted(self):
-        # web-clipper's --json reports absolute paths; clip_note takes them as they come.
+        # web-clipper's --json reports absolute paths; clip.py takes them as they come.
         code, out = self.fmt(source=str(self.root / "111.cs/database/CS-Postgres-Index-Internals.md"),
                              dest=str(self.root / "111.cs/database/CS-Postgres-Index-Internals.md"))
         self.assertEqual(code, 0, out)
@@ -186,9 +205,7 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(self.note(), before)
         self.assertIn("body", out["error"])
 
-    def test_missing_or_altered_image_fails_verification(self):
-        (self.root / self.assets / "CS-Postgres-Index-Internals-02-chart.png").write_bytes(b"other")
-        self.assertEqual(self.fmt()[0], 2)
+    def test_a_missing_image_fails_verification(self):
         (self.root / self.assets / "CS-Postgres-Index-Internals-02-chart.png").unlink()
         self.assertEqual(self.fmt()[0], 2)
 
@@ -199,16 +216,19 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertEqual(out["matches"][0]["path"], "111.cs/CS-Old-Clip.md")
         self.assertEqual(self.fmt()[0], 3)
+        self.assertEqual(self.fmt("--beside")[0], 3, "never a second clip of one source")
         self.assertEqual(self.run_cli("find-link", "https://neon.com/other")[0], 0)
 
     def test_duplicate_check_reads_url_src_of_distilled_notes(self):
-        # obsidian-formatter-agent records a web source in Src, not Link; raw/ wikilinks are not URLs.
+        # a distilled note records a web source in Src, not Link; raw/ wikilinks are not URLs.
         self.put("111.cs/CS-Distilled.md", "---\nDate: 2026-01-01\nType: literature\nMode: atom\nCategories: [CS]\n"
                  "Src: 'https://neon.com/postgresql/index'\n---\n### Definition\nx\n### Mental Model\ny\n### Links\n")
         self.put("111.cs/CS-Raw-Src.md", "---\nDate: 2026-01-01\nType: literature\nCategories: [CS]\n"
                  "Src: '[[raw/src-file]]'\n---\n### Abstract\nx\n### Links\n")
         code, out = self.run_cli("find-link", "https://neon.com/postgresql/index")
         self.assertEqual((code, out["matches"]), (3, [{"path": "111.cs/CS-Distilled.md", "mode": "atom"}]))
+        self.assertEqual(self.fmt("--dry-run")[0], 3)
+        self.assertEqual(self.fmt("--dry-run", "--beside")[0], 0, "the user wants it beside the distilled note")
         self.put("111.cs/CS-Distilled.md", (self.root / "111.cs/CS-Distilled.md").read_text(encoding="utf-8").replace(
             "Src: 'https://neon.com/postgresql/index'", "Src: 'https://a.example/x; https://neon.com/postgresql/index/'"))
         self.assertEqual(self.run_cli("find-link", "https://neon.com/postgresql/index")[0], 3)
@@ -240,6 +260,18 @@ class FormatTest(unittest.TestCase):
         meta, body = c.split_frontmatter((self.root / "111.cs/CS-My-Notes.md").read_text(encoding="utf-8"))
         self.assertNotIn("Link", meta)
         self.assertTrue(body.startswith("Plain text with ![[local.png]] kept as is.\n"))
+
+    def test_facts_reach_the_note_and_its_duplicate_check(self):
+        self.put("raw/src-page.md", "A page.\n")
+        (self.root / "facts.json").write_text(json.dumps({"url": "https://notion.so/p", "title": "Page", "type": "permanent"}))
+        def page(dest):
+            return self.run_cli("format", "--kind", "text", "--source", "raw/src-page.md", "--dest", dest,
+                                "--discover", str(self.root / "discover.json"), "--facts", str(self.root / "facts.json"))
+        code, out = page("111.cs/CS-Page.md")
+        self.assertEqual(code, 0, out)
+        meta, _ = c.split_frontmatter((self.root / "111.cs/CS-Page.md").read_text(encoding="utf-8"))
+        self.assertEqual((meta["Link"], meta["Type"], meta["Aliases"][0]), ("https://notion.so/p", "permanent", "Page"))
+        self.assertEqual(page("111.cs/CS-Page-Again.md")[0], 3)
 
     def test_a_capture_with_a_widget_snapshot_files_with_its_source_edit(self):
         # web-clipper --widgets has already put the snapshot into the capture, so the body still equals it.

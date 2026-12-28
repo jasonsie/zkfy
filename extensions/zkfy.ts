@@ -35,7 +35,7 @@ function notePath(path: unknown): string | undefined {
 
 export default function (pi: any) {
   try {
-    pi.registerMcpServer(NOTION.name, { url: NOTION.url, description: "Notion pages, for the notion-to-zk skill" });
+    pi.registerMcpServer(NOTION.name, { url: NOTION.url, description: "Notion pages, for the clip and zkfy skills" });
   } catch {
     // another extension or the user's mcp.json owns the name: theirs wins
   }

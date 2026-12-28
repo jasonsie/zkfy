@@ -40,7 +40,7 @@ A literature note whose body is a source exactly as captured, marked `Mode: clip
 _Avoid_: raw note, preserved note, web clip (for the vault note)
 
 **Capture**:
-The file in `raw/` that a clip-to-zk run starts from: a web clip, a video transcript, or a copy of a file or text.
+The file in `raw/` that a run of the `clip` or `zkfy` skill starts from: a web clip, a video transcript, a Notion page, a copy of a file or text, or an answer from the vault.
 _Avoid_: source file, raw copy
 
 **Adopt**:

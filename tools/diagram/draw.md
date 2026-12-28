@@ -26,7 +26,7 @@ Never fall back to free prose.
 
 ## Input
 
-- `modality_hint`: from `conceptual-modeler-agent`. One of `process`, `structure`, `state`, `relationship`, `comparison`, `structural-bullets`.
+- `modality_hint`: from the distill step. One of `process`, `structure`, `state`, `relationship`, `comparison`, `structural-bullets`.
 - `description`: what the diagram must show, as nodes, edges and direction.
 - `source_image`: path or URL of a source image, or null.
 - `context`: the note's title and its Definition or Abstract.

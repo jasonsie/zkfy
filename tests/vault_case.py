@@ -15,6 +15,23 @@ ROOT = Path(__file__).parents[1]
 KNOWLEDGE = ROOT / "scripts/knowledge.py"
 
 
+def kill_in(git_folder, hook_name, command, env):
+    """Run `command` and kill it, with every process it started, while git runs `hook_name` in `git_folder`."""
+    hook = Path(git_folder) / "hooks" / hook_name
+    pid, works = Path(git_folder) / "victim", hook.read_text() if hook.exists() else None
+    hook.write_text(f'#!/bin/sh\nwhile [ ! -s "{pid}" ]; do sleep 0.05; done\nkill -9 -- -$(cat "{pid}")\nsleep 5\n')
+    hook.chmod(0o755)
+    p = subprocess.Popen(command, env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    pid.write_text(str(p.pid))
+    code = p.wait()
+    pid.unlink()
+    if works is None:
+        hook.unlink()
+    else:
+        hook.write_text(works)
+    return code
+
+
 class VaultCase(unittest.TestCase):
     SCRIPT = None  # the script under test, from the plugin's root
     FILES = {}     # the vault as first committed: {path: text, or bytes}

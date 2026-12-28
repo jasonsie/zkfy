@@ -43,7 +43,7 @@ primary checkout, reviewed in the user's editor, then committed and pushed to th
                                      the proposed lines, the lint, the commit's size, `problems` (every
                                      reason a landing would stop), `edit_problems` (the rule breaks the last
                                      edit-check found, which do not stop it) and the `fingerprint` of it all
-  restore NOTE [--force]             put back every file the snapshot holds, byte for byte, and drop it;
+  restore NOTE [--force | --keep]    put back every file the snapshot holds, byte for byte, and drop it;
                                      refuses when the user typed in one during the run, unless --force
   land NOTE --approved FINGERPRINT --message-file F [--edits IDS] [--allow-large REASON]
                                      after the user's approve: bring the base branch level with origin,
@@ -74,6 +74,7 @@ from urllib.parse import quote, unquote
 
 PLUGIN = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "tools/diagram", "scripts")]
+import attempt  # noqa: E402  (whether a killed landing made its commit)
 from checkout import (  # noqa: E402  (git, paths, atomic writes, the snapshot's storage)
     COMMIT_LINE_LIMIT, GitError, Proposed, blob, changed_lines, difference, git, head_bytes, keep_bytes, kept, note_path, out,
     primary, profile_of, read_snapshot, read_tree, refusal, sha256, SNAPSHOT, snapshot_ref, status_of, vault_relative, write_atomic, write_tree)
@@ -264,55 +265,37 @@ def require_snapshot(root, note, landing_it=False):
     manifest, entries = read_snapshot(root, note)
     if manifest is None:
         raise Refused(f"no run is under way for {note}; take its snapshot first")
-    if commits_of(manifest) and not landing_it:
+    if landing_it:
+        return manifest, entries
+    manifest, entries = settled(root, note, manifest, entries)
+    if commits_of(manifest):
         raise Refused(f"{note} is committed already ({commits_of(manifest)[0][:7]}); finish its landing")
-    if manifest["adding"] and not landing_it:
-        with landing.one_at_a_time(root):
-            manifest, entries = read_snapshot(root, note)
-            take_out_lines(root, note, manifest, entries)
     return manifest, entries
 
 
-def unstage(root, paths):
-    """Take what a killed landing staged out of the index, or the next commit would carry it: `paths`, which stay as
-    they are on disk, and the catalogs its hook built, which go back to HEAD's."""
-    staged = [p for p in git(root, "diff", "--cached", "--name-only", "--no-renames", "-z").stdout.decode("utf-8").split("\0") if p]
-    catalogs = [path for path in staged if K.owned_path(path)]
-    ours = [*(path for path in staged if path in paths), *catalogs]
-    if ours:
-        git(root, "reset", "-q", "HEAD", "--", *ours)
-    for path in catalogs:
-        proposals.put(root, path, head_bytes(root, path) if blob(root, "HEAD", path) else None, K.safe_path(root, K.POLICY))
+def settled(root, note, manifest, entries):
+    """The run, after a landing of it that was killed is finished or undone."""
+    if manifest["adding"] or manifest["attempt"]:
+        with landing.one_at_a_time(root):
+            manifest, entries = read_snapshot(root, note)
+            settle(root, note, manifest, entries)
+    return manifest, entries
+
+
+def settle(root, note, manifest, entries):
+    if not (manifest["adding"] or manifest["attempt"]):
+        return
+    made = proposals.settle(root, manifest, entries, {note, *manifest["files"], *manifest["pictures"]},
+                            lambda: mode_like(root, note, manifest["rename"]))
+    if made:
+        manifest["landing"] = {"commits": [made["commit"]]}
+    write_snapshot(root, note, manifest, entries)
 
 
 def mode_like(root, note, rename=None):
     """A file whose permissions a note that is written anew takes: its own at either path, else the scope policy's."""
     places = [K.safe_path(root, path) for path in (note, rename) if path]
     return next((place for place in places if place.is_file()), K.safe_path(root, K.POLICY))
-
-
-def take_out_lines(root, note, manifest, entries):
-    """Put back what a killed landing wrote: the ticked lines, and for a rename every file it moved or
-    relinked. A file that changed since stays as it is, and a change that was committed stands."""
-    def now(path):
-        target = K.safe_path(root, path)
-        return sha256(target.read_bytes()) if target.is_file() else None
-
-    def committed(path):
-        return sha256(head_bytes(root, path)) if blob(root, "HEAD", path) else None
-
-    adding = manifest["adding"]
-    if not adding:
-        return
-    if manifest["rename"] and all(committed(path) == written for path, (_, written) in adding.items()):
-        manifest["landing"] = {"commits": [out(root, "log", "-1", "--format=%H", "--", *adding)]}
-    else:
-        undo = {path: (None if entry is None else kept(root, entries, entry), None)
-                for path, (entry, written) in adding.items() if now(path) == written != committed(path)}
-        proposals.put_all(root, undo, 0, lambda: mode_like(root, note, manifest["rename"]))
-        unstage(root, {*adding, *manifest["files"], *manifest["pictures"]})
-    manifest["adding"] = {}
-    write_snapshot(root, note, manifest, entries)
 
 
 def typed_during(root, note, manifest, entries, paths=None):
@@ -366,7 +349,16 @@ def tools_named(value):
 
 def cmd_restore(root, args):
     note, _ = note_of(root, args.note)
-    manifest, entries = require_snapshot(root, note)
+    try:
+        manifest, entries = require_snapshot(root, note)
+    except attempt.Elsewhere:
+        if not args.keep:
+            raise
+        git(root, "update-ref", "-d", snapshot_ref(note))
+        left = K.safe_path(root, note)  # gone when that commit holds a rename
+        return {"note": note, "restored": [], "sha256": sha256(left.read_bytes()) if left.is_file() else None}
+    if args.keep:
+        raise Refused("--keep is for a run whose work another commit holds; restore without it")
     typed = typed_during(root, note, manifest, entries)
     if typed and not args.force:
         paths = ", ".join(dict.fromkeys(t["path"] for t in typed))
@@ -387,9 +379,9 @@ def cmd_restore(root, args):
 
 def cmd_state(root, args):
     note, _ = note_of(root, args.note)
-    manifest, _ = read_snapshot(root, note)
-    if manifest is not None and manifest["rename"] and manifest["adding"] and not commits_of(manifest):
-        manifest, _ = require_snapshot(root, note)  # undoes a killed landing, or finds that it did commit
+    manifest, entries = read_snapshot(root, note)
+    if manifest is not None:
+        manifest, entries = settled(root, note, manifest, entries)
     if manifest is not None and commits_of(manifest):
         return {"note": note, "commits": commits_of(manifest), "next_step": "land",
                 "reason": f"{note} is committed and not on origin yet; land it again"}
@@ -753,7 +745,7 @@ def cmd_propose(root, args):
     manifest, entries = require_snapshot(root, note)
     found, corpus = proposals.read(root, args.file), K.Corpus(K.Snapshot(root))
     for proposal in found:
-        why = misplaced(scope, note, proposal) or dead_link(corpus, note, proposal)
+        why = proposals.misplaced(scope, note, proposal) or proposals.dead_link(corpus, note, proposal)
         if why:
             raise Refused(f"proposal {proposal['id']}: {why}")
     manifest["proposals"] = found
@@ -761,39 +753,12 @@ def cmd_propose(root, args):
     return {"note": note, "proposals": proposals.shown(root, found)}
 
 
-def misplaced(scope, note, proposal):
-    """Why the proposal's file is not one a line about `note` goes to, or None."""
-    path = proposal["path"]
-    if path == note:
-        return f"it is a line for another note; {note} is the run's own, edit it in place"
-    if proposal["kind"] == "map" and not scope.is_map(path):
-        return f"{path} is not a map"
-    return refusal(scope, path)
-
-
-def dead_link(corpus, note, proposal):
-    """What is wrong with the proposal's links, or None: its line links `note`, and each link in it
-    resolves, or the ratchet hook would refuse the commit after the user's approve."""
-    def links_of(line):
-        parsed = K.Note.parse(proposal["path"], line.encode("utf-8"), corpus.scope)
-        return [(target, *corpus.resolve(target, proposal["path"])) for _, target, _ in parsed.sites]
-
-    links = links_of(proposal["text"])
-    broken = [target for target, status, _ in links if status not in ("ok", "outside")]
-    if broken:
-        return f"its link to {', '.join(broken)} does not resolve"
-    for line in filter(None, (proposal["text"], proposal.get("replace"))):
-        if not any(hits == [note] for _, _, hits in links_of(line)):
-            return f"the line {line!r} does not link {note}"
-    return None
-
-
 def offered(root, note, manifest):
     """The proposals as the gate shows them: `anchor` also says when a link in one stopped resolving."""
     if not manifest["proposals"]:
         return []
     corpus, new = K.Corpus(K.Snapshot(root)), manifest["rename"]
-    return [{**proposal, "anchor": dead_link(corpus, note, proposal) or proposal["anchor"],
+    return [{**proposal, "anchor": proposals.dead_link(corpus, note, proposal) or proposal["anchor"],
              **({"lands_as": relink.renamed_line(corpus, proposal["path"], proposal["text"], note, new)} if new else {})}
             for proposal in proposals.shown(root, manifest["proposals"])]
 
@@ -896,20 +861,15 @@ def cmd_land(root, args):
 def land(root, args):
     note, _ = note_of(root, args.note)
     manifest, entries = require_snapshot(root, note, landing_it=True)
-    if not commits_of(manifest):
-        take_out_lines(root, note, manifest, entries)  # may find that a killed landing did commit
-    commits, rename = commits_of(manifest), manifest["rename"]
+    settle(root, note, manifest, entries)  # may find that a killed landing did commit
+    commits, rename = [attempt.followed(root, commit) for commit in commits_of(manifest)], manifest["rename"]
 
     def record(made):
-        manifest["landing"], manifest["adding"] = {"commits": made}, {}
+        manifest["landing"], manifest["adding"], manifest["attempt"] = {"commits": made}, {}, None
         write_snapshot(root, note, manifest, entries)
 
-    def keep(changed):
-        manifest["adding"] = {}
-        for number, (path, (old, new)) in enumerate(sorted(changed.items())):
-            if old is not None:
-                entries[f"adding-{number}"] = keep_bytes(root, old)
-            manifest["adding"][path] = [None if old is None else f"adding-{number}", None if new is None else sha256(new)]
+    def keep(changed, tried):
+        proposals.remember(root, manifest, entries, changed, tried)
         write_snapshot(root, note, manifest, entries)
 
     if not commits:
@@ -929,7 +889,7 @@ def land(root, args):
         message = Path(args.message_file).resolve(strict=True)
         ticked, corpus = proposals.chosen(manifest["proposals"], args.edits), K.Corpus(K.Snapshot(root))
         for proposal in ticked:
-            why = dead_link(corpus, note, proposal)
+            why = proposals.dead_link(corpus, note, proposal)
             if why:
                 raise Refused(f"proposal {proposal['id']}: {why}")
         also = None
@@ -1004,6 +964,7 @@ def main(argv=None):
     r = sub.add_parser("restore")
     r.add_argument("note")
     r.add_argument("--force", action="store_true", help="put the snapshot back even over a later change")
+    r.add_argument("--keep", action="store_true", help="end a run whose work another commit holds; no file changes")
     land = sub.add_parser("land")
     land.add_argument("note")
     land.add_argument("--approved", metavar="FINGERPRINT", help="the review the user approved")

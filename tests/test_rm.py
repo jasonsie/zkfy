@@ -231,7 +231,7 @@ class NoteDeleteTest(vault_case.VaultCase):
         self.refused("plan", MAP, why="is a map")
         self.refused("plan", "111.cs/CS-Missing.md", why="no note at")
         self.put("111.cs/CS-Draft.md", page())
-        self.refused("plan", "111.cs/CS-Draft.md", why="note-land")
+        self.refused("plan", "111.cs/CS-Draft.md", why="land skill")
 
     # --- the landing ---
 
@@ -292,6 +292,62 @@ class NoteDeleteTest(vault_case.VaultCase):
         hook.unlink()
         self.assertEqual(self.ok("land", NOTE)["commits"], [commit], "a later session needs only the note's name")
         self.assertEqual((self.origin_main(), self.refs()), (commit, ""))
+
+    def test_a_delete_killed_after_its_commit_is_finished(self):
+        land = self.land()
+        command = [sys.executable, "-B", str(vault_case.ROOT / self.SCRIPT), "--vault", str(self.vault), *land]
+        self.assertEqual(vault_case.kill_in(self.vault / ".git", "post-commit", command, self.env), -9)
+        commit = self.git(self.vault, "rev-parse", "HEAD")
+        self.assertEqual(self.ok("deleted"), {"deleted": [], "unfinished": [NOTE]})
+        self.assertEqual((self.ok("land", NOTE)["commits"], self.refs()), ([commit], ""))
+
+    def test_a_delete_killed_before_its_commit_is_undone(self):
+        for gone in (False, True):
+            with self.subTest(deleted_by_the_user=gone):
+                if gone:
+                    (self.vault / NOTE).unlink()
+                before, land = self.holds(), self.land()
+                command = [sys.executable, "-B", str(vault_case.ROOT / self.SCRIPT), "--vault", str(self.vault), *land]
+                self.assertEqual(vault_case.kill_in(self.vault / ".git", "pre-commit", command, self.env), -9)
+                self.assertNotEqual(self.holds(), before)
+                self.assertEqual(self.ok("deleted"), {"deleted": [NOTE] if gone else [], "unfinished": []})
+                self.assertEqual((self.holds(), self.refs()), (before, ""))
+        self.ok(*land)
+
+    def killed_before_its_commit(self, *land):
+        command = [sys.executable, "-B", str(vault_case.ROOT / self.SCRIPT), "--vault", str(self.vault), *land]
+        self.assertEqual(vault_case.kill_in(self.vault / ".git", "pre-commit", command, self.env), -9)
+
+    def test_a_killed_delete_brings_an_emptied_image_folder_back(self):
+        before = self.holds()
+        self.killed_before_its_commit(*self.land(CLIP, "--images"))
+        self.assertTrue(any(not (self.vault / path).parent.exists() for path in before[2]), "a folder must have gone")
+        self.assertEqual(self.ok("deleted"), {"deleted": [], "unfinished": []})
+        self.assertEqual(self.holds(), before)
+
+    def test_a_killed_delete_the_user_committed_in_part_is_left_to_them(self):
+        self.killed_before_its_commit(*self.land())
+        self.git(self.vault, "commit", "-qnm", "just the note", "--", NOTE)
+        before = self.holds()
+        self.assertEqual(self.ok("deleted"), {"deleted": [], "unfinished": []})
+        self.assertEqual((self.holds(), self.refs()), (before, ""))
+
+    def test_a_commit_of_the_user_during_the_landing_is_never_taken_for_the_delete(self):
+        before = self.holds()
+        land = self.land()
+        hook = self.hook(self.vault / ".git/hooks/pre-commit",
+                         'git update-ref HEAD "$(git commit-tree "HEAD^{tree}" -p HEAD -m mine)"; exit 1')
+        self.refused(*land, why="commit")
+        self.assertEqual((self.holds()[1:], self.ok("deleted")), (before[1:], {"deleted": [], "unfinished": []}))
+        hook.unlink()
+
+    def test_a_delete_somebody_else_committed_blocks_nothing(self):
+        command = [sys.executable, "-B", str(vault_case.ROOT / self.SCRIPT), "--vault", str(self.vault), *self.land()]
+        self.assertEqual(vault_case.kill_in(self.vault / ".git", "pre-commit", command, self.env), -9)
+        self.put("docs/more.md", "x\n")
+        self.git(self.vault, "add", "-A")
+        self.git(self.vault, "commit", "-qnm", "everything at once")
+        self.assertEqual(self.ok("deleted"), {"deleted": [], "unfinished": []})
 
     def test_a_long_note_needs_the_users_go(self):
         plan = self.ok("plan", "555.tools/Tools-Long.md")

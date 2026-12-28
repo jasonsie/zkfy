@@ -14,6 +14,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
 import agent_flow  # noqa: E402
+from vault_case import kill_in  # noqa: E402
 
 ROOT = Path(__file__).parents[1]
 SCRIPT = ROOT / "skills/update/mv/mv.py"
@@ -790,6 +791,37 @@ class NoteUpdateTest(unittest.TestCase):
         self.assertIn(self.BACKLINK["text"], self.read(self.HARNESS))
         self.ok("restore", NOTE)
         self.assertEqual(self.read(self.HARNESS), FILES[self.HARNESS])
+
+    def killed(self, hook, land):
+        command = [sys.executable, "-B", str(SCRIPT), "--vault", str(self.vault), *land]
+        self.assertEqual(kill_in(self.vault / ".git", hook, command, self.env), -9)
+
+    def test_a_plain_landing_killed_before_its_commit_leaves_nothing_staged(self):
+        self.prepared_run()
+        self.killed("pre-commit", self.land(NOTE))
+        self.assertNotEqual(self.git(self.vault, "diff", "--cached", "--name-only"), "")
+        self.ok("restore", NOTE)
+        self.assertEqual(self.git(self.vault, "diff", "--cached", "--name-only"), "")
+
+    def test_a_plain_landing_killed_after_its_commit_is_finished_and_never_undone(self):
+        self.prepared_run()
+        land = self.land(NOTE)
+        self.killed("post-commit", land)
+        made, text = self.git(self.vault, "rev-parse", "HEAD"), self.read(NOTE)
+        self.refused("restore", NOTE, why="committed already")
+        self.assertEqual((self.read(NOTE), self.ok("state", NOTE)["next_step"]), (text, "land"))
+        self.assertEqual(self.ok(*land)["commits"], [made])
+
+    def test_a_run_whose_work_somebody_else_committed_can_be_ended(self):
+        self.prepared_run()
+        self.killed("pre-commit", self.land(NOTE))
+        self.put(self.vault, "docs/more.md", "x\n")
+        self.git(self.vault, "add", "-A")
+        self.git(self.vault, "commit", "-qnm", "everything at once")
+        text = self.read(NOTE)
+        self.refused("restore", NOTE, "--force", why="docs/more.md")
+        self.ok("restore", NOTE, "--keep")
+        self.assertEqual((self.read(NOTE), self.refs()), (text, ""))
 
     def wait_for_git(self):
         """The killed script's own children run on for a moment; they unstage what they staged."""

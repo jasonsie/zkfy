@@ -35,7 +35,7 @@ DENIED = {"raw", "row", "template", "y.template", "x.temp", "z.attachments", "do
 # The image suffixes match the web-clipper's IMAGE_EXTS so clip embeds are not read as note links.
 ASSETS = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".avif", ".bmp", ".ico", ".tif", ".tiff", ".heic",
           ".pdf", ".canvas", ".mp4", ".base"}
-# Note filenames: ASCII Train-Case `Domain-Concept-Name`; clip_note.py imports this.
+# Note filenames: ASCII Train-Case `Domain-Concept-Name`; clip.py imports this.
 FILENAME_RE = re.compile(r"[A-Za-z]+(?:-[A-Za-z0-9]+)+")
 STOP = set("a an the and or of to in for on with my me help how what which is are should works work across multiple based notes please use coding".split())
 WIKI = re.compile(r"!?\[\[([^\]\n]+)\]\]")

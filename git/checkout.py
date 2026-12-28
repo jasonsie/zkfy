@@ -215,9 +215,10 @@ def read_snapshot(root, note):
       typed: what the user typed on top of those during the run (typed_during);
       rename: the path the note lands at, or None;
       pictures: {path: sha256} of what the run drew and placed in the vault;
-      adding: {path: [entry or None, sha256 or None]} of what a landing is writing (take_out_lines)."""
+      adding: {path: [entry or None, sha256 or None]} of what a landing is writing, and
+      attempt: the commit it is about to make, or None (attempt.py); proposals.settle reads both."""
     manifest, entries = read_tree(root, snapshot_ref(note))
     if manifest is not None:  # a snapshot of an older version lacks the newer keys
-        manifest = {"tools": [], "proposals": [], "edit_problems": [], "wrote": {}, "typed": [], "adding": {}, "rename": None,
+        manifest = {"tools": [], "proposals": [], "edit_problems": [], "wrote": {}, "typed": [], "adding": {}, "attempt": None, "rename": None,
                     "pictures": {}, **manifest}
     return manifest, entries

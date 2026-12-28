@@ -1,7 +1,6 @@
 # ADR-0014 — Four layers, and short names in a folder per type
 
-Status: accepted (2026-12-23). Built in steps up to release 2.0.0. This record names the target; the code map
-shows what exists today.
+Status: accepted (2026-12-23). Built in steps up to release 2.0.0.
 
 ## Context
 
@@ -46,7 +45,7 @@ described in several places. For example, four skills each had their own text ab
 7. **Skills with no place in the layers go.** `terminal-colors` and `x-learn-study-sop` are deleted. Git history
    keeps them.
 8. **An agent file moves to the layer it serves.** For example, `diagram-agent` only draws, so it is now
-   `tools/diagram/draw.md`. Four of the eight have moved; the other four move with the create skills.
+   `tools/diagram/draw.md`. The folder `agents/` is gone.
 
    | Was in `agents/` | Is now |
    |---|---|
@@ -54,6 +53,10 @@ described in several places. For example, four skills each had their own text ab
    | `cross-pollinator-agent` | `tools/links/backlinks.md` |
    | `diagram-agent` | `tools/diagram/draw.md` |
    | `ascii-diagram-agent` | `tools/diagram/ascii.md` |
+   | `video-agent` | `sources/video.md` |
+   | `markdown-file-agent` | `sources/file.md`; its web part is `sources/web.md` |
+   | `conceptual-modeler-agent` | `skills/create/zkfy/distill.md` and `distill-detail.md` |
+   | `obsidian-formatter-agent` | `skills/create/zkfy/integrate.md` |
 
    A general subagent reads the file and does the work, as before. The CLIs no longer list the file as an agent.
    So Claude cannot start one by itself, for example when a person says "take note" or "deep summary". No Claude
@@ -77,8 +80,7 @@ The list adds to `skills/`, which both still search.
 ## Consequences
 
 - Old commands stop working, with no alias. That is why the release is 2.0.0.
-- `<zkfy-root>` is three levels above a skill in a type folder, and two above one that is not sorted yet. A
-  test compares each skill's text with its depth.
+- `<zkfy-root>` is three levels above every skill. A test compares each skill's text with its depth.
 - Saved runs keep their storage names, such as `refs/note-update`, so no unfinished run is lost.
 - Older decision records and plans keep the old names. They describe their own time.
 

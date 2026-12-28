@@ -314,6 +314,24 @@ class NoteDeleteTest(vault_case.VaultCase):
                 self.assertEqual((self.holds(), self.refs()), (before, ""))
         self.ok(*land)
 
+    def killed_before_its_commit(self, *land):
+        command = [sys.executable, "-B", str(vault_case.ROOT / self.SCRIPT), "--vault", str(self.vault), *land]
+        self.assertEqual(vault_case.kill_in(self.vault / ".git", "pre-commit", command, self.env), -9)
+
+    def test_a_killed_delete_brings_an_emptied_image_folder_back(self):
+        before = self.holds()
+        self.killed_before_its_commit(*self.land(CLIP, "--images"))
+        self.assertTrue(any(not (self.vault / path).parent.exists() for path in before[2]), "a folder must have gone")
+        self.assertEqual(self.ok("deleted"), {"deleted": [], "unfinished": []})
+        self.assertEqual(self.holds(), before)
+
+    def test_a_killed_delete_the_user_committed_in_part_is_left_to_them(self):
+        self.killed_before_its_commit(*self.land())
+        self.git(self.vault, "commit", "-qnm", "just the note", "--", NOTE)
+        before = self.holds()
+        self.assertEqual(self.ok("deleted"), {"deleted": [], "unfinished": []})
+        self.assertEqual((self.holds(), self.refs()), (before, ""))
+
     def test_a_commit_of_the_user_during_the_landing_is_never_taken_for_the_delete(self):
         before = self.holds()
         land = self.land()

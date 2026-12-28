@@ -106,7 +106,7 @@ Go on only with exit 0 and an empty `lint`. Nothing is written yet, so any other
 - A web page this run captured: step 8 of `<zkfy-root>/sources/web.md`.
 - Another capture this run made: `NL forget <slug> "<C>"`, then `CLIP release "<C>" --json`.
 - `owner` is `user`: leave it. A clip web-clipper made may go after the landing, as step 8 of `web.md` says. Until then
-  `NL forget` it, so it does not land beside the note.
+  `NL forget` it, and `<A>` when there is one, so they do not land beside the note.
 
 ### 8. Links and lint
 

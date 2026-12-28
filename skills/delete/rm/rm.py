@@ -46,7 +46,7 @@ sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scrip
 import attempt  # noqa: E402  (whether a killed landing made its commit)
 import checkout as C  # noqa: E402  (git, the note's path rules, the records' storage)
 import landing  # noqa: E402  (the landing's git steps, which agent-flow does)
-import proposals  # noqa: E402  (writing files, and taking a killed landing's out of the index)
+import proposals  # noqa: E402  (taking a killed landing's files out of the index)
 from relink import leads_to, link_target, links_in, with_links  # noqa: E402  (where a note's links are)
 
 K, Refused = C.K, C.Refused
@@ -321,15 +321,17 @@ def settle(root, note, locked=False):
         with landing.one_at_a_time(root):
             return settle(root, note, locked=True)
     manifest = C.read_tree(root, record_ref(note))[0] or {}
-    if not manifest.get("attempt") or commits_of(root, note):
-        return
-    paths, undo = manifest["attempt"]["paths"], {}
-    for path, blob in paths.items():
-        now = attempt.blob_of(root, path, proposals.on_disk(root, path))
-        if now == blob != attempt.blob_at(root, "HEAD", path) and path not in manifest["gone"]:
-            undo[path] = (C.head_bytes(root, path), None)
-    proposals.put_all(root, undo, 0, lambda: K.safe_path(root, K.POLICY))
-    proposals.unstage(root, paths)
+    try:
+        if not manifest.get("attempt") or attempt.find(root, manifest["attempt"]):
+            return
+        paths = manifest["attempt"]["paths"]
+        undo = [path for path, blob in paths.items() if path not in manifest["gone"] and blob
+                == attempt.blob_of(root, path, proposals.on_disk(root, path)) != attempt.blob_at(root, "HEAD", path)]
+        if undo:  # git writes them, so a folder that went and a filtered file come back right
+            C.git(root, "checkout", "-q", "HEAD", "--", *undo)
+        proposals.unstage(root, paths)
+    except attempt.Elsewhere:
+        pass  # the user committed some of it: the rest is theirs to commit or undo
     C.git(root, "update-ref", "-d", record_ref(note))
 
 

@@ -32,6 +32,10 @@ primary checkout, reviewed in the user's editor, then committed and pushed to th
                                      section), after (insert below that exact line) or, on a map, replace
                                      (that exact line, whose links the new one keeps). Each line links the
                                      note, and every link in it resolves. Nothing is written
+  rename NOTE --to PATH | --clear    hold a new name or folder for the note; a bare filename keeps its folder.
+                                     Nothing is renamed until the landing. Refuses a name that is taken or
+                                     breaks the naming rule, a folder that is not there, and a move that would
+                                     break a relative link
   review NOTE                        what the review gate shows: the user's own edit (`typed`) and the run's
                                      (`changes`) as two differences, here and in each other file it changed;
                                      the proposed lines, the lint, the commit's size, `problems` (every
@@ -52,7 +56,7 @@ JSON object on stdout; a stop also prints its reason on stderr (and a difference
 
 Exit codes: 0 ok · 1 usage, git or environment · 2 refused ("error" says why; a land refused after its
 commit says what it left) · 3 resolve found several notes ("candidates"; pick one by its path).
-Python 3.9+: the standard library, checkout.py, proposals.py and knowledge.py (scope policy, eligible notes, search); git;
+Python 3.9+: the standard library, checkout.py, proposals.py, relink.py and knowledge.py (scope policy, eligible notes, search); git;
 agent-flow (`agent-flow land`, through landing.py) when landing.
 """
 from __future__ import annotations
@@ -68,11 +72,12 @@ from urllib.parse import quote, unquote
 PLUGIN = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scripts")]
 from checkout import (  # noqa: E402  (git, paths, atomic writes, the snapshot's storage)
-    COMMIT_LINE_LIMIT, GitError, blob, changed_lines, difference, git, head_bytes, keep_bytes, kept, note_path, out,
-    primary, profile_of, read_snapshot, refusal, sha256, snapshot_ref, status_of, write_atomic, write_tree)
+    COMMIT_LINE_LIMIT, GitError, Proposed, blob, changed_lines, difference, git, head_bytes, keep_bytes, kept, note_path, out,
+    primary, profile_of, read_snapshot, read_tree, refusal, sha256, SNAPSHOT, snapshot_ref, status_of, vault_relative, write_atomic, write_tree)
 import knowledge as K  # noqa: E402
 import landing  # noqa: E402  (the landing's git steps, which agent-flow does)
 import proposals  # noqa: E402  (the lines a run would add to other notes)
+import relink  # noqa: E402  (a renamed note's links)
 
 Refused = landing.Refused
 
@@ -86,9 +91,22 @@ def note_of(root, value):
     """The eligible note at the exact path `value` (vault-relative, or absolute inside the vault)."""
     scope = K.Snapshot(root).scope
     name = note_path(root, scope, value)
-    if not K.safe_path(root, name).is_file():
+    if not K.safe_path(root, name).is_file() and not gone_in_a_landing(root, name):
         raise Refused(f"no note at {name}; an update never creates one")
     return name, scope
+
+
+def gone_in_a_landing(root, note):
+    """Whether a rename's landing, killed or stopped, has taken the note from its old path already."""
+    manifest = read_snapshot(root, note)[0]
+    return bool(manifest and manifest["rename"] and (manifest["adding"] or commits_of(manifest)))
+
+
+def unfinished(root):
+    """{note: manifest} of each run whose rename is in a landing that was killed or stopped, by the old path."""
+    refs = out(root, "for-each-ref", "--format=%(refname)", SNAPSHOT).splitlines()
+    notes = [read_tree(root, ref)[0]["note"] for ref in refs]
+    return {note: read_snapshot(root, note)[0] for note in sorted(notes) if gone_in_a_landing(root, note)}
 
 
 def tracked_change(root, note):
@@ -181,7 +199,17 @@ def cmd_resolve(root, args):
                        {"suggestions": [{k: v for k, v in match(h["path"], "search").items() if k != "matched_by"}
                                         for h in hits]})
 
-    if re.search(r"[/\\]", value) or value.startswith((".", "~")):
+    by_path = re.search(r"[/\\]", value) or value.startswith((".", "~"))
+    stopped = unfinished(root)  # its note may be at neither path, or at the new one, where no run is found
+    for note, manifest in stopped.items():
+        names = {note, manifest["rename"]}
+        if (note_path(root, corpus.scope, value) in names if by_path else
+                name_key(re.sub(r"\.md$", "", value, flags=re.I)) in {name_key(PurePosixPath(n).stem) for n in names}):
+            _, entries = read_snapshot(root, note)
+            found = K.Note.parse(note, kept(root, entries, manifest["files"][note]), corpus.scope)
+            return {"note": note, "profile": profile_of(corpus.scope, found), "matched_by": "unfinished rename"}
+
+    if by_path:
         name = note_path(root, corpus.scope, value)
         if name in corpus.notes:
             return match(name, "path")
@@ -206,9 +234,6 @@ def markers_in(data):
     return len(MARKER.findall(data))
 
 
-UNPICKABLE = {"filename": "a rename belongs to the vault-reorg skill, never to an update"}
-
-
 def defects_of(root, note):
     """The note's own structural defects, from knowledge.py's live lint of the primary checkout (what
     `.claude/QUALITY.md` is generated from, and may lag), each with its repair hint and whether this
@@ -216,9 +241,7 @@ def defects_of(root, note):
     found = []
     for issue in K.Corpus(K.Snapshot(root)).issues():
         if issue["path"] == note:
-            why = UNPICKABLE.get(issue["rule"])
-            found.append({"rule": issue["rule"], "detail": issue["detail"], "fix": issue["fix"],
-                          "pickable": why is None, **({"why": why} if why else {})})
+            found.append({"rule": issue["rule"], "detail": issue["detail"], "fix": issue["fix"], "pickable": True})
     return found
 
 
@@ -246,16 +269,46 @@ def require_snapshot(root, note, landing_it=False):
     return manifest, entries
 
 
+def unstage(root, paths):
+    """Take what a killed landing staged out of the index, or the next commit would carry it: `paths`, which stay as
+    they are on disk, and the catalogs its hook built, which go back to HEAD's."""
+    staged = [p for p in git(root, "diff", "--cached", "--name-only", "--no-renames", "-z").stdout.decode("utf-8").split("\0") if p]
+    catalogs = [path for path in staged if K.owned_path(path)]
+    ours = [*(path for path in staged if path in paths), *catalogs]
+    if ours:
+        git(root, "reset", "-q", "HEAD", "--", *ours)
+    for path in catalogs:
+        proposals.put(root, path, head_bytes(root, path) if blob(root, "HEAD", path) else None, K.safe_path(root, K.POLICY))
+
+
+def mode_like(root, note, rename=None):
+    """A file whose permissions a note that is written anew takes: its own at either path, else the scope policy's."""
+    places = [K.safe_path(root, path) for path in (note, rename) if path]
+    return next((place for place in places if place.is_file()), K.safe_path(root, K.POLICY))
+
+
 def take_out_lines(root, note, manifest, entries):
-    """Take the ticked lines a killed landing left out of the other notes. A note that is committed with
-    its line, or that changed since, stays as it is."""
-    for path, (entry, written) in manifest["adding"].items():
-        now = K.read_file(root, path)
-        if sha256(now) == written and now != head_bytes(root, path):
-            write_atomic(K.safe_path(root, path), kept(root, entries, entry))
-    if manifest["adding"]:
-        manifest["adding"] = {}
-        write_snapshot(root, note, manifest, entries)
+    """Put back what a killed landing wrote: the ticked lines, and for a rename every file it moved or
+    relinked. A file that changed since stays as it is, and a change that was committed stands."""
+    def now(path):
+        target = K.safe_path(root, path)
+        return sha256(target.read_bytes()) if target.is_file() else None
+
+    def committed(path):
+        return sha256(head_bytes(root, path)) if blob(root, "HEAD", path) else None
+
+    adding = manifest["adding"]
+    if not adding:
+        return
+    if manifest["rename"] and all(committed(path) == written for path, (_, written) in adding.items()):
+        manifest["landing"] = {"commits": [out(root, "log", "-1", "--format=%H", "--", *adding)]}
+    else:
+        undo = {path: (None if entry is None else kept(root, entries, entry), None)
+                for path, (entry, written) in adding.items() if now(path) == written != committed(path)}
+        proposals.put_all(root, undo, 0, lambda: mode_like(root, note, manifest["rename"]))
+        unstage(root, {*adding, *manifest["files"]})
+    manifest["adding"] = {}
+    write_snapshot(root, note, manifest, entries)
 
 
 def typed_during(root, note, manifest, entries, paths=None):
@@ -319,7 +372,7 @@ def cmd_restore(root, args):
     for path, name in sorted(manifest["files"].items()):
         old, target = kept(root, entries, name), K.safe_path(root, path)
         if not target.is_file() or target.read_bytes() != old:
-            write_atomic(target, old, mode_from=target if target.is_file() else K.safe_path(root, note))
+            write_atomic(target, old, mode_from=target if target.is_file() else mode_like(root, note, manifest["rename"]))
             restored.append(path)
     git(root, "update-ref", "-d", snapshot_ref(note))
     return {"note": note, "restored": restored, "sha256": sha256(K.read_file(root, note))}
@@ -329,16 +382,18 @@ def cmd_restore(root, args):
 
 def cmd_state(root, args):
     note, _ = note_of(root, args.note)
+    manifest, _ = read_snapshot(root, note)
+    if manifest is not None and manifest["rename"] and manifest["adding"] and not commits_of(manifest):
+        manifest, _ = require_snapshot(root, note)  # undoes a killed landing, or finds that it did commit
+    if manifest is not None and commits_of(manifest):
+        return {"note": note, "commits": commits_of(manifest), "next_step": "land",
+                "reason": f"{note} is committed and not on origin yet; land it again"}
     change = tracked_change(root, note)
     data = K.read_file(root, note)
     markers = markers_in(data)
     case = "A" if args.instruction_given or markers else ("B" if change else "C")
     result = {"note": note, "case": case, "dirty": bool(change), "status": change, "markers": markers,
               "instruction_given": args.instruction_given, "snapshot": None}
-    manifest, _ = read_snapshot(root, note)
-    if manifest is not None and commits_of(manifest):
-        return {**result, "commits": commits_of(manifest), "next_step": "land",
-                "reason": f"{note} is committed and not on origin yet; land it again"}
     if manifest is not None:
         manifest, entries = require_snapshot(root, note)
         late = bool(manifest["agent"]) and sha256(data) != manifest["agent"]
@@ -418,7 +473,7 @@ def cmd_edited(root, args):
                       "markers": markers_in(new_data), "sections": changed,
                       "broken_by_edit": broken_by_edit(now, head, note)})
     found.sort(key=lambda entry: (not entry["markers"], entry["note"]))  # notes with instructions first
-    return {"edited": found}
+    return {"edited": found, "unfinished": list(unfinished(root))}
 
 
 def frontmatter_block(data):
@@ -571,6 +626,84 @@ def cmd_repoint(root, args):
             "files": sorted(edits), "left": left}
 
 
+def destination(root, note, value):
+    """The path `value` names for the note, or a refusal that says why it cannot go there."""
+    scope = K.Snapshot(root).scope
+    name = value if "/" in value else (PurePosixPath(note).parent / value).as_posix()
+    name = name if name.casefold().endswith(".md") else name + ".md"
+    name = vault_relative(root, name)
+    why = refusal(scope, name)
+    if why:
+        raise Refused(why)
+    if scope.is_map(note) or scope.is_map(name):
+        raise Refused("a map is named by the vault's scope policy; rename it by hand")
+    if name == note:
+        raise Refused(f"{note} has that name already")
+    if name.casefold() == note.casefold():
+        raise Refused(f"{name} changes only the case of the name, which this filesystem does not tell apart")
+    corpus = K.Corpus(K.Snapshot(root))
+    stem = PurePosixPath(name).stem
+    taken = sorted(p for p in corpus.notes if p != note and PurePosixPath(p).stem.casefold() == stem.casefold())
+    if taken or K.safe_path(root, name).exists():
+        raise Refused(f"there is a note named {stem} already: {(taken or [name])[0]}")
+    if not is_folder(root, PurePosixPath(name).parent):
+        raise Refused(f"there is no folder {PurePosixPath(name).parent}; an update makes none")
+    if not K.FILENAME_RE.fullmatch(stem):
+        raise Refused(f"{stem} breaks the filename rule: Domain-Concept-Name in Train-Case")
+    broken = relink.broken_by_move(root, corpus, note, name)
+    if broken:
+        raise Refused(f"moving {note} would break its link to {', '.join(broken)}")
+    files, _ = relink.relink(corpus, note, name)
+    after = K.Corpus(Proposed(corpus.snapshot, {**files, note: None, name: files.get(note, K.read_file(root, note))}))
+    misled = relink.misled(corpus, after, note, name)
+    if misled:
+        raise Refused("the rename would lead elsewhere: " + "; ".join(
+            f"{link['from']}:{link['line']} {link['link']}" for link in misled), {"links": misled})
+    return name
+
+
+def is_folder(root, folder):
+    """Whether the vault has `folder` under exactly this name; a filesystem may take another case for the same."""
+    place = root
+    for part in folder.parts:
+        if not place.is_dir() or part not in {entry.name for entry in place.iterdir()}:
+            return False
+        place = place / part
+    return place.is_dir()
+
+
+def cmd_rename(root, args):
+    note, _ = note_of(root, args.note)
+    manifest, entries = require_snapshot(root, note)
+    manifest["rename"] = None if args.clear else destination(root, note, args.to)
+    write_snapshot(root, note, manifest, entries)
+    return {"note": note, "to": manifest["rename"]}
+
+
+def after_landing(root, note, manifest, changed):
+    """(`changed` with the rename carried out on top of it, the lines it rewrites). `changed` and the result
+    are {path: (bytes now or None, bytes then or None)}; nothing is written."""
+    new = manifest["rename"]
+    overlay = {path: then for path, (_, then) in changed.items()}
+    corpus = K.Corpus(Proposed(K.Snapshot(root), overlay))
+    files, lines = relink.relink(corpus, note, new)
+    for path, data in files.items():
+        changed[path] = (changed[path][0] if path in changed else K.read_file(root, path), data)
+    moved = changed.pop(note, None)
+    old = moved[0] if moved else K.read_file(root, note)
+    changed[note] = (old, None)
+    changed[new] = (None, moved[1] if moved else old)
+    return changed, lines
+
+
+def not_ours(root, manifest, lines):
+    """Why the links of a rename cannot be rewritten: a file that holds one, now or as committed, has an edit the
+    run did not make."""
+    committed = inbound_sites(K.Corpus(K.Snapshot(root, "head")), manifest["note"]) if manifest["rename"] else ()
+    return [f"{path} has uncommitted changes, which the rename would carry into the commit; commit or restore them"
+            for path in sorted({*(line["from"] for line in lines), *(path for path, _, _ in committed)} - set(manifest["files"])) if status_of(root, path)]
+
+
 def run_changes(root, note, manifest):
     """{path: changed lines against HEAD} of the files the run kept, the note left out, that it changed."""
     found = {path: changed_lines(head_bytes(root, path), K.read_file(root, path))
@@ -622,8 +755,9 @@ def offered(root, note, manifest):
     """The proposals as the gate shows them: `anchor` also says when a link in one stopped resolving."""
     if not manifest["proposals"]:
         return []
-    corpus = K.Corpus(K.Snapshot(root))
-    return [{**proposal, "anchor": dead_link(corpus, note, proposal) or proposal["anchor"]}
+    corpus, new = K.Corpus(K.Snapshot(root)), manifest["rename"]
+    return [{**proposal, "anchor": dead_link(corpus, note, proposal) or proposal["anchor"],
+             **({"lands_as": relink.renamed_line(corpus, proposal["path"], proposal["text"], note, new)} if new else {})}
             for proposal in proposals.shown(root, manifest["proposals"])]
 
 
@@ -641,17 +775,23 @@ def fingerprint(root, manifest):
     """One hash of what the review gate shows and a landing commits: every file of the run as it is now, and
     the proposals."""
     files = {path: sha256(K.read_file(root, path)) for path in manifest["files"]}
-    return sha256(json.dumps([files, manifest["proposals"]], sort_keys=True).encode("utf-8"))
+    shown = [files, manifest["proposals"]]
+    if manifest["rename"]:
+        shown += [manifest["rename"], after_landing(root, manifest["note"], manifest, {})[1]]
+    return sha256(json.dumps(shown, sort_keys=True).encode("utf-8"))
 
 
-def lint_of(root, note, paths):
+def lint_of(root, note, paths, changed):
     """The lint issues in the note and in what the run did to other notes: `new` marks one HEAD lacks, which
-    the ratchet hook refuses."""
-    now, head = K.Corpus(K.Snapshot(root)), K.Corpus(K.Snapshot(root, "head"))
-    known, broken = {K.issue_key(issue) for issue in head.issues()}, anchor_breaks(now, note)
+    the ratchet hook refuses. `changed` is after_landing's, empty without a rename."""
+    overlay = {path: then for path, (_, then) in changed.items()}
+    now, head = K.Corpus(Proposed(K.Snapshot(root), overlay)), K.Corpus(K.Snapshot(root, "head"))
+    moved = next((path for path, (now_, _) in changed.items() if now_ is None), note)
+    known = {K.issue_key({**issue, "path": moved if issue["path"] == note else issue["path"]}) for issue in head.issues()}
+    broken = anchor_breaks(now, moved)
     found = [{**{key: issue[key] for key in ("path", "rule", "detail", "fix")}, "new": K.issue_key(issue) not in known}
              for issue in now.issues()]
-    return [issue for issue in found if issue["path"] == note
+    return [issue for issue in found if issue["path"] == moved
             or issue["new"] and (issue["path"] in paths or (issue["path"], issue["detail"]) in broken)]
 
 
@@ -660,19 +800,30 @@ def cmd_review(root, args):
     manifest, entries = require_snapshot(root, note)
     data, found = K.read_file(root, note), kept(root, entries, manifest["files"][note])
     head, others = head_bytes(root, note), run_changes(root, note, manifest)
-    parsed, lint = K.Note.parse(note, data, scope), lint_of(root, note, others)
+    rename = manifest["rename"]
+    changed, relinked = after_landing(root, note, manifest, {}) if rename else ({}, [])
+    linked = sorted({line["from"] for line in relinked} - {note})
+    refused = []
+    if rename:
+        try:
+            destination(root, note, rename)
+        except Refused as e:
+            refused = [e.reason]
+    parsed, lint = K.Note.parse(note, data, scope), lint_of(root, note, {*others, *linked}, changed)
 
     def two_differences(path):
         before = kept(root, entries, manifest["files"][path])
         return {"typed": difference(head_bytes(root, path), before, "HEAD", "as the run found it"),
                 "changes": difference(before, K.read_file(root, path), "as the run found it", "now")}
 
-    lines = changed_lines(head, data) + sum(others.values())
+    moved = changed[rename][1] if rename else data
+    lines = changed_lines(head, moved) + sum(n for path, n in others.items() if path not in linked)
+    lines += sum(changed_lines(head_bytes(root, path), changed[path][1]) for path in linked)
     lines += sum(2 if "replace" in proposal else 1 for proposal in manifest["proposals"])
-    ahead = landing.plan(root, [note, *others, *(proposal["path"] for proposal in manifest["proposals"])])
+    ahead = landing.plan(root, sorted({note, *others, *linked, *(proposal["path"] for proposal in manifest["proposals"])}))
     current = {entries[name] for name in ("agent", *manifest["wrote"].values()) if name in entries}
     late = [t["difference"] for t in typed_during(root, note, manifest, entries) if t["since"] in current]
-    problems = unready(note, manifest, data) + [f"a new lint issue in {issue['path']}: {issue['rule']} {issue['detail']}"
+    problems = unready(note, manifest, data) + refused + not_ours(root, manifest, relinked) + [f"a new lint issue in {issue['path']}: {issue['rule']} {issue['detail']}"
                                                 for issue in lint if issue["new"]]
     return {"note": note, "profile": profile_of(scope, parsed), "tools": manifest["tools"],
             "typed": difference(head, found, "HEAD", "as the run found it"),
@@ -681,7 +832,10 @@ def cmd_review(root, args):
             "fingerprint": fingerprint(root, manifest), "proposals": offered(root, note, manifest), "budget": budget(parsed, scope), "lint": lint,
             "lines": lines, "limit": COMMIT_LINE_LIMIT, "over_limit": lines > COMMIT_LINE_LIMIT,
             "base": ahead["base"], "problems": [*problems, *ahead["problems"]],
-            "edit_problems": manifest["edit_problems"]}
+            "edit_problems": manifest["edit_problems"],
+            **({"rename": {"from": note, "to": rename, "links": relinked, "left": relink.left(
+                K.Corpus(Proposed(K.Snapshot(root), {path: then for path, (_, then) in changed.items()})), note, rename)}}
+               if rename else {})}
 
 
 # --- landing ------------------------------------------------------------------------------------------
@@ -694,20 +848,23 @@ def cmd_land(root, args):
 def land(root, args):
     note, _ = note_of(root, args.note)
     manifest, entries = require_snapshot(root, note, landing_it=True)
-    commits = commits_of(manifest)
+    if not commits_of(manifest):
+        take_out_lines(root, note, manifest, entries)  # may find that a killed landing did commit
+    commits, rename = commits_of(manifest), manifest["rename"]
 
     def record(made):
         manifest["landing"], manifest["adding"] = {"commits": made}, {}
         write_snapshot(root, note, manifest, entries)
 
     def keep(changed):
-        for number, (path, (old, _)) in enumerate(changed.items()):
-            entries[f"adding-{number}"] = keep_bytes(root, old)
-        manifest["adding"] = {path: [f"adding-{number}", sha256(new)] for number, (path, (_, new)) in enumerate(changed.items())}
+        manifest["adding"] = {}
+        for number, (path, (old, new)) in enumerate(sorted(changed.items())):
+            if old is not None:
+                entries[f"adding-{number}"] = keep_bytes(root, old)
+            manifest["adding"][path] = [None if old is None else f"adding-{number}", None if new is None else sha256(new)]
         write_snapshot(root, note, manifest, entries)
 
     if not commits:
-        take_out_lines(root, note, manifest, entries)
         # Before the commit, since one made behind origin would rebuild catalogs that origin rebuilt too, and
         # conflict; before the checks, since it takes a while and the user may type meanwhile.
         landing.step(root, "sync")
@@ -727,11 +884,22 @@ def land(root, args):
             why = dead_link(corpus, note, proposal)
             if why:
                 raise Refused(f"proposal {proposal['id']}: {why}")
+        also = None
+        if rename:
+            destination(root, note, rename)  # origin may have taken the name, or gained a link
+            blocked = not_ours(root, manifest, after_landing(root, note, manifest, {})[1])
+            if blocked:
+                raise Refused(blocked[0])
+
+            def also(changed):
+                return after_landing(root, note, manifest, changed)[0]
+
         paths = [*([note] if changed_lines(head_bytes(root, note), data) else []), *run_changes(root, note, manifest)]
-        if not paths and not ticked:
+        if not paths and not ticked and not rename:
             raise Refused(f"{note} and the files the run kept are as HEAD has them; nothing to land")
         commits = [proposals.commit(root, paths, ticked, message, (), args.allow_large,
-                                    ours=manifest["files"], keep=keep)]
+                                    ours=manifest["files"], keep=keep, also=also,
+                                    like=(lambda: mode_like(root, note, rename)) if rename else None)]
         record(commits)
     try:
         landed = landing.push(root, commits, "--direct")
@@ -739,14 +907,14 @@ def land(root, args):
         record(e.data.get("commits") or commits)  # a push that put them on a moved base gave them new ids
         raise
     git(root, "update-ref", "-d", snapshot_ref(note))
-    return {"note": note, **{key: landed[key] for key in ("base", "commits", "rebased", "level")}}
+    return {"note": rename or note, **{key: landed[key] for key in ("base", "commits", "rebased", "level")}}
 
 
 # --- the command line ------------------------------------------------------------------------------
 
 COMMANDS = {"resolve": cmd_resolve, "edited": cmd_edited, "state": cmd_state, "plan": cmd_plan,
             "snapshot": cmd_snapshot, "edit-check": cmd_edit_check, "links": cmd_links, "repoint": cmd_repoint,
-            "propose": cmd_propose, "review": cmd_review, "restore": cmd_restore, "land": cmd_land}
+            "propose": cmd_propose, "rename": cmd_rename, "review": cmd_review, "restore": cmd_restore, "land": cmd_land}
 
 
 def main(argv=None):
@@ -775,6 +943,11 @@ def main(argv=None):
     propose = sub.add_parser("propose")
     propose.add_argument("note")
     propose.add_argument("--file", required=True, help="a JSON list of proposals")
+    rename = sub.add_parser("rename")
+    rename.add_argument("note")
+    how = rename.add_mutually_exclusive_group(required=True)
+    how.add_argument("--to", metavar="PATH", help="the new path; a bare filename keeps the folder")
+    how.add_argument("--clear", action="store_true", help="keep the name the note has")
     r = sub.add_parser("restore")
     r.add_argument("note")
     r.add_argument("--force", action="store_true", help="put the snapshot back even over a later change")

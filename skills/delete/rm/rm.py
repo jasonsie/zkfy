@@ -28,7 +28,7 @@ checkout, never inferred from the current folder. Each subcommand prints one JSO
 also prints its reason on stderr.
 
 Exit codes: 0 ok · 1 usage, git or environment · 2 refused ("error" says why).
-Python 3.9+: the standard library, checkout.py, knowledge.py and reorg.py; git; agent-flow
+Python 3.9+: the standard library, checkout.py, knowledge.py and relink.py; git; agent-flow
 (`agent-flow land`, through landing.py) when landing.
 """
 from __future__ import annotations
@@ -45,26 +45,11 @@ PLUGIN = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scripts")]
 import checkout as C  # noqa: E402  (git, the note's path rules, the records' storage)
 import landing  # noqa: E402  (the landing's git steps, which agent-flow does)
-import reorg  # noqa: E402  (what a list line and a code span are)
+from relink import leads_to, link_target, links_in, with_links  # noqa: E402  (where a note's links are)
 
 K, Refused = C.K, C.Refused
 RECORD = "refs/note-delete"  # refs/note-delete/<id>: the commit of a delete that is not on origin yet
 NAVIGATION = re.compile(r"\s*(Before|Next):")
-
-
-class Proposed:
-    """A snapshot of the vault with `files` in place of what it holds; None stands for a deleted file."""
-
-    def __init__(self, snapshot, files):
-        self.snapshot, self.files = snapshot, files
-        self.root, self.scope = snapshot.root, snapshot.scope
-
-    def paths(self):
-        kept = set(self.snapshot.paths()) - set(self.files)
-        return sorted(kept | {path for path, data in self.files.items() if data is not None and self.scope.eligible(path)})
-
-    def read(self, name):
-        return self.files[name] if name in self.files else self.snapshot.read(name)
 
 
 # --- the note -------------------------------------------------------------------------------------------
@@ -102,33 +87,6 @@ def cmd_deleted(root, args):
 
 # --- the links to it ------------------------------------------------------------------------------------
 
-def link_target(match):
-    """The target a wiki or Markdown link's match names, anchor included."""
-    return match[1].partition("|")[0].strip() if match[0].endswith("]]") else unquote(match[1])
-
-
-def leads_to(note):
-    return lambda status, hits: hits == [note] and status in ("ok", "anchor")
-
-
-def links_in(corpus, path, wanted):
-    """[(line number, line, its links that `wanted(status, hits)` takes)]: prose and frontmatter, code left out."""
-    note, lines = corpus.notes[path], corpus.snapshot.read(path).decode("utf-8").splitlines()
-    first = note.lines[0][0] if note.lines else len(lines) + 1
-    prose = {number for number, _ in K.prose_lines(note.lines)}
-    found = []
-    for number, line in enumerate(lines, 1):
-        if number >= first and number not in prose:
-            continue
-        code = reorg.inline_code_spans(line) if number >= first else []
-        patterns = (K.WIKI, K.MDLINK) if number >= first else (K.WIKI,)
-        links = [m for pattern in patterns for m in pattern.finditer(line)
-                 if not any(a <= m.start() < b for a, b in code) and wanted(*corpus.resolve(link_target(m), path))]
-        if links:
-            found.append((number, line, sorted(links, key=lambda m: m.start())))
-    return found
-
-
 def words(match):
     """What a reader sees of a link; an embedded note shows no words of its own."""
     if not match[0].endswith("]]"):
@@ -137,12 +95,6 @@ def words(match):
     if match[0].startswith("!"):
         return ""
     return alias or PurePosixPath(name.rstrip("\\").partition("#")[0].strip()).name.removesuffix(".md")
-
-
-def with_links(line, links, text_of):
-    for match in reversed(links):
-        line = line[:match.start()] + text_of(match) + line[match.end():]
-    return line
 
 
 def link_name(corpus, note, other):
@@ -170,13 +122,13 @@ def pointed_at(corpus, note, other):
 def usual_outcome(line, links, frontmatter, has_children):
     """drop for a line that is there only for the link, unlink for one that says more."""
     if frontmatter:
-        return "drop" if NAVIGATION.match(line) or reorg.LIST.match(line) else "unlink"
+        return "drop" if NAVIGATION.match(line) or K.LIST.match(line) else "unlink"
     if has_children:
         return "unlink"
     if not with_links(line, links, lambda _: "").strip():
         return "drop"
     elsewhere = [m for pattern in (K.WIKI, K.MDLINK) for m in pattern.finditer(line) if not link_target(m).startswith("#")]
-    return "drop" if reorg.LIST.match(line) and len(elsewhere) == 1 else "unlink"
+    return "drop" if K.LIST.match(line) and len(elsewhere) == 1 else "unlink"
 
 
 def line_after(corpus, note, line, links, frontmatter, choice, value):
@@ -185,7 +137,7 @@ def line_after(corpus, note, line, links, frontmatter, choice, value):
         return value
     if choice == "repoint":
         return with_links(line, links, pointed_at(corpus, note, value))
-    if choice == "drop" and not (frontmatter and not reorg.LIST.match(line)):
+    if choice == "drop" and not (frontmatter and not K.LIST.match(line)):
         return None
     new = with_links(line, links, words if choice == "unlink" else lambda _: "")
     return new if new.strip() else None
@@ -249,7 +201,7 @@ def change_of(root, args):
     """(what the gate shows, {path: new bytes, or None when it goes}); nothing is written."""
     note, data = target(root, args.note)
     snapshot = K.Snapshot(root)
-    before = K.Corpus(Proposed(snapshot, {note: data}))  # the note included when the user deleted it already
+    before = K.Corpus(C.Proposed(snapshot, {note: data}))  # the note included when the user deleted it already
     choices, links, files = choices_of(root, before, note, args), [], {}
     for path in sorted(before.notes):
         found = [] if path == note else links_in(before, path, leads_to(note))
@@ -260,7 +212,7 @@ def change_of(root, args):
         for number, line, matches in found:
             below = lines[number] if number < len(lines) else ""
             indent = len(line) - len(line.lstrip())
-            children = bool(reorg.LIST.match(line) and below.strip() and len(below) - len(below.lstrip()) > indent)
+            children = bool(K.LIST.match(line) and below.strip() and len(below) - len(below.lstrip()) > indent)
             choice, value = choices.pop(len(links) + 1, None) or (usual_outcome(line, matches, number < body, children), None)
             if choice == "repoint" and value == path:
                 raise Refused(f"link {len(links) + 1} is in that note itself; it cannot lead to {value}")
@@ -274,7 +226,7 @@ def change_of(root, args):
         raise Refused(f"no link {', '.join(map(str, sorted(choices)))} to {note}; it has {len(links)}")
     images = images_of(root, note, data.decode("utf-8"))
     deletes = [note, *(images if args.images else [])]
-    after = K.Corpus(Proposed(snapshot, {**files, note: None}))
+    after = K.Corpus(C.Proposed(snapshot, {**files, note: None}))
     ambiguous = []
     for path in sorted(set(before.notes) - {note}):
         for _, _, matches in links_in(before, path, lambda status, hits: status == "ambiguous" and note in hits):

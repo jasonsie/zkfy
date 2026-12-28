@@ -10,7 +10,7 @@ Delegate to `zettelkasten-agent` with the brief below, and compare the values it
 - Add the values the text calls for, and drop those it no longer does.
 - Change only these three keys, and only those the note already has. No key is added or removed. `Date`,
   `Src`, `Link`, `Mode` and every other key stay as they are.
-- When its `domain` is not the note's top folder, say so in the report. A move is the `vault-reorg` skill's.
+- When its `domain` is not the note's top folder, say so in the report. Name a move in the report; the `mv` skill moves the note when asked.
 
 Its `related_notes` feed the links tool, when that runs too.
 

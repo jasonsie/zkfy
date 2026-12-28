@@ -46,7 +46,7 @@ archive tag and the merge.
 - An update no longer pushes other unpushed commits on the base branch. Push or drop them first.
 - `note_update.py land` reports `base`, `commits`, `rebased` and `level`. `branch`, `pushed`, `merged_via`
   and `small_commits` are gone.
-- `vault-reorg` still stages its files and commits by hand. Moving it here is open.
+- `vault-reorg` staged its files and committed by hand. It was removed on 2026-12-28.
 - Cloud sessions have no agent-flow and keep their own contract.
 
 ## Considered options

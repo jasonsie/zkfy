@@ -6,13 +6,13 @@ zkfy is a plugin for Claude Code, Codex, Pi and Antigravity that turns URLs, vid
 |---|---|
 | create (not in its folder yet) | `source-to-zk` (ingest), `clip-to-zk` (file a source verbatim), `notion-to-zk`, `query-to-note` (synthesize from existing notes), `zk-note` (the pipeline the others call), `note-land` (a new note's review gate: land it or discard it) |
 | read | `query` (answer from the vault) |
-| update | `mv` (change one note in place, with the tools the user names, and land it on main) |
+| update | `mv` (change, rename or move one note in place, with the tools the user names, and land it on main) |
 | delete | `rm` (delete one note and every link to it, landed on main) |
-| vault | `lint` (semantic health check), `index` (the catalog), `vault-reorg` (reorganize; not in its folder yet) |
+| vault | `lint` (semantic health check), `index` (the catalog) |
 
 **Skills sit in a folder per type** (`docs/ADR/0014-four-layers-and-short-names.md`). Claude Code and Antigravity find a type folder only because `.claude-plugin/plugin.json` and `.antigravity-plugin/plugin.json` list it under `skills`. A new skill goes into a type folder, never directly into `skills/`. Its name is short and does not repeat the type. Write "the `rm` skill" in text, never a bare `rm` or `mv`, which are shell commands too.
 
-**The other layers have their own folders.** `tools/<tool>/` holds what a run does to a note after its text, with the prompts and code that serve it. `git/` holds the plug into agent-flow. A script sits beside its skill, and `scripts/` keeps what every layer uses (`note_land.py`, `clip_note.py` and `reorg.py` still wait there for their skills to move). A script that needs another folder's module puts `git/`, `tools/links/` and `scripts/` on its search path, as the others do; a skill's script never imports another skill's.
+**The other layers have their own folders.** `tools/<tool>/` holds what a run does to a note after its text, with the prompts and code that serve it. `git/` holds the plug into agent-flow. A script sits beside its skill, and `scripts/` keeps what every layer uses (`note_land.py` and `clip_note.py` still wait there for their skills to move). A script that needs another folder's module puts `git/`, `tools/links/` and `scripts/` on its search path, as the others do; a skill's script never imports another skill's.
 
 Agent definitions live in `agents/` — read those files and the skills for specifics rather than relying on this document. The rules that keep the plugin loading in all four CLIs are agent-setup's `portable-plugin` skill; `tests/test_portable.py` checks them, and `agy plugin validate --strict` warns by design about `.mcp.json` and this file, which the other CLIs read.
 
@@ -56,7 +56,7 @@ The agents carry their own extraction and note-structure rules. Outside this rep
 - `rm`: its writes come only from `skills/delete/rm/rm.py`, after the user's approve, and land the same way; `agent-flow land` checks that the note, the files that link it and its images are inside the in-place paths (`docs/ADR/0011-deleting-a-note.md`).
 - Every skill that makes a new note (`zk-note`, `source-to-zk`, `clip-to-zk`, `notion-to-zk`, `query-to-note`) ends at `note-land`: the note stays uncommitted in the vault's primary checkout, which needs agent-flow's in-place paths to cover the note folders and `raw/*` when the vault's worktree flow is on; on the user's approve `scripts/note_land.py` commits them and lands them as a merged pull request through `agent-flow land` (`docs/ADR/0009-in-place-new-notes.md`). No worktree is made.
 
-**Git belongs to agent-flow.** A script here never commits, pushes, opens a pull request or moves a branch itself: `git/landing.py` calls `agent-flow land` for that, and zkfy keeps what only it knows (which files belong to a run, the proposals, the catalog check). Reading git, and keeping run records under `refs/note-land`, `refs/note-update` and `refs/note-delete`, stay here (`docs/ADR/0010-landing-through-agent-flow.md`). `vault-reorg` still commits by hand and is not moved yet. The tests use a stand-in for `agent-flow land`; when either side of that contract changes, run them against the real one too: `(cd tests && AGENT_FLOW_CHECKOUT=<checkout> python3 -B -m unittest test_note_land test_mv test_rm)`.
+**Git belongs to agent-flow.** A script here never commits, pushes, opens a pull request or moves a branch itself: `git/landing.py` calls `agent-flow land` for that, and zkfy keeps what only it knows (which files belong to a run, the proposals, the catalog check). Reading git, and keeping run records under `refs/note-land`, `refs/note-update` and `refs/note-delete`, stay here (`docs/ADR/0010-landing-through-agent-flow.md`). The tests use a stand-in for `agent-flow land`; when either side of that contract changes, run them against the real one too: `(cd tests && AGENT_FLOW_CHECKOUT=<checkout> python3 -B -m unittest test_note_land test_mv test_mv_rename test_rm)`.
 
 Two files are read as overrides when they exist, never required:
 
@@ -77,18 +77,7 @@ Do not infer a knowledge vault from the current project directory. The `vault-kn
 
 **Raw lifecycle exception.** `/source-to-zk` raw clips stay durable: its distilled notes need the raw clip beside them. `clip-to-zk` instead deletes the `raw/` capture it created, only after the new note passes verification and lint (ADR-0004). It touches only that run's files.
 
-## Reorganization (vault-reorg)
-
-- One concept, one note: merge only notes that explain the same concept; related notes get links, series stay.
-- A merge is a weave gated by a unit ledger (the preservation check), never append mode or pipeline re-synthesis.
-- Woven notes use the legacy profile (`### Abstract` / `### Content` / `### Links`, no `Mode`).
-- The survivor keeps the best-linked filename unless it misleads.
-- `apply` stages its own files and never commits without the user's yes.
-- The survey runs only inside the skill, never from `build`.
-- `raw/` is excluded.
-- The pass record lives in the vault's `docs/plans/`.
-
-See `docs/ADR/0005-reorganization-as-reviewed-weave.md`; the authoritative procedure is `skills/vault-reorg/SKILL.md`.
+No skill merges notes: a person moves the text into one note with the `mv` skill, then deletes the other with the `rm` skill.
 
 ## Spinoff candidates
 

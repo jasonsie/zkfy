@@ -154,6 +154,21 @@ def changed_lines(old, new):
                .get_opcodes() if op != "equal")
 
 
+class Proposed:
+    """A snapshot of the vault with `files` in place of what it holds; None stands for a deleted file."""
+
+    def __init__(self, snapshot, files):
+        self.snapshot, self.files = snapshot, files
+        self.root, self.scope = snapshot.root, snapshot.scope
+
+    def paths(self):
+        kept = set(self.snapshot.paths()) - set(self.files)
+        return sorted(kept | {path for path, data in self.files.items() if data is not None and self.scope.eligible(path)})
+
+    def read(self, name):
+        return self.files[name] if name in self.files else self.snapshot.read(name)
+
+
 # --- a record: a tree under a ref, holding a manifest and kept files --------------------------------------------
 
 def keep_bytes(root, data):
@@ -198,8 +213,9 @@ def read_snapshot(root, note):
       agent: the sha256 of the note as edit-check last saw it, kept as the entry `agent`, or None, and
       edit_problems: what it found;
       typed: what the user typed on top of those during the run (typed_during);
-      adding: {path: [entry, sha256]} of the notes a landing is writing ticked lines to (take_out_lines)."""
+      rename: the path the note lands at, or None;
+      adding: {path: [entry or None, sha256 or None]} of what a landing is writing (take_out_lines)."""
     manifest, entries = read_tree(root, snapshot_ref(note))
     if manifest is not None:  # a snapshot of an older version lacks the newer keys
-        manifest = {"tools": [], "proposals": [], "edit_problems": [], "wrote": {}, "typed": [], "adding": {}, **manifest}
+        manifest = {"tools": [], "proposals": [], "edit_problems": [], "wrote": {}, "typed": [], "adding": {}, "rename": None, **manifest}
     return manifest, entries

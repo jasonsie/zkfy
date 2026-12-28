@@ -13,11 +13,10 @@ import yaml
 
 ROOT = Path(__file__).parents[1]
 TYPES = {"read": ["query"], "update": ["mv"], "delete": ["rm"], "vault": ["index", "lint"]}
-UNSORTED = ["clip-to-zk", "note-land", "notion-to-zk", "query-to-note", "source-to-zk", "vault-reorg",
-            "zk-note"]  # each waits for the skill that replaces it; a new skill goes in a type folder
+UNSORTED = ["clip-to-zk", "note-land", "notion-to-zk", "query-to-note", "source-to-zk", "zk-note"]  # each waits for the skill that replaces it; a new skill goes in a type folder
 MOVED = ["note_update.py", "note_delete.py", "scripts/landing.py", "scripts/checkout.py", "scripts/proposals.py",
          "knowledge-hook.py", "validate-zk-structure", "signal-index-update"]
-GONE = ["note-update", "note-delete", "vault-lint", "vault-index", "terminal-colors", "x-learn-study-sop"]
+GONE = ["note-update", "note-delete", "vault-lint", "vault-index", "terminal-colors", "x-learn-study-sop", "vault-reorg"]
 SKILLS = sorted(ROOT.glob("skills/**/SKILL.md"))
 TEXTS = [f for folder in ("skills", "agents", "tools", "git") for f in sorted((ROOT / folder).rglob("*.md"))]
 LIMIT = 24000  # Antigravity reads only the first 24000 bytes of a skill or agent file
@@ -86,7 +85,7 @@ class PortableTest(unittest.TestCase):
                                 if f.is_file() and f.suffix != ".pyc") for folder in ("tools", "git")}
         self.assertEqual(found, {
             "tools": ["diagram/ascii.md", "diagram/diagram.md", "diagram/draw.md", "links/backlinks.md", "links/links.md",
-                      "links/proposals.py", "lint/lint.md", "metadata/discover.md", "metadata/metadata.md"],
+                      "links/proposals.py", "links/relink.py", "lint/lint.md", "metadata/discover.md", "metadata/metadata.md"],
             "git": ["checkout.py", "landing.py", "message.md"]})
 
     def test_what_a_subagent_reads_is_no_agent_and_fits(self):

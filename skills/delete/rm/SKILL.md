@@ -35,7 +35,7 @@ Rules for the whole run:
 - **`ND land` runs only after the user's approve** in this conversation, for the change the gate showed.
 - **One note per run.** Asked to delete several, run them one after the other, each with its own gate.
 - **Not for these:** a new note that has not landed (`note-land` discards it), a map, two notes that say the
-  same thing (`vault-reorg` merges them).
+  same thing (first move the text into one with the `mv` skill, then delete the other here).
 
 **Stop.** An `ND` exit of 1 or 2 ends the run, unless a step below says what to do with it. Report the step,
 the last error line and one proposed fix. Let the hooks and checks run as they are.

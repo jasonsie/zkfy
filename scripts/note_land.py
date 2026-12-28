@@ -57,6 +57,7 @@ import time
 
 PLUGIN = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scripts")]
+import attempt  # noqa: E402  (whether a killed landing made its commit)
 import checkout as C  # noqa: E402  (git, paths and the record's storage)
 import landing  # noqa: E402  (the landing's git steps, which agent-flow does)
 import proposals  # noqa: E402  (the lines a run would add to existing notes)
@@ -79,11 +80,41 @@ def record_ref(slug):
 
 def read_run(root, slug):
     """(manifest, {entry: blob id}) of a pending run. The manifest is {slug, opened, note, files:
-    {path: {entry, sha256, user?}}, proposals, landing}."""
+    {path: {entry, sha256, user?}}, proposals, landing, adding, attempt}; the last two are what a landing is doing."""
     manifest, entries = C.read_tree(root, record_ref(slug))
     if manifest is None:
         raise Refused(f"no run named {slug} is pending")
+    return {"adding": {}, "attempt": None, **manifest}, entries  # a run of an older version lacks the two
+
+
+def settled(root, slug):
+    """The run, after a landing of it that was killed is finished or undone."""
+    manifest, entries = read_run(root, slug)
+    if manifest["adding"] or manifest["attempt"]:
+        with landing.one_at_a_time(root):
+            manifest, entries = read_run(root, slug)
+            settle(root, manifest, entries)
     return manifest, entries
+
+
+def settle(root, manifest, entries):
+    if manifest["adding"] or manifest["attempt"]:
+        made = proposals.settle(root, manifest, entries, manifest["files"])
+        if made:
+            manifest["landing"].update(commit=made["commit"], edits=made["edits"])
+        write_run(root, manifest, entries)
+
+
+def progress_of(root, manifest):
+    """The run's landing, with the commit a killed one made; nothing is changed, since a landing may be running."""
+    progress = manifest["landing"]
+    if manifest["attempt"] and not progress.get("commit"):
+        try:
+            made = attempt.find(root, manifest["attempt"])
+        except Refused:
+            made = None
+        return {**progress, "commit": made} if made else progress
+    return progress
 
 
 def write_run(root, manifest, entries):
@@ -157,13 +188,13 @@ def cmd_open(root, args):
     if C.read_tree(root, ref)[0] is not None:
         raise Refused(f"a run named {args.slug} is pending already: land it, discard it, or pick another name")
     manifest = {"slug": args.slug, "opened": int(time.time()), "note": None, "files": {}, "proposals": [],
-                "landing": {}}
+                "landing": {}, "adding": {}, "attempt": None}
     write_run(root, manifest, {})
     return {"slug": args.slug, "ref": ref}
 
 
 def cmd_track(root, args):
-    manifest, entries = read_run(root, args.slug)
+    manifest, entries = settled(root, args.slug)
     if manifest["landing"].get("commit"):
         raise Refused(f"{args.slug} is committed already; finish its landing")
     paths = list(dict.fromkeys(path for value in args.paths for path in created_paths(root, value)))
@@ -185,7 +216,8 @@ def cmd_track(root, args):
 
 
 def cmd_forget(root, args):
-    manifest, entries = read_run(root, args.slug)
+    manifest, entries = settled(root, args.slug)
+    uncommitted(manifest)
     paths = recorded(root, manifest, args.paths)
     drop(manifest, entries, paths)
     write_run(root, manifest, entries)
@@ -194,7 +226,7 @@ def cmd_forget(root, args):
 
 def summary(root, slug):
     manifest, _ = read_run(root, slug)
-    progress = manifest["landing"]
+    progress = progress_of(root, manifest)
     return {"slug": slug, "note": manifest["note"], "opened": manifest["opened"], "stage": stage_of(progress),
             "files": {path: state_of(root, path, entry) for path, entry in sorted(manifest["files"].items())},
             **{key: progress[key] for key in ("branch", "pr") if progress.get(key)}}
@@ -213,15 +245,26 @@ def uncommitted(manifest):
 
 
 def cmd_propose(root, args):
-    manifest, entries = read_run(root, args.slug)
+    manifest, entries = settled(root, args.slug)
     uncommitted(manifest)
     found = proposals.read(root, args.file)
     for proposal in found:
         if "replace" in proposal:
             raise Refused(f"proposal {proposal['id']}: a new note adds a line; it replaces none")
+    if manifest["note"]:
+        fit(root, manifest["note"], found)
     manifest["proposals"] = found
     write_run(root, manifest, entries)
     return {"slug": args.slug, "proposals": proposals.shown(root, manifest["proposals"])}
+
+
+def fit(root, note, found):
+    """Refuse a line in the wrong file, or one the vault's hook would refuse after the user's approve."""
+    corpus = K.Corpus(K.Snapshot(root)) if found else None
+    for proposal in found:
+        why = proposals.misplaced(corpus.scope, note, proposal) or proposals.dead_link(corpus, note, proposal)
+        if why:
+            raise Refused(f"proposal {proposal['id']}: {why}")
 
 
 # --- the review gate's data, and discard --------------------------------------------------------------
@@ -241,12 +284,12 @@ def cmd_plan(root, args):
             files[path] = {"state": state, "lines": 0 if state == "missing" else lines_of(K.read_file(root, path))}
         note = manifest["note"]
         total = sum(f["lines"] for f in files.values()) + len(manifest["proposals"])
-        found.append({"slug": slug, "note": note, "stage": stage_of(manifest["landing"]), "files": files,
+        found.append({"slug": slug, "note": note, "stage": stage_of(progress_of(root, manifest)), "files": files,
                       "note_sha256": C.sha256(K.read_file(root, note)) if note and files[note]["state"] != "missing"
                       else None,
                       "proposals": proposals.shown(root, manifest["proposals"]),
                       "lines": total, "limit": C.COMMIT_LINE_LIMIT, "over_limit": total > C.COMMIT_LINE_LIMIT})
-    progress = [read_run(root, run["slug"])[0]["landing"] for run in found]
+    progress = [progress_of(root, read_run(root, run["slug"])[0]) for run in found]
     paths = [path for run in found for path, file in run["files"].items() if file["state"] != "missing"]
     paths += [proposal["path"] for run in found for proposal in run["proposals"]]
     return {"runs": found, **landing.plan(root, paths, own=[p["commit"] for p in progress if p.get("commit")],
@@ -254,7 +297,7 @@ def cmd_plan(root, args):
 
 
 def cmd_discard(root, args):
-    manifest, entries = read_run(root, args.slug)
+    manifest, entries = settled(root, args.slug)
     uncommitted(manifest)
     named = recorded(root, manifest, args.only or args.keep or ())
     doomed = named if args.only else sorted(path for path, entry in manifest["files"].items()
@@ -305,8 +348,13 @@ def ready(root, manifest, entries, seen):
 
 
 def commit_run(root, manifest, entries, edits, message, own, allow_large):
-    commit = proposals.commit(root, manifest["files"], edits, message, own, allow_large)
+    def keep(changed, tried):
+        proposals.remember(root, manifest, entries, changed, tried)
+        write_run(root, manifest, entries)
+
+    commit = proposals.commit(root, manifest["files"], edits, message, own, allow_large, keep=keep)
     manifest["landing"].update(commit=commit, edits=[p["id"] for p in edits])
+    manifest["adding"], manifest["attempt"] = {}, None
     write_run(root, manifest, entries)
 
 
@@ -329,7 +377,12 @@ def land(root, args):
     messages = {slug: Path(file).resolve(strict=True) for slug, file in args.run}
     edits, seen = dict(args.edits or ()), dict(args.seen or ())
     loaded = {slug: read_run(root, slug) for slug in slugs}
+    for manifest, entries in loaded.values():
+        settle(root, manifest, entries)
     progress = {slug: manifest["landing"] for slug, (manifest, _) in loaded.items()}
+    for made in progress.values():
+        if made.get("commit"):
+            made["commit"] = attempt.followed(root, made["commit"])
     todo = [slug for slug in slugs if not progress[slug].get("commit")]
     history = C.out(root, "rev-list", "--reverse", "HEAD").split() if len(todo) < len(slugs) else []
     order = sorted(set(slugs) - set(todo), key=lambda slug: history.index(progress[slug]["commit"]))
@@ -338,6 +391,7 @@ def land(root, args):
     ticked = {slug: proposals.chosen(loaded[slug][0]["proposals"], edits.get(slug)) for slug in todo}
     for slug in todo:
         ready(root, *loaded[slug], seen.get(slug))
+        fit(root, loaded[slug][0]["note"], ticked[slug])
         proposals.with_edits(root, ticked[slug])
     for slug in todo:
         commit_run(root, *loaded[slug], ticked[slug], messages[slug], [progress[s]["commit"] for s in order], args.allow_large)

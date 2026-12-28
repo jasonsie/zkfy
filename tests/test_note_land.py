@@ -13,6 +13,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).parent))
 import agent_flow  # noqa: E402
+from vault_case import kill_in  # noqa: E402
 
 SCRIPT = Path(__file__).parents[1] / "scripts" / "note_land.py"
 NOTE, SOURCE = "111.cs/CS-New-Note.md", "raw/New Source.md"
@@ -176,11 +177,14 @@ class NoteLandTest(unittest.TestCase):
         return str(path)
 
     def test_propose_stores_edits_and_writes_none(self):
+        held = "- see [[CS-New-Note]]"
+        self.put(MAP, FILES[MAP] + held + "\n")
+        self.git(self.vault, "commit", "-qnam", "a line that is there already")
         self.draft()
         links = {"path": HARNESS, "kind": "backlink", "heading": "### Links", "text": "- [[CS-New-Note]]"}
         line = {"path": MAP, "kind": "map", "after": "- [[CS-Harness]]", "text": "- [[CS-New-Note]]"}
         lost = {**line, "after": "- [[CS-Gone]]"}
-        there = {**line, "text": "- [[CS-Harness]]"}
+        there = {**line, "text": held}
         found = self.ok("propose", "new-note", "--file", self.propose("new-note", links, line, lost, there))
         self.assertEqual([(p["id"], p["anchor"]) for p in found["proposals"][:2]], [(1, "ready"), (2, "ready")])
         self.assertIn("0 times, not once", found["proposals"][2]["anchor"])
@@ -330,7 +334,7 @@ class NoteLandTest(unittest.TestCase):
         self.hook(self.vault / ".git", "pre-commit", "echo x > stray.txt; git add stray.txt")
         stop = self.refused(*self.land(), why="stray.txt")
         self.assertEqual((len(stop["commits"]), self.calls("agent-flow land push")), (1, []))
-        self.refused(*self.land(), why="origin lacks")
+        self.refused(*self.land(), why="stray.txt")
 
     def test_a_commit_that_lacks_a_file_is_reported_as_made(self):
         self.draft()
@@ -467,6 +471,107 @@ class NoteLandTest(unittest.TestCase):
         self.assertNotEqual(first, second)
         hook.unlink()
         self.assertEqual(self.ok(*self.land())["commits"], second)
+
+    # --- a landing killed halfway ---
+
+    def killed(self, hook, *land, where=None):
+        command = [sys.executable, "-B", str(SCRIPT), "--vault", str(self.vault), *land]
+        self.assertEqual(kill_in(where or self.vault / ".git", hook, command, self.env), -9)
+
+    def staged(self):
+        return self.git(self.vault, "diff", "--cached", "--name-only")
+
+    def test_a_landing_killed_before_its_commit_can_be_dropped(self):
+        for edits in ("none", "all"):
+            with self.subTest(edits=edits):
+                self.draft()
+                self.with_proposals()
+                before = (self.vault / HARNESS).read_bytes(), (self.vault / MAP).read_bytes()
+                self.killed("pre-commit", *self.land("--edits", "new-note", edits))
+                self.assertEqual(self.run_of("new-note")["stage"], "drafted")
+                self.ok("discard", "new-note")
+                self.assertEqual(((self.vault / HARNESS).read_bytes(), (self.vault / MAP).read_bytes()), before)
+                self.assertEqual((self.staged(), self.git(self.vault, "status", "--porcelain")), ("", ""))
+
+    def test_a_landing_killed_before_its_commit_can_be_run_again(self):
+        self.draft()
+        self.with_proposals()
+        self.killed("pre-commit", *self.land("--edits", "new-note", "all"))
+        self.ok(*self.land("--edits", "new-note", "1"))
+        self.assertIn("[[CS-New-Note]]", (self.vault / HARNESS).read_text())
+        self.assertNotIn("[[CS-New-Note]]", (self.vault / MAP).read_text())
+        self.assertEqual(self.git(self.vault, "status", "--porcelain"), "")
+
+    def test_a_landing_killed_after_its_commit_is_finished_and_never_dropped(self):
+        for edits in ("none", "all"):
+            with self.subTest(edits=edits):
+                self.draft("run-" + edits, f"111.cs/CS-{edits.title()}-Note.md", f"raw/{edits}.md")
+                land = self.land(slug="run-" + edits)
+                if edits == "all":
+                    self.ok("propose", "run-all", "--file", self.propose("run-all", {
+                        "path": HARNESS, "kind": "backlink", "heading": "### Links", "text": "- [[CS-All-Note]]"}))
+                    land = (*land, "--edits", "run-all", "all")
+                self.killed("post-commit", *land)
+                made = self.git(self.vault, "rev-parse", "HEAD")
+                self.assertEqual(self.run_of("run-" + edits)["stage"], "committed")
+                self.refused("discard", "run-" + edits, why="committed already")
+                self.assertTrue((self.vault / f"raw/{edits}.md").is_file())
+                self.assertEqual(self.ok(*land)["commits"], [made])
+
+    def test_the_second_of_two_runs_killed_after_its_commit_is_found(self):
+        self.draft()
+        self.draft("other", OTHER, "raw/Other.md")
+        both = ("land", "--run", "new-note", self.message(), "--run", "other", self.message("docs(tools): add Other"),
+                "--title", "docs: two notes", "--body-file", self.message("body"))
+        self.hook(self.vault / ".git", "commit-msg", 'grep -q "add Other" "$1" && exit 1; exit 0')
+        self.refused(*both)
+        (self.vault / ".git/hooks/commit-msg").unlink()
+        self.killed("post-commit", *both)
+        self.assertEqual([r["stage"] for r in self.ok("pending")["runs"]], ["committed", "committed"])
+        self.assertEqual(len(self.ok(*both)["commits"]), 2)
+
+    def test_a_landing_killed_while_it_pushes_on_a_moved_base_is_finished(self):
+        self.draft()
+        hook = self.hook(self.origin, "pre-receive")
+        first = self.refused(*self.land(), why="origin refused")["commits"]
+        hook.unlink()
+        self.origin_moves()
+        self.killed("pre-receive", *self.land(), where=self.origin)
+        self.assertNotEqual(self.git(self.vault, "rev-parse", "HEAD"), first[0])
+        self.assertEqual(self.ok(*self.land())["commits"], [self.git(self.vault, "log", "-1", "--format=%H", "--", NOTE)])
+
+    def test_a_commit_that_holds_the_note_and_more_stops_the_run(self):
+        self.draft()
+        self.killed("pre-commit", *self.land())
+        self.put("docs/more.md", "x\n")
+        self.git(self.vault, "add", "-A")
+        self.git(self.vault, "commit", "-qnm", "everything at once")
+        self.refused("discard", "new-note", why="docs/more.md")
+        self.assertTrue((self.vault / NOTE).is_file())
+
+    def test_a_run_of_an_older_version_still_lands(self):
+        self.draft()
+        ref = "refs/note-land/new-note"
+        manifest = json.loads(self.git(self.vault, "cat-file", "blob", f"{ref}:manifest.json"))
+        self.assertLessEqual({"adding", "attempt"}, set(manifest))
+        for key in ("adding", "attempt"):
+            del manifest[key]
+        old = self.base / "manifest.json"
+        old.write_text(json.dumps(manifest))
+        blob = self.git(self.vault, "hash-object", "-w", str(old))
+        rows = [r for r in self.git(self.vault, "ls-tree", ref).splitlines() if not r.endswith("manifest.json")]
+        tree = subprocess.run(["git", "-C", str(self.vault), "mktree"], input="\n".join([*rows, f"100644 blob {blob}\tmanifest.json"]) + "\n",
+                              stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
+        self.git(self.vault, "update-ref", ref, tree)
+        self.ok(*self.land())
+
+    def test_propose_refuses_a_line_that_would_not_link_the_note(self):
+        self.draft()
+        def lines(**more):
+            return self.propose("new-note", {"path": HARNESS, "kind": "backlink", "heading": "### Links", "text": "- [[CS-New-Note]]", **more})
+        self.refused("propose", "new-note", "--file", lines(text="- [[CS-No-Such-Note]]"), why="does not resolve")
+        self.refused("propose", "new-note", "--file", lines(text="- [[CS-Harness]]"), why="does not link")
+        self.refused("propose", "new-note", "--file", lines(kind="map"), why="is not a map")
 
     def test_runs_named_in_another_order_on_the_next_try_still_land(self):
         self.draft()

@@ -66,7 +66,7 @@ The skills are being sorted by what they do to a note. The graph shows the targe
 
 Four more roles live with the shared tools in `tools/`. They are not plugin agents. A general subagent reads the file and does the work; in a CLI without subagents, the session does.
 
-- **diagram-agent** (`tools/diagram/draw.md`): Draws a note's diagram (Image > ASCII > Mermaid > Structural Bullets)
+- **diagram-agent** (`tools/diagram/draw.md`): Draws a note's diagram (a source picture, else ASCII or a drawn picture as fits, else Mermaid or bullets)
 - **ascii-diagram-agent** (`tools/diagram/ascii.md`): ASCII diagram generation
 - **zettelkasten-agent** (`tools/metadata/discover.md`): Discover layer — atomic concept identification, domain selection, metadata classification (Categories/Sub-Categories/Aliases/tags), related-notes discovery
 - **cross-pollinator-agent** (`tools/links/backlinks.md`): Knowledge graph enrichment — proposes backlinks to existing related notes (dry run), flags contradictions
@@ -437,8 +437,10 @@ zkfy/
 │   │   └── lint.md              # The lint tool
 │   ├── diagram/
 │   │   ├── diagram.md           # The diagram tool
-│   │   ├── draw.md              # Diagram rendering (Image > ASCII > Mermaid > Structural Bullets)
-│   │   └── ascii.md             # ASCII diagram generation
+│   │   ├── draw.md              # Diagram rendering (a source picture, else ASCII or a drawn picture as fits, else Mermaid or bullets)
+│   │   ├── ascii.md             # ASCII diagram generation
+│   │   ├── picture.md           # A drawn picture, with the diagram-design skill
+│   │   └── picture.py           # Checks the drawn SVG and puts it into raw/assets/<note>/
 │   └── metadata/
 │       ├── metadata.md          # The metadata tool
 │       └── discover.md          # Discover layer

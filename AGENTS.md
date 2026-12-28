@@ -166,4 +166,4 @@ Count is **Chinese characters + English words**. The following are **excluded** 
 
 ## Diagrams
 
-Default to Image, then ASCII (`tools/diagram/ascii.md`) if that fails, resort to Mermaid, and if all three fail fall back to **Structural Bullets** (≤ 5 component lines under `### Map`). The priority order is **Image > ASCII > Mermaid > Structural Bullets** and applies even for Obsidian targets — `tools/diagram/draw.md` must honor this order, not its own legacy "use Mermaid for Obsidian" rule.
+The priority order is **source picture, then ASCII or a drawn picture (equal; the model picks), then Mermaid, then Structural Bullets** (≤ 5 component lines under `### Map`). ASCII is `tools/diagram/ascii.md`, a drawn picture is `tools/diagram/picture.md`. `tools/diagram/draw.md` holds the choice. A drawn picture needs the `diagram-design` skill; without it the choice is ASCII. `tools/diagram/picture.py` puts the file into `raw/assets/<note>/`, and it lands in the note's own commit.

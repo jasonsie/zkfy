@@ -93,8 +93,8 @@ Source File
            ▼
 ┌────────────────────────────────┐
 │  diagram-agent                 │  Render utility
-│  (Image > ASCII > Mermaid >    │
-│   Structural Bullets)          │
+│  (source picture, ASCII or     │
+│   picture, Mermaid, Bullets)   │
 │                                │
 │  → rendered_diagram_block      │
 └──────────┬─────────────────────┘
@@ -232,12 +232,14 @@ description: <conceptual_artifact.mental_model.description>
 source_image: <conceptual_artifact.mental_model.source_image>  # currently always null
 context: <one_line_definition + concept name, for context-aware rendering>
 
-Honor the CLAUDE.md priority chain: Image > ASCII > Mermaid > Structural Bullets.
+Honor the CLAUDE.md priority chain: source picture, then ASCII or a drawn picture (equal; the model picks), then Mermaid, then Structural Bullets.
 
 Return:
 - rendered_diagram_block: the exact markdown block to drop under ### Map
   (an image embed, a fenced ASCII block, a fenced Mermaid block, or a Structural
-  Bullets list)"
+  Bullets list)
+- kind and why: what you picked, and one sentence on why
+- picture_file: only for a drawn picture; its path, outside the vault"
 ```
 
 Structural Bullets is the guaranteed floor — diagram-agent should always succeed. If
@@ -303,6 +305,19 @@ not lost — the user can re-run from Step 5 once the formatter issue is resolve
 
 Record the note in the run: `NL track <slug> "<note path>" --note`.
 
+When Step 4 gave a `picture_file`, put it into the vault and record it too, so that it lands with the note or goes
+with a discard:
+
+```bash
+python3 -B <zkfy-root>/tools/diagram/picture.py --vault "<vault_root>" --note "<note path>" --file "<picture_file>"
+```
+
+- `NL track <slug> <picture>`, with the `picture` it prints.
+- A name that is taken gets a number. When the `embed` it prints is not the one in the note, put it in and run
+  `NL track <slug> "<note path>" --note` again.
+- **Asked for the other kind at the gate:** first drop the picture the run made, `NL discard <slug> --only <picture>`,
+  or it would land too. Then draw again, change the note and track both.
+
 ### Step 6: Cross-Pollinate
 
 Delegate to `cross-pollinator-agent` to propose backlinks in existing related notes
@@ -354,6 +369,7 @@ lists both atom-spinoffs and thesis-overflow spinoffs together):
 ✅ Zettelkasten note written, uncommitted — run <slug> awaits review
 📄 Location: <domain>/<filename>.md
 🧬 Mode: <atom | thesis>
+🗺️ Diagram: <kind> — <why>
 🔗 Backlinks: <N> notes linked
 📑 Proposed MOC entries: <MOC path + line>            # stored in the run, not written
 🔄 Proposed cross-updates: <N> existing notes         # stored in the run, not written
@@ -375,7 +391,7 @@ The pipeline produces:
     optional `### 附錄`.
   The mode is written to frontmatter as `Mode: atom | thesis` by the formatter.
 - **Rendered diagram** composed into the `### Map` section. Modality chosen
-  per the Image > ASCII > Mermaid > Structural Bullets priority chain.
+  per the priority chain: source picture, then ASCII or a drawn picture (equal; the model picks), then Mermaid, then Structural Bullets.
 - **Spinoff candidates** listed in the final report only (atom-mode atom-spinoffs and
   thesis-mode chapter-overflow spinoffs together; only `rationale` distinguishes them).
   Nothing is written to a file.

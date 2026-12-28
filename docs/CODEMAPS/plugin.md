@@ -83,7 +83,7 @@ Four more files in `tools/` hold roles of the pipeline. They are not plugin agen
 
 | Role | File | Purpose | Key I/O |
 |------|------|---------|---------|
-| `diagram-agent` | `tools/diagram/draw.md` | Diagrams: Image > ASCII > Mermaid > Structural Bullets | modality hint --> diagram block |
+| `diagram-agent` | `tools/diagram/draw.md` | Diagrams: a source picture, else ASCII or a drawn picture as fits, else Mermaid or bullets | modality hint --> diagram block |
 | `ascii-diagram-agent` | `tools/diagram/ascii.md` | ASCII diagrams for plain-text | concept --> ASCII art |
 | `zettelkasten-agent` | `tools/metadata/discover.md` | Discover layer | source markdown --> analysis (concept, domain, metadata, links) |
 | `cross-pollinator-agent` | `tools/links/backlinks.md` | Knowledge graph enrichment | new note + candidates --> proposed backlinks (dry run); applied only after user approval |
@@ -165,7 +165,7 @@ zkfy/
   tools/                         # Shared tools, one folder each
     links/                       # links.md, backlinks.md, proposals.py, relink.py
     lint/                        # lint.md
-    diagram/                     # diagram.md, draw.md, ascii.md
+    diagram/                     # diagram.md, draw.md, ascii.md, picture.md, picture.py
     metadata/                    # metadata.md, discover.md
   git/                           # checkout.py, landing.py, message.md (a landing's commit message)
   scripts/                       # knowledge.py, needs.py, note_land.py, clip_note.py

@@ -32,6 +32,8 @@ primary checkout, reviewed in the user's editor, then committed and pushed to th
                                      section), after (insert below that exact line) or, on a map, replace
                                      (that exact line, whose links the new one keeps). Each line links the
                                      note, and every link in it resolves. Nothing is written
+  picture NOTE --file SVG | --clear  copy a picture drawn for the note into raw/assets/<note>/ and return its embed.
+                                     It lands in the note's commit, and goes when the run is dropped
   rename NOTE --to PATH | --clear    hold a new name or folder for the note; a bare filename keeps its folder.
                                      Nothing is renamed until the landing. Refuses a name that is taken or
                                      breaks the naming rule, a folder that is not there, and a move that would
@@ -56,7 +58,8 @@ JSON object on stdout; a stop also prints its reason on stderr (and a difference
 
 Exit codes: 0 ok · 1 usage, git or environment · 2 refused ("error" says why; a land refused after its
 commit says what it left) · 3 resolve found several notes ("candidates"; pick one by its path).
-Python 3.9+: the standard library, checkout.py, proposals.py, relink.py and knowledge.py (scope policy, eligible notes, search); git;
+Python 3.9+: the standard library, checkout.py, picture.py, proposals.py, relink.py and knowledge.py (scope policy, eligible
+notes, search); git;
 agent-flow (`agent-flow land`, through landing.py) when landing.
 """
 from __future__ import annotations
@@ -70,12 +73,13 @@ import sys
 from urllib.parse import quote, unquote
 
 PLUGIN = Path(__file__).resolve().parents[3]
-sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "scripts")]
+sys.path[:0] = [str(PLUGIN / folder) for folder in ("git", "tools/links", "tools/diagram", "scripts")]
 from checkout import (  # noqa: E402  (git, paths, atomic writes, the snapshot's storage)
     COMMIT_LINE_LIMIT, GitError, Proposed, blob, changed_lines, difference, git, head_bytes, keep_bytes, kept, note_path, out,
     primary, profile_of, read_snapshot, read_tree, refusal, sha256, SNAPSHOT, snapshot_ref, status_of, vault_relative, write_atomic, write_tree)
 import knowledge as K  # noqa: E402
 import landing  # noqa: E402  (the landing's git steps, which agent-flow does)
+import picture as pictures  # noqa: E402  (a picture drawn for the note)
 import proposals  # noqa: E402  (the lines a run would add to other notes)
 import relink  # noqa: E402  (a renamed note's links)
 
@@ -306,7 +310,7 @@ def take_out_lines(root, note, manifest, entries):
         undo = {path: (None if entry is None else kept(root, entries, entry), None)
                 for path, (entry, written) in adding.items() if now(path) == written != committed(path)}
         proposals.put_all(root, undo, 0, lambda: mode_like(root, note, manifest["rename"]))
-        unstage(root, {*adding, *manifest["files"]})
+        unstage(root, {*adding, *manifest["files"], *manifest["pictures"]})
     manifest["adding"] = {}
     write_snapshot(root, note, manifest, entries)
 
@@ -368,6 +372,7 @@ def cmd_restore(root, args):
         paths = ", ".join(dict.fromkeys(t["path"] for t in typed))
         raise Refused(f"you typed in {paths} during the run; putting the snapshot back would drop that. "
                       f"Nothing was touched", {"difference": "".join(t["difference"] for t in typed)})
+    drop_pictures(root, manifest, args.force)
     restored = []
     for path, name in sorted(manifest["files"].items()):
         old, target = kept(root, entries, name), K.safe_path(root, path)
@@ -626,6 +631,38 @@ def cmd_repoint(root, args):
             "files": sorted(edits), "left": left}
 
 
+def cmd_picture(root, args):
+    note, _ = note_of(root, args.note)
+    manifest, entries = require_snapshot(root, note)
+    if args.clear:
+        drop_pictures(root, manifest)
+        write_snapshot(root, note, manifest, entries)
+        return {"note": note, "picture": None}
+    data = pictures.read_svg(root, args.file)
+    path = pictures.place(root, note, args.file, manifest["pictures"])
+    drop_pictures(root, manifest)
+    manifest["pictures"] = {path: sha256(data)}
+    write_snapshot(root, note, manifest, entries)  # before the file is there, so that Stop always knows of it
+    pictures.write(root, path, data)
+    return {"note": note, "picture": path, "embed": pictures.embed(path)}
+
+
+def drop_pictures(root, manifest, force=False):
+    """Take the run's pictures out of the vault, unless somebody changed one since."""
+    changed = [path for path, was in manifest["pictures"].items() if picture_now(root, path) not in (was, None)]
+    if changed and not force:
+        raise Refused(f"{', '.join(changed)} was changed after the run placed it; dropping it would lose that. "
+                      f"Nothing was touched")
+    for path in manifest["pictures"]:
+        pictures.remove(root, path)
+    manifest["pictures"] = {}
+
+
+def picture_now(root, path):
+    target = K.safe_path(root, path)
+    return sha256(target.read_bytes()) if target.is_file() else None
+
+
 def destination(root, note, value):
     """The path `value` names for the note, or a refusal that says why it cannot go there."""
     scope = K.Snapshot(root).scope
@@ -761,13 +798,20 @@ def offered(root, note, manifest):
             for proposal in proposals.shown(root, manifest["proposals"])]
 
 
-def unready(note, manifest, data):
+def unready(root, note, manifest, data):
     """Why the note as it stands may not land, whatever the user says: a list, empty when it may."""
     left, why = markers_in(data), []
     if left:
         why.append(f"{left} `<r:` marker line(s) are left in {note}; none may land")
     if not manifest["agent"]:
         why.append(f"{note} has not been checked in this run; run edit-check, then show the review gate")
+    for path in manifest["pictures"]:
+        if picture_now(root, path) is None:
+            why.append(f"{path} is gone; draw it again, or run picture --clear")
+        elif not pictures.shows(data.decode("utf-8"), path):
+            why.append(f"{note} does not show {path}; put its embed in, or run picture --clear")
+        why += [f"{other} has the same name as {path}, and the note may show either; draw it again"
+                for other in pictures.namesakes(root, PurePosixPath(path).name) if other != path]
     return why
 
 
@@ -778,6 +822,8 @@ def fingerprint(root, manifest):
     shown = [files, manifest["proposals"]]
     if manifest["rename"]:
         shown += [manifest["rename"], after_landing(root, manifest["note"], manifest, {})[1]]
+    if manifest["pictures"]:
+        shown.append({path: picture_now(root, path) for path in manifest["pictures"]})
     return sha256(json.dumps(shown, sort_keys=True).encode("utf-8"))
 
 
@@ -820,10 +866,12 @@ def cmd_review(root, args):
     lines = changed_lines(head, moved) + sum(n for path, n in others.items() if path not in linked)
     lines += sum(changed_lines(head_bytes(root, path), changed[path][1]) for path in linked)
     lines += sum(2 if "replace" in proposal else 1 for proposal in manifest["proposals"])
-    ahead = landing.plan(root, sorted({note, *others, *linked, *(proposal["path"] for proposal in manifest["proposals"])}))
+    placed = [path for path in manifest["pictures"] if picture_now(root, path)]
+    lines += sum(changed_lines(b"", K.safe_path(root, path).read_bytes()) for path in placed)
+    ahead = landing.plan(root, sorted({note, *others, *linked, *placed, *(proposal["path"] for proposal in manifest["proposals"])}))
     current = {entries[name] for name in ("agent", *manifest["wrote"].values()) if name in entries}
     late = [t["difference"] for t in typed_during(root, note, manifest, entries) if t["since"] in current]
-    problems = unready(note, manifest, data) + refused + not_ours(root, manifest, relinked) + [f"a new lint issue in {issue['path']}: {issue['rule']} {issue['detail']}"
+    problems = unready(root, note, manifest, data) + refused + not_ours(root, manifest, relinked) + [f"a new lint issue in {issue['path']}: {issue['rule']} {issue['detail']}"
                                                 for issue in lint if issue["new"]]
     return {"note": note, "profile": profile_of(scope, parsed), "tools": manifest["tools"],
             "typed": difference(head, found, "HEAD", "as the run found it"),
@@ -832,7 +880,7 @@ def cmd_review(root, args):
             "fingerprint": fingerprint(root, manifest), "proposals": offered(root, note, manifest), "budget": budget(parsed, scope), "lint": lint,
             "lines": lines, "limit": COMMIT_LINE_LIMIT, "over_limit": lines > COMMIT_LINE_LIMIT,
             "base": ahead["base"], "problems": [*problems, *ahead["problems"]],
-            "edit_problems": manifest["edit_problems"],
+            "edit_problems": manifest["edit_problems"], "pictures": sorted(manifest["pictures"]),
             **({"rename": {"from": note, "to": rename, "links": relinked, "left": relink.left(
                 K.Corpus(Proposed(K.Snapshot(root), {path: then for path, (_, then) in changed.items()})), note, rename)}}
                if rename else {})}
@@ -869,7 +917,7 @@ def land(root, args):
         # conflict; before the checks, since it takes a while and the user may type meanwhile.
         landing.step(root, "sync")
         data = K.read_file(root, note)
-        why = unready(note, manifest, data)
+        why = unready(root, note, manifest, data)
         if why:
             raise Refused(why[0])
         if not (args.approved and args.message_file):
@@ -894,7 +942,7 @@ def land(root, args):
             def also(changed):
                 return after_landing(root, note, manifest, changed)[0]
 
-        paths = [*([note] if changed_lines(head_bytes(root, note), data) else []), *run_changes(root, note, manifest)]
+        paths = [*([note] if changed_lines(head_bytes(root, note), data) else []), *run_changes(root, note, manifest), *manifest["pictures"]]
         if not paths and not ticked and not rename:
             raise Refused(f"{note} and the files the run kept are as HEAD has them; nothing to land")
         commits = [proposals.commit(root, paths, ticked, message, (), args.allow_large,
@@ -914,7 +962,7 @@ def land(root, args):
 
 COMMANDS = {"resolve": cmd_resolve, "edited": cmd_edited, "state": cmd_state, "plan": cmd_plan,
             "snapshot": cmd_snapshot, "edit-check": cmd_edit_check, "links": cmd_links, "repoint": cmd_repoint,
-            "propose": cmd_propose, "rename": cmd_rename, "review": cmd_review, "restore": cmd_restore, "land": cmd_land}
+            "propose": cmd_propose, "picture": cmd_picture, "rename": cmd_rename, "review": cmd_review, "restore": cmd_restore, "land": cmd_land}
 
 
 def main(argv=None):
@@ -943,6 +991,11 @@ def main(argv=None):
     propose = sub.add_parser("propose")
     propose.add_argument("note")
     propose.add_argument("--file", required=True, help="a JSON list of proposals")
+    draw = sub.add_parser("picture")
+    draw.add_argument("note")
+    how = draw.add_mutually_exclusive_group(required=True)
+    how.add_argument("--file", help="the drawn SVG, outside the vault; it takes the place of an earlier one")
+    how.add_argument("--clear", action="store_true", help="take the run's picture out again")
     rename = sub.add_parser("rename")
     rename.add_argument("note")
     how = rename.add_mutually_exclusive_group(required=True)

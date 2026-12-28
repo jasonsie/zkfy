@@ -125,7 +125,10 @@ question in this step: the gate shows everything.
 1. **Instruction.** Carry out each marker on the block below it, then delete the marker line. Carry out the
    words in the arguments.
 2. **Tools.** Run each named tool as its file says, on the note as step 1 left it: metadata first, then
-   links, diagram and lint. Independent ones run side by side. A tool the profile does not allow is skipped
+   links, diagram and lint. Independent ones run side by side. A drawn picture goes into the vault by
+   `NU picture "<N>" --file <picture_file>`: put the `embed` it returns under the diagram heading, since a
+   name that is taken gets a number. A second one
+   takes the place of the first, and `--clear` takes it out. A tool the profile does not allow is skipped
    and named at the gate.
 3. **Limits**, for both:
    - Keep the user's own edits. Touch only what the instruction or a tool calls for; every other section
@@ -170,7 +173,8 @@ The user reads `<V>/<N>` in Obsidian. Run `NU review "<N>"` and show, in one gat
 - **Two differences**, leaving out an empty one: **your edit** (`typed`), what the user had typed before the
   run, and **this run** (`changes`). `changed_since_agent` not empty: the user typed during the run, and it
   lands too. Show it as a third.
-- **Tools:** what each one did, or why it was skipped. Then one line naming those that did not run, which
+- **Tools:** what each one did, or why it was skipped. For the diagram, its `kind` and `why`: the user may ask
+  for the other kind. Then one line naming those that did not run, which
   the user can still ask for here.
 - **Repointed links:** the files in `files`, with the number of links in each. The whole file lands, so show
   a file's `typed` difference when it has one: the user's own uncommitted edit there.

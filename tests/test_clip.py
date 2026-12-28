@@ -1,4 +1,4 @@
-"""Run: python3 -B -m unittest discover -s tests -p 'test_clip_note.py' -v"""
+"""Run: python3 -B -m unittest discover -s tests -p 'test_clip.py' -v"""
 import contextlib
 import datetime
 import hashlib
@@ -13,16 +13,16 @@ import unittest
 ROOT = Path(__file__).parents[1]
 
 
-def load(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / f"scripts/{name}.py")
+def load(path):
+    spec = importlib.util.spec_from_file_location(Path(path).stem, ROOT / path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
 
-k = load("knowledge")
-c = load("clip_note")
+k = load("scripts/knowledge.py")
+c = load("skills/create/clip/clip.py")
 
 CLIP_META = {"source": "https://neon.com/postgresql/index?utm_source=x", "title": "深入理解 Postgres 索引",
              "author": "[[Ann Lee]], [[Bo Chen]]", "published": "", "created": datetime.date(2026, 10, 23),
@@ -69,6 +69,19 @@ class AdaptTest(unittest.TestCase):
         meta, _ = c.adapt("video", {"title": "Talk", "url": "https://youtu.be/x", "channel": "Conf"}, DISCOVER,
                           today=datetime.date(2026, 11, 4))
         self.assertEqual((meta["Link"], meta["Aliases"][0], meta["Author"]), ("https://youtu.be/x", "Talk", ["Conf"]))
+
+    def test_facts_fill_in_what_the_capture_does_not_state(self):
+        facts = {"url": "https://notion.so/p", "title": "Page", "author": "Ann", "published": "2026-10-02", "type": "permanent"}
+        meta, _ = c.adapt("text", {}, DISCOVER, facts=facts)
+        self.assertEqual((meta["Link"], meta["Aliases"][0], meta["Author"], meta["Published"], meta["Type"]),
+                         ("https://notion.so/p", "Page", ["Ann"], "2026-10-02", "permanent"))
+        meta, _ = c.adapt("clip", {"source": "https://a.example/x", "title": "Own", "author": ""}, DISCOVER, facts=facts)
+        self.assertEqual((meta["Link"], meta["Aliases"][0], meta["Author"]), ("https://a.example/x", "Own", ["Ann"]))
+
+    def test_an_unknown_fact_or_type_is_refused(self):
+        for facts in ({"uri": "x"}, {"type": "fleeting"}, ["url"]):
+            with self.subTest(facts=facts), self.assertRaises(c.AdaptError):
+                c.adapt("text", {}, DISCOVER, facts=facts)
 
     def test_source_edits_are_recorded_last(self):
         # ADR-0007: an edit a tool made to the capture is named in Source-Edits, after every other key.
@@ -186,9 +199,7 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(self.note(), before)
         self.assertIn("body", out["error"])
 
-    def test_missing_or_altered_image_fails_verification(self):
-        (self.root / self.assets / "CS-Postgres-Index-Internals-02-chart.png").write_bytes(b"other")
-        self.assertEqual(self.fmt()[0], 2)
+    def test_a_missing_image_fails_verification(self):
         (self.root / self.assets / "CS-Postgres-Index-Internals-02-chart.png").unlink()
         self.assertEqual(self.fmt()[0], 2)
 
@@ -240,6 +251,18 @@ class FormatTest(unittest.TestCase):
         meta, body = c.split_frontmatter((self.root / "111.cs/CS-My-Notes.md").read_text(encoding="utf-8"))
         self.assertNotIn("Link", meta)
         self.assertTrue(body.startswith("Plain text with ![[local.png]] kept as is.\n"))
+
+    def test_facts_reach_the_note_and_its_duplicate_check(self):
+        self.put("raw/src-page.md", "A page.\n")
+        (self.root / "facts.json").write_text(json.dumps({"url": "https://notion.so/p", "title": "Page", "type": "permanent"}))
+        def page(dest):
+            return self.run_cli("format", "--kind", "text", "--source", "raw/src-page.md", "--dest", dest,
+                                "--discover", str(self.root / "discover.json"), "--facts", str(self.root / "facts.json"))
+        code, out = page("111.cs/CS-Page.md")
+        self.assertEqual(code, 0, out)
+        meta, _ = c.split_frontmatter((self.root / "111.cs/CS-Page.md").read_text(encoding="utf-8"))
+        self.assertEqual((meta["Link"], meta["Type"], meta["Aliases"][0]), ("https://notion.so/p", "permanent", "Page"))
+        self.assertEqual(page("111.cs/CS-Page-Again.md")[0], 3)
 
     def test_a_capture_with_a_widget_snapshot_files_with_its_source_edit(self):
         # web-clipper --widgets has already put the snapshot into the capture, so the body still equals it.

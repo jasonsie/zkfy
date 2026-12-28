@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Turn a captured source into a verbatim clip note (Mode: clip), per docs/ADR/0004-clip-mode-verbatim-notes.md.
 
-The deterministic half of the clip-to-zk skill. The web-clipper plugin owns the clip's files (fetching,
-image renames, embed rewrites); this script owns what the note means in the vault:
+The deterministic half of the clip skill. The web-clipper plugin owns the clip's files (fetching,
+image renames and checksums, embed rewrites); this script owns what the note means in the vault:
 
   find-link URL     stop early when a note in scope already records this source (exit 3)
   format            replace the capture's frontmatter with zkfy's, append ### Links, verify, lint, write;
+                    --facts gives what the capture's own frontmatter does not state: the source's url,
+                    title, author and published, and the note's type (literature or permanent);
                     --source-edit records an edit a tool made to the capture (ADR-0007)
   release PATH...   delete text/file/video captures under raw/ once the clip note checks out
 
@@ -16,8 +18,6 @@ from __future__ import annotations
 
 import argparse
 import datetime
-import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -27,17 +27,8 @@ import tempfile
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 
-def _load_knowledge():
-    path = Path(__file__).with_name("knowledge.py")
-    spec = importlib.util.spec_from_file_location("knowledge", path)
-    assert spec and spec.loader, path
-    module = importlib.util.module_from_spec(spec)
-    sys.modules.setdefault(spec.name, module)
-    spec.loader.exec_module(module)
-    return module
-
-
-K = sys.modules.get("knowledge") or _load_knowledge()
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+import knowledge as K  # noqa: E402
 
 EMBED = re.compile(r"!\[\[([^\]|\n]+)(\|[^\]\n]*)?\]\]")
 # Every key a zk note can carry. A carried-over source key may not reuse one of these names (Q10b).
@@ -53,6 +44,8 @@ TABLES = {
               "description": "Description", "tags": "tags"},
     "text": {"title": "alias", "tags": "tags"},
 }
+FACTS = {"url": "Link", "title": "alias", "author": "Author", "published": "Published"}
+TYPES = ("literature", "permanent")
 CLIP_INBOX_TAG = "row"  # the web-clipper template's marker tag; never carried into the vault
 # ADR-0007: names every edit a tool made to the capture. Not in ZK_KEYS, because a capture may carry it.
 SOURCE_EDITS = "Source-Edits"
@@ -93,12 +86,13 @@ def _authors(value):
     return links or _dedupe(_list(value))
 
 
-def adapt(kind, source_meta, discover, today=None, source_edits=()):
+def adapt(kind, source_meta, discover, today=None, source_edits=(), facts=None):
     """Map a source's own metadata plus Discover's classification to clip-note frontmatter.
 
     Pure: no file access. Discover owns classification (Categories, tags, extra Aliases);
     the source owns provenance (Link, Author, Published, Description). `source_edits` are this run's
-    capture-stage edits; they join the ones the capture already carries. Returns (frontmatter, report).
+    capture-stage edits; they join the ones the capture already carries. `facts` fill in what the capture's own
+    metadata leaves out. Returns (frontmatter, report).
     """
     if kind not in TABLES:
         raise AdaptError(f"unknown source kind {kind!r}")
@@ -119,7 +113,17 @@ def adapt(kind, source_meta, discover, today=None, source_edits=()):
             carried[key] = value
             report.append(f"carried over: {key}")
 
-    out = {"Date": mapped.get("Date") or today or datetime.date.today(), "Type": "literature", "Mode": "clip",
+    facts = {} if facts is None else facts
+    if not isinstance(facts, dict) or set(facts) - {*FACTS, "type"}:
+        raise AdaptError(f"facts are an object with only {', '.join(FACTS)} and type")
+    note_type = facts.get("type") or TYPES[0]
+    if note_type not in TYPES:
+        raise AdaptError(f"type {note_type!r} is neither {' nor '.join(TYPES)}")
+    for fact, role in FACTS.items():
+        if facts.get(fact) and not mapped.get(role):
+            mapped[role] = facts[fact]
+
+    out = {"Date": mapped.get("Date") or today or datetime.date.today(), "Type": note_type, "Mode": "clip",
            "Categories": list(categories),
            "Aliases": _dedupe([*_list(mapped.get("alias")), *_list(discover.get("aliases"))])}
     vocabulary = {t.casefold() for t in _list(discover.get("tag_vocabulary"))}
@@ -195,21 +199,9 @@ def verify(original_body, body, root, assets, kind):
         return len(targets)
     if not K.safe_path(root, assets).is_dir():
         raise VerifyError(f"{assets} is not a folder")
-    try:
-        manifest = json.loads(K.read_file(root, f"{assets}/assets.json"))
-        sums = {PurePosixPath(e["file"]).name: e["sha256"] for e in manifest["assets"]}
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        raise VerifyError(f"cannot read {assets}/assets.json: {e}") from e
-    for target in images:
-        name = PurePosixPath(target).name
-        if name not in sums:
-            raise VerifyError(f"image {name} is not in {assets}/assets.json")
-        try:
-            data = K.read_file(root, f"{assets}/{name}")
-        except (OSError, K.KnowledgeError) as e:
-            raise VerifyError(f"image {name} missing from {assets}: {e}") from e
-        if hashlib.sha256(data).hexdigest() != sums[name]:
-            raise VerifyError(f"image {name} does not match its sha256 in assets.json")
+    for name in (PurePosixPath(target).name for target in images):
+        if not K.safe_path(root, f"{assets}/{name}").is_file():
+            raise VerifyError(f"image {name} is not in {assets}")
     return len(targets)
 
 
@@ -264,7 +256,7 @@ def check_dest(root, scope, dest, source):
         raise K.KnowledgeError(f"{dest} is outside the vault's scoped roots")
     path = K.safe_path(root, dest)
     if not path.parent.is_dir():
-        raise K.KnowledgeError(f"{PurePosixPath(dest).parent} does not exist; clip-to-zk never creates folders")
+        raise K.KnowledgeError(f"{PurePosixPath(dest).parent} does not exist; a clip never creates folders")
     if path.exists() and dest != source:
         raise Refused(f"{dest} already exists")
     return dest, path
@@ -295,11 +287,12 @@ def cmd_format(root, args):
         source_text = K.read_file(root, source).decode("utf-8-sig")
         original_text = K.read_file(root, original).decode("utf-8-sig")
         discover = json.loads(Path(args.discover).read_text(encoding="utf-8"))
+        facts = json.loads(Path(args.facts).read_text(encoding="utf-8")) if args.facts else None
     except (OSError, UnicodeDecodeError, ValueError) as e:
         raise K.KnowledgeError(f"cannot read input: {e}") from e
     original_meta, original_body = split_frontmatter(original_text)
     _, body = split_frontmatter(source_text)
-    meta, report = adapt(args.kind, original_meta, discover, source_edits=args.source_edit)
+    meta, report = adapt(args.kind, original_meta, discover, source_edits=args.source_edit, facts=facts)
     embeds = verify(original_body, body, root, args.assets and vault_rel(root, args.assets), args.kind)
     data = compose(meta, body, _list(discover.get("related"))).encode()
     corpus = corpus_with(root, dest, data)
@@ -345,6 +338,7 @@ def main(argv=None):
     f.add_argument("--original", help="the raw capture to verify the body against (default: --source)")
     f.add_argument("--assets", help="vault-relative image folder holding assets.json")
     f.add_argument("--discover", required=True, help="JSON file: categories, aliases, tags, tag_vocabulary, related")
+    f.add_argument("--facts", help="JSON file: url, title, author, published, type; each only when known")
     f.add_argument("--source-edit", action="append", default=[], metavar="LABEL",
                    help="an edit a tool made to the capture, e.g. '1 widget → static snapshot'; recorded in "
                         "Source-Edits (repeatable)")
@@ -369,7 +363,7 @@ def main(argv=None):
         result.setdefault("written", False)
     if args.json:
         print(json.dumps(result, ensure_ascii=False, default=str))
-    print(f"clip_note {args.command}: exit {code}" + (f" — {result['error']}" if "error" in result else ""),
+    print(f"clip {args.command}: exit {code}" + (f" — {result['error']}" if "error" in result else ""),
           file=sys.stderr)
     for issue in result.get("lint", []):
         print(f"  lint {issue['rule']}: {issue['detail']}", file=sys.stderr)

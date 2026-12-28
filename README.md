@@ -89,20 +89,20 @@ By hand, install it through each CLI's own plugin manager, at a release tag (`zk
 # Claude Code: the three marketplaces at their tags, then the plugins
 claude plugin marketplace add 'jasonsie/agent-flow#agent-flow--v0.2.0'
 claude plugin marketplace add 'jasonsie/web-clipper#web-clipper--v2.3.0'
-claude plugin marketplace add 'jasonsie/zkfy#zkfy--v1.16.0'
+claude plugin marketplace add 'jasonsie/zkfy#zkfy--v2.0.0'
 claude plugin install agent-flow@agent-flow-marketplace
 claude plugin install web-clipper@web-clipper-marketplace
 claude plugin install zkfy@zkfy-marketplace
 
 # Codex
-codex plugin marketplace add jasonsie/zkfy --ref zkfy--v1.16.0
+codex plugin marketplace add jasonsie/zkfy --ref zkfy--v2.0.0
 codex plugin add zkfy@zkfy-marketplace
 
 # Pi
-pi install git:github.com/jasonsie/zkfy@zkfy--v1.16.0
+pi install git:github.com/jasonsie/zkfy@zkfy--v2.0.0
 
 # Antigravity
-agy plugin install https://github.com/jasonsie/zkfy/tree/zkfy--v1.16.0
+agy plugin install https://github.com/jasonsie/zkfy/tree/zkfy--v2.0.0
 ```
 
 To move Claude Code to a new release, change each marketplace's `ref` under

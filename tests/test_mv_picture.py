@@ -11,7 +11,10 @@ from vault_case import ROOT, VaultCase  # noqa: E402
 
 NOTE = "111.cs/CS-Harness.md"
 PLACE = "raw/assets/CS-Harness/CS-Harness-map.svg"
+CANVAS_PLACE = "raw/assets/CS-Harness/CS-Harness-map.canvas"
 SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="#fff"/></svg>\n'
+CANVAS = ('{\n  "nodes": [\n    {"id":"a","type":"text","x":0,"y":0,"width":220,"height":100,"text":"**A**"}\n  ],\n'
+          '  "edges": []\n}\n')
 TEXT = ("---\nDate: 2026-11-01\nType: literature\nMode: atom\nCategories: [CS]\nAliases: []\n---\n### Definition\nBody.\n"
         "### Map\n```\na -> b\n```\n### Links\n")
 
@@ -116,6 +119,26 @@ class PictureTest(VaultCase):
                                "--note", NOTE, "--file", self.drawn()], stdout=subprocess.PIPE, check=True).stdout
         self.assertEqual(json.loads(made), {"picture": PLACE, "embed": "![[CS-Harness-map.svg]]"})
         self.assertEqual(self.read(PLACE), SVG)
+
+    def test_a_canvas_diagram_lands_with_auto_height_and_bad_canvas_is_refused(self):
+        self.ok("snapshot", NOTE, "--tools", "diagram")
+        made = self.ok("picture", NOTE, "--file", self.drawn(CANVAS, "CS-Harness-map.canvas"))
+        self.assertEqual(made, {"note": NOTE, "picture": CANVAS_PLACE, "embed": "![[CS-Harness-map.canvas|320]]"})
+        self.put(NOTE, TEXT.replace("```\na -> b\n```", made["embed"]))
+        self.ok("edit-check", NOTE)
+        self.assertEqual(self.ok("review", NOTE)["problems"], [])
+        self.ok(*self.approve())
+        changed = self.git(self.vault, "show", "--name-only", "--format=", "HEAD").splitlines()
+        self.assertTrue({NOTE, CANVAS_PLACE} <= set(changed), changed)
+        self.ok("snapshot", NOTE, "--tools", "diagram")
+        bad = '{"nodes":[{"id":"a","type":"file","x":0,"y":0,"width":100,"height":80,"file":"x.canvas"}],"edges":[]}'
+        self.refused("picture", NOTE, "--file", self.drawn(bad, "bad.canvas"), why="nested")
+        self.refused("picture", NOTE, "--file", self.drawn("not json", "bad.canvas"), why="JSON")
+        cli = subprocess.run([sys.executable, "-B", str(ROOT / "tools/diagram/picture.py"), "--vault", str(self.vault),
+                              "--note", NOTE, "--file", self.drawn(CANVAS, "CS-Harness-alt.canvas"), "--height", "440"],
+                             stdout=subprocess.PIPE, check=True).stdout
+        self.assertEqual(json.loads(cli), {"picture": "raw/assets/CS-Harness/CS-Harness-alt.canvas",
+                                           "embed": "![[CS-Harness-alt.canvas|440]]"})
 
 if __name__ == "__main__":
     unittest.main()

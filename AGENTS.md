@@ -86,7 +86,7 @@ When Distill detects atomic concepts in source material beyond the primary one, 
 
 ## Shared tools
 
-What a run does to a note after its text (links, lint, diagram, metadata) is defined once per tool, in `tools/<name>/<name>.md`. The prompts it hands to a subagent stand beside it: `links/backlinks.md`, `diagram/draw.md`, `diagram/ascii.md`, `metadata/discover.md`. The form of a landing's commit message is defined once too, in `git/message.md`. A skill points to the file and adds only its order and limits: never copy a tool's brief into a skill, and never add a command per tool (`docs/ADR/0012-one-stop-updates-with-named-tools.md`).
+What a run does to a note after its text (links, lint, diagram, metadata) is defined once per tool, in `tools/<name>/<name>.md`. The prompts it hands to a subagent stand beside it: `links/backlinks.md`, `diagram/draw.md`, `diagram/ascii.md`, `diagram/canvas.md`, `diagram/picture.md`, `metadata/discover.md`. The form of a landing's commit message is defined once too, in `git/message.md`. A skill points to the file and adds only its order and limits: never copy a tool's brief into a skill, and never add a command per tool (`docs/ADR/0012-one-stop-updates-with-named-tools.md`).
 
 ## Verbatim notes
 
@@ -163,4 +163,4 @@ Count is **Chinese characters + English words**. The following are **excluded** 
 
 ## Diagrams
 
-The priority order is **source picture, then ASCII or a drawn picture (equal; the model picks), then Mermaid, then Structural Bullets** (≤ 5 component lines under `### Map`). ASCII is `tools/diagram/ascii.md`, a drawn picture is `tools/diagram/picture.md`. `tools/diagram/draw.md` holds the choice. A drawn picture needs the `diagram-design` skill; without it the choice is ASCII. `tools/diagram/picture.py` puts the file into `raw/assets/<note>/`, and it lands in the note's own commit.
+The priority order is **source picture, then ASCII or a canvas diagram (equal; the model picks), then an SVG picture (fallback when boxes and arrows cannot show the shape), then Mermaid, then Structural Bullets** (≤ 5 component lines under `### Map`). ASCII is `tools/diagram/ascii.md`, canvas is `tools/diagram/canvas.md` (built offline by `tools/diagram/canvas.py`, targeting Obsidian's Better Embedded Canvas plugin via `![[<name>.canvas|<height>]]`), and the SVG fallback is `tools/diagram/picture.md` (needs the `diagram-design` skill). `tools/diagram/draw.md` holds the choice. `tools/diagram/picture.py` validates and puts `.canvas` or `.svg` assets into `raw/assets/<note>/`, and they land in the note's own commit.

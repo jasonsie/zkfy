@@ -1,12 +1,12 @@
-# Draw a picture
+# Draw a picture (SVG fallback)
 
-`draw.md` sends you here when a drawn picture shows the idea better than ASCII. You get the same input as
-`draw.md` and deliver one SVG file.
+`draw.md` sends you here only when boxes and arrows in `canvas.md` cannot show the shape (such as a chart,
+timeline, sequence, or custom vector layout). You get the same input as `draw.md` and deliver one SVG file.
 
 ## Draw
 
 1. Read the `diagram-design` skill at `~/.agents/skills/diagram-design/SKILL.md`. When it is missing or cannot be
-   read, go back to `draw.md` and take ASCII. Do not draw by hand.
+   read, go back to `draw.md` and take `canvas.md` or ASCII. Do not draw by hand.
 2. Follow it to make its HTML diagram, in a temporary folder outside the vault. It asks once per machine about a
    style: as a subagent you cannot ask, so take its default skin and add "default skin" to `why`.
 3. Export the SVG with its own script, from that skill's folder, so give both files as absolute paths.
@@ -16,7 +16,7 @@
    python3 scripts/export_svg.py --system-fonts /<folder>/<diagram>.html /<folder>/<name>.svg
    ```
 
-When the script cannot run here, take ASCII.
+When the script cannot run here, take `canvas.md` or ASCII.
 
 ## The file
 

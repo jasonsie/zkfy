@@ -153,7 +153,7 @@ The note is marked `Mode: clip`. Its body is the source as captured, with frontm
 1. **Capture:** the source becomes one file in `raw/`.
 2. **Discover:** the concept, the folder, tags and related notes.
 3. **Distill:** one concept becomes an **atom** note, at most 500 characters. An argument with several themes becomes a **thesis** note, one chapter per theme.
-4. **Diagram:** a good picture from the source, else ASCII or a drawn picture, whichever shows the idea best.
+4. **Diagram:** a good picture from the source, else ASCII or a JSON Canvas diagram (rendered inline with Obsidian's [Better Embedded Canvas](https://github.com/kotaindah55/better-embedded-canvas) plugin), else an SVG fallback when boxes and arrows do not fit.
 5. **Write, link, lint.** Other concepts it found are listed in the report, never saved.
 
 A question is answered only from your own notes, each claim linked to its note, and filed as `Type: permanent`. A note that answers it already is offered first.
@@ -305,10 +305,12 @@ zkfy/
 │   │   └── lint.md              # The lint tool
 │   ├── diagram/
 │   │   ├── diagram.md           # The diagram tool
-│   │   ├── draw.md              # Diagram rendering (a source picture, else ASCII or a drawn picture as fits, else Mermaid or bullets)
+│   │   ├── draw.md              # Diagram rendering (source picture, else ASCII or JSON Canvas, else SVG/Mermaid/bullets)
 │   │   ├── ascii.md             # ASCII diagram generation
-│   │   ├── picture.md           # A drawn picture, with the diagram-design skill
-│   │   └── picture.py           # Checks the drawn SVG and puts it into raw/assets/<note>/
+│   │   ├── canvas.md            # JSON Canvas diagram generation (Better Embedded Canvas)
+│   │   ├── canvas.py            # Offline stdlib JSON Canvas 1.0 layout builder and validator
+│   │   ├── picture.md           # SVG fallback, with the diagram-design skill
+│   │   └── picture.py           # Validates .canvas or .svg assets and puts them into raw/assets/<note>/
 │   └── metadata/
 │       ├── metadata.md          # The metadata tool
 │       └── discover.md          # Discover layer

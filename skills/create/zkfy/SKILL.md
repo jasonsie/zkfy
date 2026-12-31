@@ -70,15 +70,15 @@ Follow `<zkfy-root>/skills/create/zkfy/distill.md`. Inputs: the discover output,
 
 ### 5. Diagram
 
-Follow `<zkfy-root>/tools/diagram/draw.md`. Inputs: `modality_hint`, `description`, `source_image` (null) and the context (concept name and the definition or abstract). Keep `rendered_diagram_block`, `kind`, `why` and, for a drawn picture, `picture_file`.
+Follow `<zkfy-root>/tools/diagram/draw.md`. Inputs: `modality_hint`, `description`, `source_image` (null) and the context (concept name and the definition or abstract). Keep `rendered_diagram_block`, `kind`, `why` and, for `canvas` or `picture`, `picture_file`.
 
-A drawn picture is placed once step 6 has written the note and named it:
+A canvas diagram or SVG picture is placed once step 6 has written the note and named it:
 
 1. `python3 -B <zkfy-root>/tools/diagram/picture.py --vault "<V>" --note "<note path>" --file "<picture_file>"`
 2. `NL track <slug> <picture>`, with the `picture` it prints.
-3. A taken name gets a number. When the `embed` it prints is not the one in the note, put it in and run `NL track <slug> "<note path>" --note` again.
+3. A taken name gets a number, and `.canvas` gets its computed `|<height>`. When the `embed` it prints is not the one in the note, put it in and run `NL track <slug> "<note path>" --note` again.
 
-At the gate the user may ask for the other kind. First drop the picture this run made: `NL discard <slug> --only <picture>`. Then draw again, change the note, and track both.
+At the gate the user may ask for another kind. First drop the file this run made: `NL discard <slug> --only <picture>`. Then draw again, change the note, and track both.
 
 ### 6. Integrate
 
@@ -89,7 +89,7 @@ Follow `<zkfy-root>/skills/create/zkfy/integrate.md`. Inputs:
 - the discover output: domain (its folder's name on disk, such as `333.ai`), folder, concept, related notes, categories, aliases, tags. For a question, add every note the answer cites to the related notes;
 - `<C>`, `<V>`, today's date.
 
-It writes the note and returns its path, the mode and the suggested map lines. Then `NL track <slug> "<note path>" --note`. Place a drawn picture now (step 5).
+It writes the note and returns its path, the mode and the suggested map lines. Then `NL track <slug> "<note path>" --note`. Place a `canvas` or `picture` file now (step 5).
 
 ### 7. Links and map lines
 

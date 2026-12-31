@@ -54,5 +54,78 @@ class CanvasValidationTest(unittest.TestCase):
             self.assertEqual(json.loads(out), {"file": str(path), "height": 320, "nodes": 1, "edges": 0})
 
 
+def boxes_overlap(a, b):
+    return (a["x"] < b["x"] + b["width"] and a["x"] + a["width"] > b["x"]
+            and a["y"] < b["y"] + b["height"] and a["y"] + a["height"] > b["y"])
+
+
+class CanvasBuildTest(unittest.TestCase):
+    def test_build_dag_with_groups_has_no_overlap_and_groups_behind_nodes(self):
+        spec = {
+            "direction": "LR",
+            "groups": [{"id": "srv", "label": "Server", "color": "5"}, {"id": "cli", "label": "Client", "color": "2"}],
+            "nodes": [
+                {"id": "a", "text": "**RSC**\nRenders on server.\nZero client JS.", "group": "srv", "color": "4"},
+                {"id": "b", "text": "**Flight**\nStreams tree payload.", "group": "srv"},
+                {"id": "c", "text": "**Island**\nHydrates interactive UI.", "group": "cli", "color": "2"},
+                {"id": "d", "text": "**DOM**\nFinal painted view."},
+            ],
+            "edges": [{"from": "a", "to": "b", "label": "emits"}, {"from": "b", "to": "c", "label": "streams"},
+                      {"from": "c", "to": "d"}],
+        }
+        doc = C.validate_canvas(C.build(spec))
+        groups = [n for n in doc["nodes"] if n["type"] == "group"]
+        cards = [n for n in doc["nodes"] if n["type"] == "text"]
+        self.assertEqual([n["type"] for n in doc["nodes"][:len(groups)]], ["group"] * len(groups))
+        for items in (cards, groups):
+            for i, a in enumerate(items):
+                for b in items[i + 1:]:
+                    self.assertFalse(boxes_overlap(a, b), (a, b))
+        by_id = {n["id"]: n for n in doc["nodes"]}
+        for n in (by_id["a"], by_id["b"]):
+            g = by_id["srv"]
+            self.assertGreaterEqual(n["x"], g["x"] + 20)
+            self.assertGreaterEqual(n["y"], g["y"] + 40)
+            self.assertLessEqual(n["x"] + n["width"], g["x"] + g["width"] - 20)
+            self.assertLessEqual(n["y"] + n["height"], g["y"] + g["height"] - 20)
+
+    def test_cycles_tb_groups_and_cjk_sizing(self):
+        spec = {
+            "direction": "TB",
+            "groups": [{"id": "g1", "label": "Loop", "color": "6"}],
+            "nodes": [
+                {"id": "n1", "group": "g1",
+                 "text": "**第一步：讀取狀態**\n這是一段比較長的中文說明，確保卡片高度會自動放大不會出現捲軸。"},
+                {"id": "n2", "group": "g1", "text": "**Step 2**\nApply transition", "color": "3"},
+            ],
+            "edges": [{"from": "n1", "to": "n2", "label": "next"}, {"from": "n2", "to": "n1", "label": "retry"}],
+        }
+        doc = C.validate_canvas(C.build(spec))
+        by_id = {n["id"]: n for n in doc["nodes"]}
+        self.assertGreater(by_id["n1"]["height"], by_id["n2"]["height"])
+        self.assertLess(by_id["n1"]["y"], by_id["n2"]["y"])
+        self.assertEqual((doc["edges"][0]["fromSide"], doc["edges"][0]["toSide"]), ("bottom", "top"))
+
+    def test_builder_rejects_bad_specs_and_cli_builds_compact_file(self):
+        for bad, why in (({"nodes": []}, "node"), ({"nodes": [{"id": "a", "text": "x", "color": "#ff0000"}]}, "preset"),
+                         ({"nodes": [{"id": "a", "text": "x", "group": "missing"}]}, "group"),
+                         ({"nodes": [{"id": "a", "text": "x"}], "edges": [{"from": "a", "to": "nope"}]}, "edge")):
+            with self.subTest(why=why):
+                with self.assertRaisesRegex(C.CanvasError, why):
+                    C.build(bad)
+        with tempfile.TemporaryDirectory() as tmp:
+            src, out = Path(tmp) / "spec.json", Path(tmp) / "out.canvas"
+            src.write_text(json.dumps({
+                "nodes": [{"id": f"n{i}", "text": f"**Node {i}**"} for i in range(10)],
+                "edges": [{"from": f"n{i}", "to": f"n{i + 1}", "bidirectional": i == 0} for i in range(9)],
+            }), encoding="utf-8")
+            ran = subprocess.run([sys.executable, "-B", str(ROOT / "tools/diagram/canvas.py"),
+                                  "--in", str(src), "--out", str(out)], stdout=subprocess.PIPE, check=True, text=True)
+            info = json.loads(ran.stdout)
+            self.assertEqual((info["nodes"], info["edges"]), (10, 9))
+            self.assertLessEqual(len(out.read_text(encoding="utf-8").splitlines()), 30)
+            self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["edges"][0]["fromEnd"], "arrow")
+
+
 if __name__ == "__main__":
     unittest.main()

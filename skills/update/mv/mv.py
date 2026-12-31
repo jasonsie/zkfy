@@ -630,13 +630,14 @@ def cmd_picture(root, args):
         drop_pictures(root, manifest)
         write_snapshot(root, note, manifest, entries)
         return {"note": note, "picture": None}
-    data = pictures.read_svg(root, args.file)
+    data = pictures.read_asset(root, args.file)
     path = pictures.place(root, note, args.file, manifest["pictures"])
+    shown = pictures.embed(path, data, height=args.height)
     drop_pictures(root, manifest)
     manifest["pictures"] = {path: sha256(data)}
     write_snapshot(root, note, manifest, entries)  # before the file is there, so that Stop always knows of it
     pictures.write(root, path, data)
-    return {"note": note, "picture": path, "embed": pictures.embed(path)}
+    return {"note": note, "picture": path, "embed": shown}
 
 
 def drop_pictures(root, manifest, force=False):
@@ -954,8 +955,9 @@ def main(argv=None):
     draw = sub.add_parser("picture")
     draw.add_argument("note")
     how = draw.add_mutually_exclusive_group(required=True)
-    how.add_argument("--file", help="the drawn SVG, outside the vault; it takes the place of an earlier one")
+    how.add_argument("--file", help="the drawn .canvas or SVG, outside the vault; it takes the place of an earlier one")
     how.add_argument("--clear", action="store_true", help="take the run's picture out again")
+    draw.add_argument("--height", type=int, help="embed height in px for .canvas (auto-computed when omitted)")
     rename = sub.add_parser("rename")
     rename.add_argument("note")
     how = rename.add_mutually_exclusive_group(required=True)

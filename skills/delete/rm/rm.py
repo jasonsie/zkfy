@@ -190,7 +190,7 @@ def mentions(root, name):
 def images_of(root, note, data):
     """The files git tracks that only `note` shows, each found by its filename as Obsidian does, and the
     assets.json of a clip's image folder once all its images are among them."""
-    shown = {PurePosixPath(unquote(target.partition("|")[0])).name
+    shown = {PurePosixPath(unquote(target.partition("|")[0].partition("#")[0])).name
              for target in re.findall(r"!\[\[([^\]\n]+)\]\]", data) + re.findall(r"!\[[^\]\n]*\]\(([^\s)]+)\)", data)}
     tracked = C.git(root, "ls-files", "-z").stdout.decode("utf-8").split("\0")
     found = []

@@ -204,6 +204,15 @@ class NoteDeleteTest(vault_case.VaultCase):
         self.put("555.tools/Tools-Draft.md", page("![[CS-Clip-Page-01-a.png]]\n![[CS-Clip-Page-02-b.png]]"))
         self.assertEqual(self.ok("plan", CLIP)["images"], [])
 
+    def test_canvas_embed_with_height_and_subpath_is_found_for_delete(self):
+        canvas_path = "raw/assets/CS-Old-Idea/CS-Old-Idea-map.canvas"
+        self.put(canvas_path, '{"nodes":[],"edges":[]}\n')
+        self.put(NOTE, self.read(NOTE) + "![[CS-Old-Idea-map.canvas#g1|380]]\n")
+        self.git(self.vault, "add", canvas_path, NOTE)
+        self.git(self.vault, "commit", "-qam", "add canvas diagram")
+        self.git(self.vault, "push", "-q")
+        self.assertEqual(self.ok("plan", NOTE)["images"], [canvas_path])
+
     # --- what stops a delete ---
 
     def test_plan_names_what_would_stop_the_landing(self):

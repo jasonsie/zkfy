@@ -37,6 +37,8 @@ class CanvasValidationTest(unittest.TestCase):
             ({"nodes": [{**node, "color": "9"}]}, "preset"),
             ({"nodes": [{"id": "a", "type": "file", "x": 0, "y": 0, "width": 100, "height": 80, "file": "../secret.md"}]}, "file"),
             ({"nodes": [{"id": "a", "type": "file", "x": 0, "y": 0, "width": 100, "height": 80, "file": "sub.canvas"}]}, "nested"),
+            ({"nodes": [{**node, "text": "See ![[sub.canvas|320]]"}]}, "nested"),
+            ({"nodes": [{**node, "text": "See ![](sub.canvas)"}]}, "nested"),
             ({"nodes": [{"id": "a", "type": "link", "x": 0, "y": 0, "width": 100, "height": 80, "url": "javascript:alert(1)"}]}, "url"),
             ({"nodes": [{"id": "a", "type": "group", "x": 0, "y": 0, "width": 100, "height": 80, "background": "/etc/passwd"}]}, "background"),
             ({"nodes": [node], "edges": [{"id": "e1", "fromNode": "a", "toNode": "missing"}]}, "endpoint"),
@@ -105,10 +107,14 @@ class CanvasBuildTest(unittest.TestCase):
         self.assertGreater(by_id["n1"]["height"], by_id["n2"]["height"])
         self.assertLess(by_id["n1"]["y"], by_id["n2"]["y"])
         self.assertEqual((doc["edges"][0]["fromSide"], doc["edges"][0]["toSide"]), ("bottom", "top"))
+        self.assertEqual((doc["edges"][1]["fromSide"], doc["edges"][1]["toSide"]), ("right", "right"))
 
     def test_builder_rejects_bad_specs_and_cli_builds_compact_file(self):
         for bad, why in (({"nodes": []}, "node"), ({"nodes": [{"id": "a", "text": "x", "color": "#ff0000"}]}, "preset"),
                          ({"nodes": [{"id": "a", "text": "x", "group": "missing"}]}, "group"),
+                         ({"nodes": [{"id": "a", "type": "file", "text": "x"}]}, "type"),
+                         ({"groups": [{"id": "empty"}], "nodes": [{"id": "a", "text": "x"}],
+                           "edges": [{"from": "a", "to": "empty"}]}, "edge"),
                          ({"nodes": [{"id": "a", "text": "x"}], "edges": [{"from": "a", "to": "nope"}]}, "edge")):
             with self.subTest(why=why):
                 with self.assertRaisesRegex(C.CanvasError, why):

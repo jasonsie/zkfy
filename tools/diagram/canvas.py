@@ -21,6 +21,8 @@ ENDS = frozenset({"none", "arrow"})
 BG_STYLES = frozenset({"cover", "ratio", "repeat"})
 NODE_TYPES = frozenset({"text", "file", "link", "group"})
 MD_INLINE = re.compile(r"(\*\*|__|~~|`)")
+NESTED_CANVAS = re.compile(
+    r"!\[\[[^\]\n]*\.canvas(?:[#|][^\]\n]*)?\]\]|!\[[^\]\n]*\]\([^)\n]*\.canvas(?:#[^)\n]*)?\)", re.I)
 
 
 class CanvasError(ValueError):
@@ -62,8 +64,12 @@ def _check_node(node, seen, name):
         raise CanvasError(f"{name} node {nid!r} dimensions must be positive")
     if "color" in node:
         _check_color(node["color"])
-    if ntype == "text" and not isinstance(node.get("text"), str):
-        raise CanvasError(f"{name} text node {nid!r} requires string text")
+    if ntype == "text":
+        text = node.get("text")
+        if not isinstance(text, str):
+            raise CanvasError(f"{name} text node {nid!r} requires string text")
+        if NESTED_CANVAS.search(text):
+            raise CanvasError(f"{name} text node {nid!r} embeds a nested .canvas file")
     elif ntype == "file":
         _safe_rel(node.get("file"), "file")
         if "subpath" in node and (not isinstance(node["subpath"], str) or not node["subpath"].startswith("#")):
@@ -204,11 +210,15 @@ def _assign_layers(node_ids, edges):
     return layer
 
 
-def _edge_sides(a, b):
+def _edge_sides(a, b, direction="LR"):
     if a["id"] == b["id"]:
         return "right", "top"
     dx = (b["x"] + b["width"] / 2) - (a["x"] + a["width"] / 2)
     dy = (b["y"] + b["height"] / 2) - (a["y"] + a["height"] / 2)
+    if direction == "LR" and dx < 0 and abs(dx) >= abs(dy):
+        return "bottom", "bottom"
+    if direction == "TB" and dy < 0 and abs(dy) >= abs(dx):
+        return "right", "right"
     if abs(dx) >= abs(dy):
         return ("right", "left") if dx >= 0 else ("left", "right")
     return ("bottom", "top") if dy >= 0 else ("top", "bottom")
@@ -238,6 +248,8 @@ def build(spec):
         if not isinstance(n, dict):
             raise CanvasError("node entry must be an object")
         nid, text, gid = n.get("id"), n.get("text"), n.get("group")
+        if n.get("type", "text") != "text":
+            raise CanvasError(f"node {nid!r} type must be 'text' in v1")
         if not isinstance(nid, str) or not nid or nid in cards or nid in groups:
             raise CanvasError(f"invalid or duplicate node id {nid!r}")
         if not isinstance(text, str) or not text.strip():
@@ -251,7 +263,8 @@ def build(spec):
         if "color" in n:
             card["color"] = n["color"]
         cards[nid], node_group[nid] = card, gid
-    all_ids, edge_pairs = set(cards) | set(groups), []
+    active_groups = {gid for gid in groups if any(node_group[n] == gid for n in cards)}
+    all_ids, edge_pairs = set(cards) | active_groups, []
     for e in raw_edges:
         if not isinstance(e, dict) or e.get("from") not in all_ids or e.get("to") not in all_ids:
             raise CanvasError(f"edge references unknown endpoint {e!r}")
@@ -311,7 +324,7 @@ def build(spec):
     by_id = {n["id"]: n for n in ordered}
     edges = []
     for idx, e in enumerate(raw_edges, start=1):
-        fs, ts = _edge_sides(by_id[e["from"]], by_id[e["to"]])
+        fs, ts = _edge_sides(by_id[e["from"]], by_id[e["to"]], direction)
         edge = {"id": f"e{idx}", "fromNode": e["from"], "fromSide": fs, "toNode": e["to"], "toSide": ts, "toEnd": "arrow"}
         if e.get("bidirectional"):
             edge["fromEnd"] = "arrow"

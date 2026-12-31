@@ -127,7 +127,10 @@ def embed(path, data=None, height=None):
     name = PurePosixPath(path).name
     if PurePosixPath(path).suffix.lower() == ".canvas":
         if height is None and data is not None:
-            height = canvas_mod.embed_height(canvas_mod.parse_canvas(data, name=name))
+            try:
+                height = canvas_mod.embed_height(canvas_mod.parse_canvas(data, name=name))
+            except canvas_mod.CanvasError as e:
+                raise Refused(str(e)) from e
         if height is not None:
             if not isinstance(height, int) or isinstance(height, bool) or height <= 0:
                 raise Refused(f"height must be a positive integer, got {height!r}")

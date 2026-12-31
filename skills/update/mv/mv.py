@@ -32,7 +32,7 @@ primary checkout, reviewed in the user's editor, then committed and pushed to th
                                      section), after (insert below that exact line) or, on a map, replace
                                      (that exact line, whose links the new one keeps). Each line links the
                                      note, and every link in it resolves. Nothing is written
-  picture NOTE --file SVG | --clear  copy a picture drawn for the note into raw/assets/<note>/ and return its embed.
+  picture NOTE --file FILE | --clear copy a .canvas or SVG diagram into raw/assets/<note>/ and return its embed.
                                      It lands in the note's commit, and goes when the run is dropped
   rename NOTE --to PATH | --clear    hold a new name or folder for the note; a bare filename keeps its folder.
                                      Nothing is renamed until the landing. Refuses a name that is taken or

@@ -125,9 +125,9 @@ question in this step: the gate shows everything.
 1. **Instruction.** Carry out each marker on the block below it, then delete the marker line. Carry out the
    words in the arguments.
 2. **Tools.** Run each named tool as its file says, on the note as step 1 left it: metadata first, then
-   links, diagram and lint. Independent ones run side by side. A drawn picture goes into the vault by
-   `NU picture "<N>" --file <picture_file>`: put the `embed` it returns under the diagram heading, since a
-   name that is taken gets a number. A second one
+   links, diagram and lint. Independent ones run side by side. A `canvas` or `picture` asset goes into the
+   vault by `NU picture "<N>" --file <picture_file>`: put the `embed` it returns under the diagram heading,
+   since a taken name gets a number and `.canvas` gets its computed height. A second one
    takes the place of the first, and `--clear` takes it out. A tool the profile does not allow is skipped
    and named at the gate.
 3. **Limits**, for both:

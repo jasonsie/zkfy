@@ -80,8 +80,8 @@ class PortableTest(unittest.TestCase):
                                 if f.is_file() and f.suffix != ".pyc") for folder in ("sources", "tools", "git")}
         self.assertEqual(found, {
             "sources": ["capture.md", "file.md", "notion.md", "question.md", "video.md", "web.md"],
-            "tools": ["diagram/ascii.md", "diagram/canvas.py", "diagram/diagram.md", "diagram/draw.md",
-                      "diagram/picture.md", "diagram/picture.py", "links/backlinks.md", "links/links.md",
+            "tools": ["diagram/ascii.md", "diagram/canvas.md", "diagram/canvas.py", "diagram/diagram.md",
+                      "diagram/draw.md", "diagram/picture.md", "diagram/picture.py", "links/backlinks.md", "links/links.md",
                       "links/proposals.py", "links/relink.py", "lint/lint.md", "metadata/discover.md", "metadata/metadata.md"],
             "git": ["attempt.py", "checkout.py", "landing.py", "message.md"]})
 

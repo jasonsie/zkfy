@@ -11,15 +11,18 @@ Go down the list. Stop at the first step that gives a diagram.
 
 1. **Source picture.** If `source_image` is not null and it shows this idea well, reuse it. Embed it and stop.
    If it is blurry, off-topic or only decoration, skip it and say so in `why`.
-2. **ASCII or a drawn picture.** The two rank equal. There is no default between them.
+2. **ASCII or a canvas diagram.** The two rank equal. There is no default between them.
    You pick the one that shows this idea best.
-   - ASCII fits a small flow, a tree, a table, layers or a short sequence. It reads in a terminal and in plain text.
-   - A drawn picture fits a map with many parts, a layout in two dimensions, a chart, or labels that need room.
+   - ASCII fits a small linear flow, a tree, a table, layers, or a short sequence. It reads in plain text and terminals.
+   - A canvas diagram fits a 2D spatial map, grouped architecture, or concept graph (at most 10 nodes), and stays editable in Obsidian (with Better Embedded Canvas).
    - Ask one question: which kind lets the reader see the idea fastest? Answer it for this note. Do not follow a habit.
    - ASCII: read `ascii.md` beside this file and follow it.
-   - Drawn picture: read `picture.md` beside this file and follow it. If it says the `diagram-design` skill is missing, use ASCII.
-3. **Mermaid**, only when neither ASCII nor a drawn picture works. See "Mermaid" below.
-4. **Structural Bullets**, only when Mermaid fails too, or when `modality_hint` is `structural-bullets`.
+   - Canvas diagram: read `canvas.md` beside this file and follow it.
+3. **SVG picture**, only when boxes and arrows cannot show the shape (for example, a data chart, timeline, sequence,
+   or custom vector illustration). Read `picture.md` beside this file. If it says `diagram-design` is missing, use
+   canvas or ASCII.
+4. **Mermaid**, only when ASCII, canvas, and SVG do not work. See "Mermaid" below.
+5. **Structural Bullets**, only when Mermaid fails too, or when `modality_hint` is `structural-bullets`.
    At most 5 lines. See "Structural Bullets" below.
 
 Never fall back to free prose.
@@ -38,11 +41,11 @@ Older callers may also send `source_content` and `diagram_type`. Treat them as p
 Return these fields.
 
 - `rendered_diagram_block`: the exact markdown block to put under the heading.
-- `kind`: one of `source picture`, `ascii`, `picture`, `mermaid`, `bullets`.
+- `kind`: one of `source picture`, `ascii`, `canvas`, `picture`, `mermaid`, `bullets`.
 - `why`: one sentence. Say why this kind shows this idea best, or why the earlier kinds did not work.
-- `picture_file`: only when `kind` is `picture`. The absolute path of the SVG, outside the vault. Otherwise leave it out.
+- `picture_file`: only when `kind` is `canvas` or `picture`. The absolute path of the `.canvas` or `.svg` outside the vault. Otherwise leave it out.
 
-The review shows `kind` and `why`. The person may ask for the other kind. Then you are called again and take the other one.
+The review shows `kind` and `why`. The person may ask for another kind. Then you are called again and take that kind.
 
 ### What `rendered_diagram_block` holds
 
@@ -50,6 +53,7 @@ The review shows `kind` and `why`. The person may ask for the other kind. Then y
 |---|---|
 | `source picture` | `![](path/to/image.png)` |
 | `ascii` | a fenced code block with no language tag |
+| `canvas` | `![[<file>.canvas\|<height>]]` |
 | `picture` | `![[<file>.svg]]` |
 | `mermaid` | a fenced `mermaid` block |
 | `bullets` | 2 to 5 bullet lines |
@@ -65,11 +69,11 @@ The review shows `kind` and `why`. The person may ask for the other kind. Then y
 | `relationship` | actors over time, or object links | sequence or box links | `sequenceDiagram` or `classDiagram` |
 | `structure` | hierarchy, composition | tree or layers | `classDiagram`, `erDiagram` or `mindmap` |
 | `comparison` | two sides in contrast | side-by-side boxes or table | `graph LR` with subgraphs |
-| `structural-bullets` | a rule or property, not spatial | none | none: go to step 4 |
+| `structural-bullets` | a rule or property, not spatial | none | none: go to step 5 |
 
 ## Mermaid
 
-Use it only when neither ASCII nor a drawn picture works. It needs a renderer, so it is the weaker choice.
+Use it only when ASCII, canvas, and SVG do not work. It needs a renderer, so it is the weaker choice.
 
 - Pick the type from the table above.
 - At most 15 nodes. Split a larger one.
@@ -105,7 +109,7 @@ If you can find fewer than 2 components, warn the caller that the modeler gave t
 |---|---|
 | More than 15 nodes (Mermaid) | Split into sub-diagrams or use subgraphs |
 | Unsupported Mermaid feature | Use a simpler syntax |
-| `picture.md` says the skill is missing | Use ASCII, and say so in `why` |
+| `picture.md` says the skill is missing | Use `canvas.md` or ASCII, and say so in `why` |
 | Input cannot be parsed | Abort with a clear error |
 
 Print progress only if the caller asks for it.

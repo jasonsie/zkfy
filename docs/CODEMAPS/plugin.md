@@ -55,7 +55,7 @@ No file here is a plugin agent: a general subagent reads it and does the work, o
 | `tools/metadata/discover.md`, `metadata.md` | A note's place, tags and related notes; the same for an existing note |
 | `tools/links/links.md`, `backlinks.md` | The note's own links, and the lines other notes would gain |
 | `tools/links/proposals.py`, `relink.py` | Those lines at the landing, and undoing a killed one; the links to a renamed note |
-| `tools/diagram/diagram.md`, `draw.md`, `ascii.md`, `picture.md`, `picture.py` | The choice of a diagram, and each kind |
+| `tools/diagram/diagram.md`, `draw.md`, `ascii.md`, `canvas.md`, `canvas.py`, `picture.md`, `picture.py` | The choice of a diagram, and each kind |
 | `tools/lint/lint.md` | The note's own structural defects |
 | `git/landing.py`, `checkout.py`, `attempt.py`, `message.md` | The plug into agent-flow; paths and records; whether a killed landing made its commit; the commit message |
 
@@ -117,7 +117,7 @@ zkfy/
   tools/                         # Shared tools, one folder each
     links/                       # links.md, backlinks.md, proposals.py, relink.py
     lint/                        # lint.md
-    diagram/                     # diagram.md, draw.md, ascii.md, picture.md, picture.py
+    diagram/                     # diagram.md, draw.md, ascii.md, canvas.md, canvas.py, picture.md, picture.py
     metadata/                    # metadata.md, discover.md
   git/                           # attempt.py, checkout.py, landing.py, message.md (a landing's commit message)
   scripts/                       # knowledge.py, needs.py
